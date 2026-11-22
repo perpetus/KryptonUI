@@ -114,12 +114,15 @@ float ClampSidebarWidth(float width,
 void PlaceCompactSurfaces(ShellLayout& layout,
                           Rect client,
                           bool square_frame,
-                          const design::Tokens& tokens) {
+                          const design::Tokens& tokens,
+                          bool show_shadows) {
   const auto& compact = tokens.compact;
   const float inset = std::min(
       {square_frame ? compact.no_padding_float_inset : compact.float_inset,
        client.width / 4, client.height / 4});
   const auto shadow_bounds = [&](Rect surface, Rect available) {
+    if (!show_shadows || surface.empty())
+      return surface;
     const float left =
         std::max(available.x, surface.x - compact.shadow_padding);
     const float top = std::max(available.y, surface.y - compact.shadow_padding);
@@ -185,10 +188,11 @@ ShellLayout ComputeLayout(const WindowState& window,
                           bool toolbar_revealed,
                           const design::Tokens& tokens,
                           const NativeTitleBarMetrics& native_titlebar,
-                          std::size_t tab_count) {
+                          std::size_t tab_count,
+                          bool show_shadows) {
   if (TabLayoutOf(prefs.flags) != TabLayout::kVertical)
     return ComputeHorizontalLayout(window, prefs, toolbar_revealed, tokens,
-                                   native_titlebar, tab_count);
+                                   native_titlebar, tab_count, show_shadows);
   ShellLayout layout;
   layout.native_titlebar = native_titlebar;
   const Rect client{window.client.x, window.client.y,
@@ -330,7 +334,8 @@ ShellLayout ComputeLayout(const WindowState& window,
   }
 
   PlaceCompactSurfaces(layout, client,
-                       prefs.flags.Has(LayoutFlag::kSquareFrame), tokens);
+                       prefs.flags.Has(LayoutFlag::kSquareFrame), tokens,
+                       show_shadows);
 
   // Native views hit-test their toolbar's blank space for window movement.
   const float drag_left = std::max(

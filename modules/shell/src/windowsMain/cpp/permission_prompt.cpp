@@ -191,6 +191,7 @@ void PermissionPromptView::Render(const ShellViewModel& vm) {
       vm.theme.dark ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light;
   popup_.RequestedTheme(theme);
   surface_.RequestedTheme(theme);
+  surface_.IsDefaultShadowEnabled(vm.theme.show_shadows);
   content_.FlowDirection(vm.text.right_to_left
                              ? xaml::FlowDirection::RightToLeft
                              : xaml::FlowDirection::LeftToRight);

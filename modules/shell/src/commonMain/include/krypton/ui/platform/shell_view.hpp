@@ -100,7 +100,7 @@ class ShellViewDelegate {
     return OnWorkspaceSubmitted(kind, name, glyph);
   }
   virtual void OnSettingsSectionSelected(SettingsSection section) = 0;
-  virtual void OnSettingsNavigationToggled() {}
+  virtual void OnSettingsNavigationChanged(bool /*collapsed*/) {}
   virtual void OnAppearanceEdited(AppearanceEdit edit) = 0;
   [[nodiscard]] virtual bool CanRequestGlassBackdrop() const { return false; }
   virtual void OnGlassBackdropRequested(const GlassBackdropRequest&) {}

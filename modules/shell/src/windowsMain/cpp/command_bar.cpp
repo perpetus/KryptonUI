@@ -63,6 +63,7 @@ void CommandBar::Close() noexcept {
   composing_ = false;
   fade_.Stop();
   shimmer_.Stop();
+  voice_.Stop();
   const bool was_open = std::exchange(requested_open_, false);
   popup_open_requested_ = false;
   focus_pending_ = false;
@@ -251,6 +252,14 @@ void CommandBar::EnsureCommandBar() {
   AddRow(content, 0, xaml::GridUnitType::Auto);
   AddRow(content, 0, xaml::GridUnitType::Auto);
   AddRow(content, 1, xaml::GridUnitType::Star);
+  // The dictation light sits on the bottom edge beneath the text. Results are
+  // cleared while listening, so the field is then the whole surface.
+  voice_host_ = Border();
+  voice_host_.IsHitTestVisible(false);
+  voice_host_.FlowDirection(xaml::FlowDirection::LeftToRight);
+  Grid::SetRowSpan(voice_host_, 3);
+  content.Children().Append(voice_host_);
+  voice_.Attach(voice_host_);
   input_row_ = Grid();
   input_row_.MinHeight(kTokens.overlay.input_height);
   input_row_.Padding(UniformThickness(kTokens.overlay.input_padding));
@@ -590,6 +599,7 @@ void CommandBar::Reposition() noexcept {
     const float radius =
         attached ? kTokens.radius.pill : kTokens.radius.overlay;
     surface_radius_ = radius;
+    voice_.SetRadius(radius - kTokens.overlay.border_width);
     const auto background = context_.glass.For(
         surface_, menu_backdrop_ ? GlassRole::kMenu : GlassRole::kSearch,
         menu_backdrop_ ? context_.brushes.menu_background
@@ -730,6 +740,9 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
                                       : context_.brushes.transparent);
     mic.Foreground(context_.brushes.search_text);
   }
+  voice_.Render(vm.listening, vm.voice_serial, vm.voice_level,
+                theme == xaml::ElementTheme::Dark, context_.motion,
+                context_.brushes.high_contrast());
   if (!composing_ && command_input_.Text() != winrt::to_hstring(vm.text))
     command_input_.Text(winrt::to_hstring(vm.text));
   selection_pending_ = vm.selection;

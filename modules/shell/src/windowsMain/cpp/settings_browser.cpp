@@ -62,6 +62,8 @@ LocalModelsPanel::LocalModelsPanel(ViewContext& context,
     }
     group.content.Children().Append(group.active);
     group.content.Children().Append(group.status);
+    SettingsStyle::Button(group.transfer);
+    SettingsStyle::Button(group.select);
     group.content.Children().Append(group.transfer);
     group.content.Children().Append(group.select);
     group.downloaded = Wrapped(kTokens.settings.body_size);
@@ -268,6 +270,7 @@ void LocalModelsPanel::ReconcileInstalled(Group& group) {
       row.name = Wrapped(kTokens.settings.body_size);
       row.name.Foreground(resources_.Foreground());
       row.name.VerticalAlignment(xaml::VerticalAlignment::Center);
+      SettingsStyle::Button(row.remove);
       controls::Grid::SetColumn(row.remove, 1);
       row.root.Children().Append(row.name);
       row.root.Children().Append(row.remove);
@@ -550,7 +553,8 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
     case SettingsEntryKind::kAskDownload:
     case SettingsEntryKind::kWorkspaceSwipe:
       r.toggle = controls::ToggleSwitch();
-      r.control = style_.Toggle(r.toggle);
+      style_.Toggle(r.toggle);
+      r.control = r.toggle;
       r.toggled = r.toggle.Toggled(
           winrt::auto_revoke, [this, ptr = &r](auto&&, auto&&) {
             if (reconciling_)
@@ -578,8 +582,11 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
         r.title.Visibility(xaml::Visibility::Collapsed);
         r.description.Visibility(xaml::Visibility::Collapsed);
         r.grid.MinHeight(kTokens.settings.row_height);
-      } else
-        r.button = controls::Button();
+      } else {
+        controls::Button button;
+        SettingsStyle::Button(button);
+        r.button = button;
+      }
       r.control = r.button;
       r.clicked =
           r.button.Click(winrt::auto_revoke, [this, entry](auto&&, auto&&) {
@@ -605,8 +612,6 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
   }
   controls::Grid::SetColumn(r.control, 1);
   xaml::Automation::AutomationProperties::SetLabeledBy(r.control, r.title);
-  if (r.toggle)
-    xaml::Automation::AutomationProperties::SetLabeledBy(r.toggle, r.title);
   r.grid.Children().Append(r.control);
   if (entry.kind == SettingsEntryKind::kWorkspaces) {
     controls::Grid::SetRow(workspaces_, 2);

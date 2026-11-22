@@ -247,6 +247,16 @@ Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
         return Fail(ErrorCode::kInvalidArgument, "Invalid tab switcher mode");
       prefs.flags.Set(AppearanceFlag::kSwitcherAwakeOnly, edit.value != 0);
       break;
+    case AppearanceOption::kGraySleepingTabs:
+      if (edit.value > 1)
+        return Fail(ErrorCode::kInvalidArgument, "Invalid sleeping tab tint");
+      prefs.flags.Set(AppearanceFlag::kFullColorSleepingTabs, edit.value == 0);
+      break;
+    case AppearanceOption::kShowShadows:
+      if (edit.value > 1)
+        break;
+      prefs.flags.Set(AppearanceFlag::kHideShadows, edit.value == 0);
+      return prefs;
     case AppearanceOption::kNewTabBehavior:
       if (edit.value > std::to_underlying(NewTabBehavior::kNewTabPage))
         return Fail(ErrorCode::kInvalidArgument, "Invalid new tab behavior");

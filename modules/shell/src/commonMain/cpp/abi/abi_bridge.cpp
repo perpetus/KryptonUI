@@ -85,6 +85,10 @@ static_assert(std::to_underlying(TabFlag::kAttention) == KR_TAB_ATTENTION);
 static_assert(std::to_underlying(TabFlag::kSleeping) == KR_TAB_SLEEPING);
 static_assert(std::to_underlying(AppearanceFlag::kSwitcherAwakeOnly) ==
               KR_APPEARANCE_SWITCHER_AWAKE_ONLY);
+static_assert(std::to_underlying(AppearanceFlag::kFullColorSleepingTabs) ==
+              KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS);
+static_assert(std::to_underlying(AppearanceFlag::kHideShadows) ==
+              KR_APPEARANCE_HIDE_SHADOWS);
 static_assert(std::to_underlying(TabPreviewFlag::kLabelsProvided) ==
               KR_TAB_PREVIEW_LABELS_PROVIDED);
 static_assert(std::to_underlying(TabPreviewFlag::kNoImage) ==
@@ -741,12 +745,15 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
           {.scheme = static_cast<ColorScheme>(input->color_scheme),
            .menu_material = static_cast<MenuMaterialKind>(input->menu_material),
            .flags = Flags<AppearanceFlag>::FromBits(
-               input->flags & (KR_APPEARANCE_HIDE_HOVER_IMAGES |
-                               KR_APPEARANCE_HIDE_HOVER_MEMORY |
-                               KR_APPEARANCE_ATTACHED_SEARCH_BAR |
-                               KR_APPEARANCE_SEARCH_BAR_FLOATING_ON_TYPE |
-                               KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP |
-                               KR_APPEARANCE_NEW_TAB_PAGE)),
+               input->flags &
+               (KR_APPEARANCE_HIDE_HOVER_IMAGES |
+                KR_APPEARANCE_HIDE_HOVER_MEMORY |
+                KR_APPEARANCE_ATTACHED_SEARCH_BAR |
+                KR_APPEARANCE_SEARCH_BAR_FLOATING_ON_TYPE |
+                KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP |
+                KR_APPEARANCE_NEW_TAB_PAGE | KR_APPEARANCE_SWITCHER_AWAKE_ONLY |
+                KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS |
+                KR_APPEARANCE_HIDE_SHADOWS)),
            .icon_pack = static_cast<IconPack>(icon_pack),
            .glass_mode = static_cast<GlassMode>(glass_mode)},
           icon_pack_supplied);

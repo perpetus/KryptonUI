@@ -161,7 +161,10 @@ void LiveFolderEditor::Show(const xaml::FrameworkElement& anchor,
   error_.Visibility(xaml::Visibility::Collapsed);
   UpdateProvider();
   const auto metrics = MeasureLiveFolderEditor(WorkArea(anchor));
-  if (width_ != metrics.width || max_height_ != metrics.max_height) {
+  const bool show_shadows = context_.brushes.show_shadows();
+  if (width_ != metrics.width || max_height_ != metrics.max_height ||
+      show_shadows != show_shadows_) {
+    show_shadows_ = show_shadows;
     width_ = metrics.width;
     max_height_ = metrics.max_height;
     constexpr auto& t = kTokens.live_folder_editor;
@@ -170,6 +173,9 @@ void LiveFolderEditor::Show(const xaml::FrameworkElement& anchor,
     scroll_.Width(width_);
     scroll_.MaxHeight(max_height_);
     xaml::Style style(winrt::xaml_typename<controls::FlyoutPresenter>());
+    style.Setters().Append(xaml::Setter(
+        controls::FlyoutPresenter::IsDefaultShadowEnabledProperty(),
+        winrt::box_value(show_shadows)));
     style.Setters().Append(xaml::Setter(
         xaml::FrameworkElement::MinWidthProperty(), winrt::box_value(0.0)));
     style.Setters().Append(xaml::Setter(

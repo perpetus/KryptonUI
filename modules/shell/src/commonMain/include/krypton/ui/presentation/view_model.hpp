@@ -40,6 +40,7 @@ struct TabItemVm {
   bool attention = false;
   FolderId folder;
   bool essential = false;
+  bool sleeping = false;
 };
 
 struct FolderVm {
@@ -126,6 +127,11 @@ struct CommandBarVm {
   std::span<const SuggestionVm> suggestions;
   int selected = 0;
   std::optional<ActionVm> microphone = std::nullopt;
+  // Dictation is listening in this editor; each new voice_serial is one
+  // recognised update of voice_level strength (0-1).
+  bool listening = false;
+  std::uint32_t voice_serial = 0;
+  float voice_level = 0;
 };
 
 struct TabPreviewVm {
@@ -164,6 +170,7 @@ struct ThemeVm {
   const design::Palette* palette = &design::kTokens.light;
   bool dark = false;
   bool high_contrast = false;
+  bool show_shadows = true;
   // Quality glass: the host frame and chrome islands paint nothing so the
   // platform's system backdrop shows through.
   bool transparent_chrome = false;
@@ -240,6 +247,7 @@ struct ShellViewModel {
   std::size_t favorite_columns = 0;
   std::span<const TabItemVm> pinned;  // active space, pinned
   std::span<const TabItemVm> today;   // active space, everything else
+  bool gray_sleeping_tabs = true;
   bool today_idle = false;  // no Today tab is in use: Clear shows its arrow
   std::span<const FolderVm> folders;
   std::span<const TabItemVm> folder_tabs;

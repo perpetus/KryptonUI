@@ -2,6 +2,7 @@
 
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.UI.ViewManagement.h>
+#include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include "krypton/ui/presentation/tab_preview.hpp"
 #include "menu_material.hpp"
@@ -24,6 +25,7 @@ void Brushes::Apply(const ThemeVm& theme) {
       winrt::Windows::UI::ViewManagement::AccessibilitySettings()
           .HighContrast();
   high_contrast_ = contrast;
+  show_shadows_ = theme.show_shadows;
   if (contrast) {
     const winrt::Windows::UI::ViewManagement::UISettings settings;
     const auto color = [&](auto kind) {
@@ -135,6 +137,28 @@ void Brushes::Install(const xaml::FrameworkElement& root) const {
   set(L"ButtonBorderBrushPressed", transparent);
   set(L"ListViewItemBackgroundPointerOver", transparent);
   set(L"ListViewItemBackgroundPressed", transparent);
+  if (!show_shadows_)
+    InstallFlyoutShadowStyle(root);
+}
+
+void Brushes::InstallFlyoutShadowStyle(
+    const xaml::FrameworkElement& root) const {
+  using controls::FlyoutPresenter;
+  const auto resources = root.Resources();
+  const auto type = winrt::xaml_typename<FlyoutPresenter>();
+  const auto key = winrt::box_value(type);
+  if (show_shadows_) {
+    if (resources.HasKey(key))
+      resources.Remove(key);
+    return;
+  }
+  if (!shadowless_flyout_) {
+    shadowless_flyout_ = xaml::Style(type);
+    shadowless_flyout_.Setters().Append(
+        xaml::Setter(FlyoutPresenter::IsDefaultShadowEnabledProperty(),
+                     winrt::box_value(false)));
+  }
+  resources.Insert(key, shadowless_flyout_);
 }
 
 media::SolidColorBrush Brushes::For(Color color) {

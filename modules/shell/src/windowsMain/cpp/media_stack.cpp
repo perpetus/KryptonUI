@@ -619,10 +619,15 @@ void MediaStack::SetHorizontal(bool horizontal, const controls::Grid& sidebar) {
 }
 
 void MediaStack::StyleDropdown() {
-  if (!dropdown_style_) {
+  const bool show_shadows = context_.brushes.show_shadows();
+  if (!dropdown_style_ || show_shadows != dropdown_shadows_) {
+    dropdown_shadows_ = show_shadows;
     dropdown_style_ =
         xaml::Style(winrt::xaml_typename<controls::FlyoutPresenter>());
     const auto setters = dropdown_style_.Setters();
+    setters.Append(xaml::Setter(
+        controls::FlyoutPresenter::IsDefaultShadowEnabledProperty(),
+        winrt::box_value(show_shadows)));
     setters.Append(
         xaml::Setter(xaml::FrameworkElement::RequestedThemeProperty(),
                      winrt::box_value(toolbar_button_->control.ActualTheme())));

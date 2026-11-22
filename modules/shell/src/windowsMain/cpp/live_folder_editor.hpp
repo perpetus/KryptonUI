@@ -41,5 +41,6 @@ class LiveFolderEditor {
   controls::Button::Click_revoker saved_;
   controls::Primitives::Selector::SelectionChanged_revoker provider_changed_;
   float width_ = 0, max_height_ = 0;
+  bool show_shadows_ = true;
 };
 }  // namespace kr::win

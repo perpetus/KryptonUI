@@ -39,7 +39,9 @@ enum class AppearanceFlag : std::uint32_t {
   kSearchBarMenuBackdrop = 1u << 4,
   // New tab buttons open a New Tab Page instead of the search bar.
   kNewTabPage = 1u << 5,
-  kSwitcherAwakeOnly = 1u << 6
+  kSwitcherAwakeOnly = 1u << 6,
+  kFullColorSleepingTabs = 1u << 7,
+  kHideShadows = 1u << 8
 };
 template <>
 inline constexpr bool kIsFlagEnum<AppearanceFlag> = true;
@@ -72,7 +74,9 @@ enum class AppearanceOption {
   kSearchBarBehavior,
   kSearchBarMenuBackdrop,
   kNewTabBehavior,
-  kSwitcherAwakeOnly
+  kSwitcherAwakeOnly,
+  kGraySleepingTabs,
+  kShowShadows
 };
 enum class SearchBarBehavior { kNormal, kFloatingOnType, kAlwaysFloating };
 // What New tab opens: Zen's search bar, or Chromium's New Tab Page.

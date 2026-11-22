@@ -8,6 +8,7 @@
 #include "suggestion_list.hpp"
 #include "transient_surface.hpp"
 #include "view_context.hpp"
+#include "voice_glow.hpp"
 
 namespace kr::win {
 
@@ -52,6 +53,7 @@ class CommandBar {
   ViewContext& context_;
   ContentFade fade_;
   EdgeShimmer shimmer_;
+  VoiceGlow voice_;
   TransientSurface island_;
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   controls::Primitives::Popup command_popup_{nullptr};
@@ -62,6 +64,7 @@ class CommandBar {
   controls::ScrollViewer input_scroll_{nullptr};
   controls::Border results_rule_{nullptr};
   controls::Border shimmer_host_{nullptr};
+  controls::Border voice_host_{nullptr};
   controls::TextBox command_input_{nullptr};
   std::unique_ptr<NativeButton> microphone_;
   ActionId microphone_action_;

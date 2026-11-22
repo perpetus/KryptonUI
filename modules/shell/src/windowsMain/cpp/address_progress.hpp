@@ -3,8 +3,11 @@
 #include <winrt/Microsoft.UI.Composition.h>
 
 #include <array>
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "view_context.hpp"
 
@@ -23,6 +26,12 @@ class AddressProgress {
               bool high_contrast,
               bool refresh_appearance);
 
+  // Optional shiny-text sweep over the address text, driven by the line's
+  // shimmer. The brushes are the theme's live text and muted brushes.
+  void AttachText(controls::TextBlock text,
+                  xaml::Media::SolidColorBrush text_brush,
+                  xaml::Media::SolidColorBrush muted_brush);
+
  private:
   struct Completion {
     composition::CompositionScopedBatch batch{nullptr};
@@ -36,6 +45,17 @@ class AddressProgress {
             std::wstring_view property,
             std::wstring_view expression);
   void Palette(const ShellViewModel::LoadingProgressVm& vm, bool high_contrast);
+  void InitializeStreak();
+  void StreakPalette(Color primary);
+  void StreakPulse(bool active);
+  void StreakExit();
+  void InitializeText();
+  void PlaceText() noexcept;
+  void TextPalette();
+  void TextStart() noexcept;
+  void TextFinish() noexcept;
+  void TextStop() noexcept;
+  void HideLine() noexcept;
   void AnimateProgress(float target);
   void Shimmer(bool active);
   void Fade(float opacity);
@@ -66,8 +86,27 @@ class AddressProgress {
   composition::CubicBezierEasingFunction progress_easing_{nullptr},
       fade_easing_{nullptr};
   Completion progress_completion_, fade_completion_;
+  composition::ContainerVisual streak_{nullptr};
+  composition::CompositionLinearGradientBrush streak_head_brush_{nullptr},
+      streak_glow_brush_{nullptr};
+  composition::CompositionRadialGradientBrush streak_spark_brush_{nullptr};
+  std::vector<composition::CompositionColorGradientStop> streak_head_stops_,
+      streak_glow_stops_, streak_spark_stops_;
+  composition::ScalarKeyFrameAnimation streak_pulse_{nullptr},
+      streak_exit_{nullptr};
+  controls::TextBlock text_{nullptr};
+  xaml::Media::SolidColorBrush text_brush_{nullptr}, muted_brush_{nullptr};
+  composition::Visual text_host_{nullptr};
+  composition::SpriteVisual text_shine_{nullptr};
+  composition::CompositionLinearGradientBrush text_gradient_{nullptr};
+  std::vector<composition::CompositionColorGradientStop> text_stops_;
+  composition::ScalarKeyFrameAnimation text_sweep_{nullptr},
+      text_last_pass_{nullptr};
+  Completion text_completion_;
+  std::chrono::steady_clock::time_point text_started_{};
+  std::uint64_t text_generation_ = 0;
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
-  xaml::FrameworkElement::SizeChanged_revoker clip_sized_;
+  xaml::FrameworkElement::SizeChanged_revoker clip_sized_, text_sized_;
   std::optional<LoadingProgressState> last_;
   Color primary_, secondary_, foreground_;
   std::uint64_t animation_generation_ = 0;
@@ -76,6 +115,8 @@ class AddressProgress {
   bool animations_ = true, shimmering_ = false, progress_running_ = false;
   bool rtl_ = false, contrast_ = false, palette_ready_ = false;
   bool gradients_available_ = false, initialized_ = false;
+  bool text_available_ = false, text_shining_ = false, text_finishing_ = false;
+  bool streak_available_ = false, streak_pulsing_ = false;
 };
 
 }  // namespace kr::win

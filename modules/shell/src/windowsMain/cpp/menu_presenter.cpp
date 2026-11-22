@@ -325,10 +325,15 @@ void MenuPresenter::InstallStyle(const xaml::FrameworkElement& root) {
 }
 
 xaml::Style MenuPresenter::PresenterStyle(xaml::ElementTheme theme) {
-  auto& style = presenter_styles_[static_cast<std::size_t>(theme)];
+  const bool show_shadows = context_.brushes.show_shadows();
+  auto& style =
+      presenter_styles_[show_shadows][static_cast<std::size_t>(theme)];
   if (!style) {
     style = xaml::Style(winrt::xaml_typename<MenuFlyoutPresenter>());
     const auto setters = style.Setters();
+    setters.Append(
+        xaml::Setter(MenuFlyoutPresenter::IsDefaultShadowEnabledProperty(),
+                     winrt::box_value(show_shadows)));
     setters.Append(
         xaml::Setter(xaml::FrameworkElement::RequestedThemeProperty(),
                      winrt::box_value(theme)));

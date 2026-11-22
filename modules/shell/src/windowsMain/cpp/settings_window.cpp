@@ -19,6 +19,7 @@ SettingsWindow::~SettingsWindow() {
   lifetime_.reset();
   activated_.revoke();
   selected_.revoke();
+  invoked_.revoke();
   double_tapped_.clear();
   pane_opened_.revoke();
   pane_closed_.revoke();
@@ -87,9 +88,6 @@ void SettingsWindow::Build() {
         L"RadioButtonForegroundChecked", L"ComboBoxBorderBrushFocused",
         L"TextControlBorderBrushFocused"})
     root_.Resources().Insert(winrt::box_value(key), accent_);
-  navigation_.Resources().Insert(
-      winrt::box_value(L"NavigationViewDefaultPaneBackground"),
-      context_.brushes.transparent);
   navigation_.Resources().Insert(
       winrt::box_value(L"NavigationViewExpandedPaneBackground"),
       context_.brushes.transparent);
@@ -184,7 +182,7 @@ void SettingsWindow::Build() {
                      const xaml::Input::DoubleTappedRoutedEventArgs& args) {
           if (weak.expired() || !visible_)
             return;
-          context_.delegate.OnSettingsNavigationToggled();
+          context_.delegate.OnSettingsNavigationChanged(!navigation_collapsed_);
           args.Handled(true);
         }));
     navigation_.MenuItems().Append(item);
@@ -210,14 +208,14 @@ void SettingsWindow::Build() {
       });
   selected_ = navigation_.SelectionChanged(
       winrt::auto_revoke, [this, weak](auto&&, auto&& args) {
-        if (weak.expired() || reconciling_)
-          return;
-        for (std::size_t index = 0; index < items_.size(); ++index)
-          if (items_[index] == args.SelectedItemContainer()) {
-            context_.delegate.OnSettingsSectionSelected(
-                SettingsSections()[index].section);
-            return;
-          }
+        if (!weak.expired())
+          SelectNavigationItem(args.SelectedItem());
+      });
+  invoked_ = navigation_.ItemInvoked(
+      winrt::auto_revoke, [this, weak](auto&&, auto&& args) {
+        // Invoking the selected item can leave the selection event unchanged.
+        if (!weak.expired())
+          SelectNavigationItem(args.InvokedItemContainer());
       });
   key_ = root_.KeyDown(
       winrt::auto_revoke,
@@ -255,6 +253,15 @@ void SettingsWindow::Build() {
   winrt::check_bool(input_target_.Initialize(native, root_).has_value());
   window_.ExtendsContentIntoTitleBar(true);
   window_.SetTitleBar(title_bar_);
+  pane_opening_ =
+      navigation_.PaneOpening(winrt::auto_revoke, [this, weak](auto&&, auto&&) {
+        if (!weak.expired() && visible_ && !reconciling_ &&
+            navigation_collapsed_) {
+          // Opening forced compact mode otherwise leaves the pane overlaid
+          // on the Settings page. Restore the adaptive layout.
+          context_.delegate.OnSettingsNavigationChanged(false);
+        }
+      });
   pane_opened_ =
       navigation_.PaneOpened(winrt::auto_revoke, [this, weak](auto&&, auto&&) {
         if (!weak.expired())
@@ -286,6 +293,18 @@ void SettingsWindow::Build() {
                              kTokens.settings.minimum_height * scale)))
             .as<foundation::IReference<int>>());
   }
+}
+
+void SettingsWindow::SelectNavigationItem(
+    const foundation::IInspectable& item) {
+  if (!item || !visible_ || reconciling_)
+    return;
+  const auto selected = item.try_as<controls::NavigationViewItem>();
+  const auto match = std::ranges::find(items_, selected);
+  if (match != items_.end())
+    context_.delegate.OnSettingsSectionSelected(
+        SettingsSections()[static_cast<std::size_t>(match - items_.begin())]
+            .section);
 }
 
 bool SettingsWindow::DialogOpen() const {
@@ -366,13 +385,15 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
   style_.Apply(vm.theme, context_.brushes);
   if (navigation_collapsed_ != vm.settings.state.navigation_collapsed) {
     navigation_collapsed_ = vm.settings.state.navigation_collapsed;
+    const bool open =
+        !navigation_collapsed_ &&
+        (navigation_.IsPaneOpen() ||
+         navigation_.ActualWidth() >= kTokens.settings.expanded_threshold);
     navigation_.PaneDisplayMode(
         navigation_collapsed_
             ? controls::NavigationViewPaneDisplayMode::LeftCompact
             : controls::NavigationViewPaneDisplayMode::Auto);
-    navigation_.IsPaneOpen(!navigation_collapsed_ &&
-                           root_.ActualWidth() >=
-                               kTokens.settings.expanded_threshold);
+    navigation_.IsPaneOpen(open);
   }
   accent_.Color(context_.brushes.high_contrast()
                     ? context_.brushes.active.Color()
@@ -459,6 +480,8 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
   empty_.Text(NativeText(UiText::kSettingsEmpty, vm.text));
   empty_.Visibility(has_content ? xaml::Visibility::Collapsed
                                 : xaml::Visibility::Visible);
+  if (appearance_ && !vm.settings.appearance_visible)
+    appearance_->Root().Visibility(xaml::Visibility::Collapsed);
   browser_->Render(vm.settings, vm.text, refresh_text,
                    vm.changed.HasAny(Dirty::kSpaces | Dirty::kSettings));
   const auto sections = SettingsSections();
@@ -493,8 +516,7 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
                                        ? xaml::Visibility::Visible
                                        : xaml::Visibility::Collapsed);
     appearance_->Render(vm.settings, vm.text, vm.theme, refresh_text);
-  } else if (appearance_)
-    appearance_->Root().Visibility(xaml::Visibility::Collapsed);
+  }
   const bool privacy = vm.settings.state.section == SettingsSection::kPrivacy;
   if (privacy && !privacy_) {
     privacy_ = std::make_unique<PrivacySettings>(context_, style_);

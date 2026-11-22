@@ -11,6 +11,9 @@ Result<void> Store::SetAppearancePrefs(const AppearancePrefs& prefs,
   auto effective = prefs;
   effective.glass_mode = GlassMode::kOff;
   if (appearance_ != effective) {
+    if (appearance_.flags.Has(AppearanceFlag::kHideShadows) !=
+        effective.flags.Has(AppearanceFlag::kHideShadows))
+      MarkDirty(Dirty::kLayout);
     appearance_ = effective;
     MarkDirty(Dirty::kSettings | Dirty::kTheme | Dirty::kTabPreview);
   }
@@ -44,8 +47,8 @@ void Store::SelectSettingsSection(SettingsSection section) {
   ui_.settings.section = section;
   MarkDirty(Dirty::kSettings);
 }
-void Store::ToggleSettingsNavigation() {
-  ui_.settings.navigation_collapsed = !ui_.settings.navigation_collapsed;
+void Store::SetSettingsNavigationCollapsed(bool collapsed) {
+  ui_.settings.navigation_collapsed = collapsed;
   MarkDirty(Dirty::kSettings);
 }
 }  // namespace kr

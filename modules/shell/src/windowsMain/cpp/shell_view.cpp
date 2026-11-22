@@ -262,24 +262,7 @@ class WinUIShellView final : public ShellView {
     toolbar_root_.Background(brushes_.toolbar_gradient);
     sidebar_surface_.Initialize(root_);
     toolbar_surface_.Initialize(toolbar_root_);
-    const auto initialize = [&](hosting::DesktopWindowXamlSource& source,
-                                const Grid& root, NativeInputTarget& target) {
-      source = hosting::DesktopWindowXamlSource();
-      const auto island_parent = target.IslandParent(parent_);
-      winrt::check_bool(island_parent.has_value());
-      source.Initialize(
-          winrt::Microsoft::UI::GetWindowIdFromWindow(*island_parent));
-      source.ShouldConstrainPopupsToWorkArea(true);
-      source.Content(root);
-      winrt::check_bool(
-          target
-              .Initialize(winrt::Microsoft::UI::GetWindowFromWindowId(
-                              source.SiteBridge().WindowId()),
-                          root)
-              .has_value());
-    };
-    initialize(source_, sidebar_surface_.Root(), input_targets_[0]);
-    initialize(toolbar_source_, toolbar_surface_.Root(), input_targets_[1]);
+    InitializeIsland(source_, sidebar_surface_.Root(), input_targets_[0]);
     // A hosted shell shares a frame whose caption, hit testing and backdrop
     // belong to the shell that created it. It follows that caption's metrics.
     if (!hosted_) {
@@ -335,9 +318,7 @@ class WinUIShellView final : public ShellView {
                                  winrt::to_hstring(result.error().message));
     input_.SetEnabled(presented_);
     WireRoot(false, events_[0]);
-    WireRoot(true, events_[1]);
     sidebar_drop_ = std::make_unique<UrlDropTarget>(context_, root_);
-    toolbar_drop_ = std::make_unique<UrlDropTarget>(context_, toolbar_root_);
   }
 
   ~WinUIShellView() override {
@@ -414,7 +395,20 @@ class WinUIShellView final : public ShellView {
         vm.theme_editor.open)
       sidebar_.DismissHoverPopups();
     if (vm.changed.Has(Dirty::kTheme) || !rendered_) {
+      const bool shadows_changed =
+          brushes_.show_shadows() != vm.theme.show_shadows;
       brushes_.Apply(vm.theme);
+      if (shadows_changed) {
+        for (const auto& target : NativeInputTarget::Roots())
+          if (target.element && input_.Owns(target.window))
+            brushes_.InstallFlyoutShadowStyle(target.element);
+        for (const auto& root : {root_, toolbar_root_, menu_root_}) {
+          if (!root)
+            continue;
+          brushes_.InstallFlyoutShadowStyle(root);
+          menu_.InstallStyle(root);
+        }
+      }
       if (profile)
         theme_stages[0] = std::chrono::steady_clock::now();
       if (!hosted_)
@@ -484,10 +478,14 @@ class WinUIShellView final : public ShellView {
       PlaceIsland(source_, root_, brushes_.sidebar_gradient, island_hide_[0],
                   input_targets_[0], layout_.sidebar, layout_.sidebar_island,
                   layout_.sidebar_visible && presented_, vm.scale_factor);
-      PlaceIsland(toolbar_source_, toolbar_root_, brushes_.toolbar_gradient,
-                  island_hide_[1], input_targets_[1], layout_.toolbar,
-                  layout_.toolbar_island, layout_.toolbar_visible && presented_,
-                  vm.scale_factor);
+      if (layout_.toolbar_visible && presented_ && !layout_.toolbar.empty())
+        EnsureToolbarIsland();
+      if (toolbar_source_) {
+        PlaceIsland(toolbar_source_, toolbar_root_, brushes_.toolbar_gradient,
+                    island_hide_[1], input_targets_[1], layout_.toolbar,
+                    layout_.toolbar_island,
+                    layout_.toolbar_visible && presented_, vm.scale_factor);
+      }
       anchors_dirty_ = true;
     }
     if (vm.changed.HasAny(Dirty::kTheme | Dirty::kLayout | Dirty::kWindow) ||
@@ -505,18 +503,18 @@ class WinUIShellView final : public ShellView {
       // Hidden layout geometry is not the outgoing surface's geometry. Retain
       // its margins, clipping, opaque floor and shadow until IslandHide runs.
       if (layout_.sidebar_visible) {
-        sidebar_surface_.Update(layout_.sidebar, layout_.sidebar_island,
-                                layout_.sidebar_overlays, vm.theme.dark,
-                                brushes_.high_contrast());
+        sidebar_surface_.Update(
+            layout_.sidebar, layout_.sidebar_island, layout_.sidebar_overlays,
+            vm.theme.dark, brushes_.high_contrast(), vm.theme.show_shadows);
         root_.BorderBrush(border);
         paint(root_, clear && !layout_.sidebar_overlays
                          ? media::Brush(brushes_.transparent)
                          : media::Brush(brushes_.sidebar_gradient));
       }
       if (layout_.toolbar_visible) {
-        toolbar_surface_.Update(layout_.toolbar, layout_.toolbar_island,
-                                layout_.toolbar_overlays, vm.theme.dark,
-                                brushes_.high_contrast());
+        toolbar_surface_.Update(
+            layout_.toolbar, layout_.toolbar_island, layout_.toolbar_overlays,
+            vm.theme.dark, brushes_.high_contrast(), vm.theme.show_shadows);
         toolbar_root_.BorderBrush(border);
         paint(toolbar_root_, clear && !layout_.toolbar_overlays
                                  ? media::Brush(brushes_.transparent)
@@ -1345,6 +1343,45 @@ class WinUIShellView final : public ShellView {
         });
   }
 
+  void InitializeIsland(hosting::DesktopWindowXamlSource& target_source,
+                        const Grid& root,
+                        NativeInputTarget& target) {
+    hosting::DesktopWindowXamlSource source;
+    const auto island_parent = target.IslandParent(parent_);
+    winrt::check_bool(island_parent.has_value());
+    source.Initialize(
+        winrt::Microsoft::UI::GetWindowIdFromWindow(*island_parent));
+    source.ShouldConstrainPopupsToWorkArea(true);
+    source.Content(root);
+    if (!target.Initialize(WindowOf(source), root)) {
+      source.Content(nullptr);
+      source.Close();
+      throw winrt::hresult_error(E_FAIL);
+    }
+    target_source = std::move(source);
+  }
+
+  void EnsureToolbarIsland() {
+    if (toolbar_source_)
+      return;
+    InitializeIsland(toolbar_source_, toolbar_surface_.Root(),
+                     input_targets_[1]);
+    try {
+      if (auto result = frame_.AttachIsland(WindowOf(toolbar_source_)); !result)
+        throw winrt::hresult_error(E_FAIL,
+                                   winrt::to_hstring(result.error().message));
+      WireRoot(true, events_[1]);
+      toolbar_drop_ = std::make_unique<UrlDropTarget>(context_, toolbar_root_);
+    } catch (...) {
+      events_[1].Reset();
+      input_targets_[1].Reset();
+      toolbar_source_.Content(nullptr);
+      toolbar_source_.Close();
+      toolbar_source_ = nullptr;
+      throw;
+    }
+  }
+
   void WireRoot(bool toolbar, RootEvents& events) {
     const auto& root = toolbar ? toolbar_root_ : root_;
     const auto& source = toolbar ? toolbar_source_ : source_;
@@ -1976,6 +2013,8 @@ class WinUIShellView final : public ShellView {
 
   void AttachFrameIslands() {
     for (const auto& source : {source_, toolbar_source_}) {
+      if (!source)
+        continue;
       if (auto result =
               frame_.AttachIsland(winrt::Microsoft::UI::GetWindowFromWindowId(
                   source.SiteBridge().WindowId()));

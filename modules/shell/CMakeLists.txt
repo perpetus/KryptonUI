@@ -151,7 +151,7 @@ if(KR_PLATFORM STREQUAL "windows")
   include(KryptonGlass)
   include(KryptonTheme)
   target_link_libraries(kr_shell PRIVATE kr::WindowsAppSDK dwmapi comctl32
-                        shlwapi shcore d3d11 dxgi)
+                        shlwapi shcore d2d1 d3d11 dxgi)
   file(GLOB KR_SETTINGS_IMAGES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/design/settings-layouts/*.png")
   set_property(TARGET kr_shell APPEND PROPERTY LINK_DEPENDS ${KR_SETTINGS_IMAGES})
   add_custom_command(TARGET kr_shell POST_BUILD

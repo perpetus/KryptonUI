@@ -439,6 +439,14 @@ void Shell::OnNewTab() {
   DismissBoostEditor();
   OnWorkspaceEditorDismissed();
   OnThemeEditorDismissed();
+  if (store_.appearance_prefs().flags.Has(AppearanceFlag::kNewTabPage)) {
+    // With the New Tab Page chosen in Settings, Ctrl+T and the new tab buttons
+    // open that page. FocusAddress keeps it in view when Chromium then
+    // focuses the location bar.
+    CloseAddress();
+    browser_.NewTab();
+    return;
+  }
   // Ctrl+T is the universal launcher; its New tab command opens an actual NTP.
   command_opens_new_tab_ = true;
   if (browser_.SupportsSuggestionSnapshots()) {
@@ -863,10 +871,11 @@ ShellLayout Shell::CurrentLayout() const {
         break;
     }
   }
-  return ComputeLayout(store_.window(), store_.layout_prefs(),
-                       store_.ui().sidebar_revealed,
-                       store_.ui().toolbar_revealed, design::kTokens,
-                       store_.ui().native_titlebar, tab_count);
+  return ComputeLayout(
+      store_.window(), store_.layout_prefs(), store_.ui().sidebar_revealed,
+      store_.ui().toolbar_revealed, design::kTokens,
+      store_.ui().native_titlebar, tab_count,
+      !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows));
 }
 
 void Shell::ReportContentBounds(const ShellLayout& layout) {

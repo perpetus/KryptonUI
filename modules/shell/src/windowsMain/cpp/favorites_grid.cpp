@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
 #include "native_motion.hpp"
@@ -145,10 +146,21 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
       tile.preview->Close();
     else
       tile.preview->Render(vm);
+    const bool dimmed = vm.gray_sleeping_tabs && tab.sleeping && !tab.active &&
+                        !context_.brushes.high_contrast();
+    const auto opacity = dimmed ? kTokens.sleeping_tab.opacity : 1.0;
+    if (std::exchange(tile.dimmed, dimmed) != dimmed) {
+      if (tile.image)
+        tile.image.Opacity(opacity);
+      if (tile.button->glyph)
+        tile.button->glyph.Opacity(opacity);
+    }
     const auto bitmap = context_.images.Get(tab.favicon, vm.images);
     if (bitmap) {
       if (!tile.image) {
         tile.image = controls::Image();
+        if (dimmed)
+          tile.image.Opacity(opacity);
         tile.image.Width(kTokens.spacing.icon_size);
         tile.image.Height(kTokens.spacing.icon_size);
       }
@@ -159,8 +171,11 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     } else {
       if (tile.image && tile.image.Source())
         tile.image.Source(nullptr);
-      if (!tile.button->glyph)
+      if (!tile.button->glyph) {
         tile.button->glyph = Glyph(glyphs::kGlobe);
+        if (dimmed)
+          tile.button->glyph.Opacity(opacity);
+      }
       if (tile.button->control.Content() != tile.button->glyph)
         tile.button->control.Content(tile.button->glyph);
     }

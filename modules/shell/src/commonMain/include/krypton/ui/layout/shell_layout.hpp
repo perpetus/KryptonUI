@@ -67,7 +67,8 @@ struct ShellLayout {
 void PlaceCompactSurfaces(ShellLayout& layout,
                           Rect client,
                           bool square_frame,
-                          const design::Tokens& tokens);
+                          const design::Tokens& tokens,
+                          bool show_shadows);
 
 // Narrowest the card may get before the sidebar collapses automatically.
 inline constexpr float kMinCardWidth =
@@ -124,6 +125,7 @@ inline constexpr float kMinCardWidth =
     bool toolbar_revealed,
     const design::Tokens& tokens = design::kTokens,
     const NativeTitleBarMetrics& native_titlebar = {},
-    std::size_t tab_count = 0);
+    std::size_t tab_count = 0,
+    bool show_shadows = true);
 
 }  // namespace kr

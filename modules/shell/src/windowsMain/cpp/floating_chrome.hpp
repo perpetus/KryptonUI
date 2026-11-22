@@ -15,11 +15,12 @@ class FloatingChrome {
               Rect island,
               bool floating,
               bool dark,
-              bool high_contrast);
+              bool high_contrast,
+              bool show_shadows);
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
 
  private:
-  void EnsureShadow();
+  void EnsureFloor();
   controls::Grid root_;
   controls::Grid shadow_host_;
   controls::Grid surface_{nullptr};

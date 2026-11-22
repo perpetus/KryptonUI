@@ -36,6 +36,7 @@ class SettingsWindow {
   void Dismiss();
   void Hide();
   void Search();
+  void SelectNavigationItem(const foundation::IInspectable& item);
   void SavePosition();
   void Backdrop();
   void Position();
@@ -92,6 +93,8 @@ class SettingsWindow {
   winrt::event_token closing_{};
   xaml::Window::Activated_revoker activated_;
   controls::NavigationView::SelectionChanged_revoker selected_;
+  controls::NavigationView::ItemInvoked_revoker invoked_;
+  controls::NavigationView::PaneOpening_revoker pane_opening_;
   controls::NavigationView::PaneOpened_revoker pane_opened_;
   controls::NavigationView::PaneClosed_revoker pane_closed_;
   controls::NavigationView::DisplayModeChanged_revoker display_changed_;

@@ -15,6 +15,7 @@ class Brushes {
  public:
   void Apply(const ThemeVm& theme);
   [[nodiscard]] bool high_contrast() const noexcept { return high_contrast_; }
+  [[nodiscard]] bool show_shadows() const noexcept { return show_shadows_; }
   [[nodiscard]] bool menu_backdrop_enabled() const noexcept {
     return menu_backdrop_enabled_;
   }
@@ -22,6 +23,8 @@ class Brushes {
     return menu_material_kind_;
   }
   void Install(const winrt::Microsoft::UI::Xaml::FrameworkElement& root) const;
+  void InstallFlyoutShadowStyle(
+      const winrt::Microsoft::UI::Xaml::FrameworkElement& root) const;
   [[nodiscard]] winrt::Microsoft::UI::Xaml::Media::SolidColorBrush For(
       Color color);
 
@@ -43,6 +46,8 @@ class Brushes {
 
  private:
   bool high_contrast_ = false;
+  bool show_shadows_ = true;
+  mutable winrt::Microsoft::UI::Xaml::Style shadowless_flyout_{nullptr};
   bool menu_backdrop_enabled_ = false;
   MenuMaterialKind menu_material_kind_ = MenuMaterialKind::kDefault;
   std::unordered_map<std::uint32_t,

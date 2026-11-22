@@ -29,6 +29,7 @@ TabItemVm PresentTabItem(const Tab& tab, TabId active) {
       .attention = tab.flags.Has(TabFlag::kAttention),
       .folder = tab.folder,
       .essential = tab.flags.Has(TabFlag::kFavorite),
+      .sleeping = tab.flags.Has(TabFlag::kSleeping),
   };
 }
 
@@ -107,6 +108,8 @@ const ShellViewModel& Presenter::Present(const Store& store,
   if (new_source || changed.Has(Dirty::kActions) || changed.Has(Dirty::kLayout))
     PresentActions(store);
   vm_.theme = PresentTheme(store);
+  vm_.gray_sleeping_tabs = !store.appearance_prefs().flags.Has(
+      AppearanceFlag::kFullColorSleepingTabs);
   if (new_source || changed.HasAny(Dirty::kSpaces | Dirty::kTheme))
     PresentSpaces(store);
   if (new_source ||
@@ -486,6 +489,8 @@ void Presenter::PresentCommandBar(const Store& store) {
       .open_serial = bar.open_serial,
       .suggestions = suggestions_,
       .selected = bar.selected,
+      .voice_serial = bar.voice_serial,
+      .voice_level = bar.voice_level,
   };
   if (bar.open && store.ui().address_focused && !bar.selection.composing) {
     const auto microphone =
@@ -496,6 +501,7 @@ void Presenter::PresentCommandBar(const Store& store) {
     if (microphone != store.actions().end()) {
       auto action = ToActionItem(*microphone);
       action.glyph = design::kTokens.dictation.glyph;
+      vm_.command_bar.listening = action.active;
       vm_.command_bar.microphone = action;
     }
   }
@@ -615,6 +621,8 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
       .palette = &palette,
       .dark = theme.dark,
       .high_contrast = theme.high_contrast,
+      .show_shadows =
+          !store.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows),
       .transparent_chrome =
           GlassTransparentChrome(store.appearance_prefs().glass_mode) &&
           !theme.high_contrast,

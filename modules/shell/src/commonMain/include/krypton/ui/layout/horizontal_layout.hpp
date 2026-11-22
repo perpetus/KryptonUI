@@ -55,7 +55,8 @@ struct TabRowContent {
     bool revealed,
     const design::Tokens& tokens,
     const NativeTitleBarMetrics& titlebar,
-    std::size_t tab_count);
+    std::size_t tab_count,
+    bool show_shadows = true);
 
 // Native controls supply measured slots and minimum content extents. The shared
 // layer owns the reference's width-reduction and compact allocation rules.

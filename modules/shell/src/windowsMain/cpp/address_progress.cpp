@@ -9,6 +9,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <span>
+#include <string>
+#include <tuple>
 #include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
@@ -39,10 +42,14 @@ AddressProgress::AddressProgress(controls::Grid root) : root_(std::move(root)) {
 AddressProgress::~AddressProgress() {
   lifetime_.reset();
   clip_sized_.revoke();
+  text_sized_.revoke();
   try {
     Stop();
+    TextStop();
     if (visual_)
       hosting::ElementCompositionPreview::SetElementChildVisual(root_, nullptr);
+    if (text_shine_)
+      hosting::ElementCompositionPreview::SetElementChildVisual(text_, nullptr);
   } catch (...) {
     platform::WriteDefaultLog(LogLevel::kError,
                               "Address progress could not close");
@@ -78,8 +85,17 @@ bool AddressProgress::Ensure() noexcept {
   }
   palette_ready_ = false;
   clip_sized_.revoke();
+  text_sized_.revoke();
   Hide();
   return false;
+}
+
+void AddressProgress::AttachText(controls::TextBlock text,
+                                 xaml::Media::SolidColorBrush text_brush,
+                                 xaml::Media::SolidColorBrush muted_brush) {
+  text_ = std::move(text);
+  text_brush_ = std::move(text_brush);
+  muted_brush_ = std::move(muted_brush);
 }
 
 void AddressProgress::UpdateClip() noexcept {
@@ -132,8 +148,10 @@ void AddressProgress::Initialize() {
   const std::weak_ptr<int> weak = lifetime_;
   clip_sized_ = root_.SizeChanged(winrt::auto_revoke,
                                   [this, weak](auto&&, auto&&) noexcept {
-                                    if (!weak.expired())
-                                      UpdateClip();
+                                    if (weak.expired())
+                                      return;
+                                    UpdateClip();
+                                    PlaceText();
                                   });
 
   fill_host_ = compositor_.CreateContainerVisual();
@@ -258,6 +276,388 @@ void AddressProgress::Initialize() {
   shimmer_animation_.IterationBehavior(
       composition::AnimationIterationBehavior::Forever);
   hosting::ElementCompositionPreview::SetElementChildVisual(root_, visual_);
+  if (gradients_available_ && t.streak.enabled) {
+    try {
+      InitializeStreak();
+      streak_available_ = true;
+    } catch (...) {
+      if (streak_)
+        streak_.IsVisible(false);
+      platform::WriteDefaultLog(LogLevel::kWarning,
+                                "Address loading streak is unavailable");
+    }
+  }
+  if (text_ && gradients_available_ && t.text_shimmer.enabled) {
+    try {
+      InitializeText();
+      text_available_ = true;
+    } catch (...) {
+      text_sized_.revoke();
+      if (text_shine_)
+        text_shine_.IsVisible(false);
+      platform::WriteDefaultLog(LogLevel::kWarning,
+                                "Address text shimmer is unavailable");
+    }
+  }
+}
+
+// A comet head rides the progress front along the bottom edge: a long
+// gradient ending in a shine tip, a thinner shine strip, a soft glow and a
+// spark, pulsing while the page loads. On completion the head shoots past the
+// end. It lives in the line's container, so the capsule clip and the RTL
+// mirror apply. Positions and opacities are expressions; nothing runs per
+// frame on the UI thread.
+void AddressProgress::InitializeStreak() {
+  const auto& s = kTokens.loading_progress.streak;
+  const float spark = s.spark_radius + s.spark_spread;
+  metrics_.InsertScalar(L"Pulse", s.resting_pulse);
+  metrics_.InsertScalar(L"StreakExit", 0);
+  metrics_.InsertScalar(L"StreakHead", s.head_width);
+  metrics_.InsertScalar(L"StreakOutset", s.exit_outset);
+  metrics_.InsertScalar(L"StreakBar", s.bar_height);
+  metrics_.InsertScalar(L"GlowExtent", s.glow_extent);
+  metrics_.InsertScalar(L"GlowPeak", s.glow_peak);
+  metrics_.InsertScalar(L"SparkRadius", spark);
+  metrics_.InsertScalar(L"HeadMin", s.head_min_opacity);
+  metrics_.InsertScalar(L"HeadMax", s.head_max_opacity);
+  metrics_.InsertScalar(L"GlowMin", s.glow_min_opacity);
+  metrics_.InsertScalar(L"GlowMax", s.glow_max_opacity);
+
+  streak_ = compositor_.CreateContainerVisual();
+  streak_.RelativeSizeAdjustment({1, 1});
+  streak_.IsHitTestVisible(false);
+
+  const auto horizontal =
+      [&](std::vector<composition::CompositionColorGradientStop>& stops,
+          std::span<const float> positions) {
+        auto brush = compositor_.CreateLinearGradientBrush();
+        brush.MappingMode(composition::CompositionMappingMode::Relative);
+        brush.StartPoint({0, 0.5f});
+        brush.EndPoint({1, 0.5f});
+        stops.clear();
+        stops.reserve(positions.size());
+        for (const float position : positions) {
+          auto stop = compositor_.CreateColorGradientStop();
+          stop.Offset(position);
+          brush.ColorStops().Append(stop);
+          stops.push_back(std::move(stop));
+        }
+        return brush;
+      };
+  streak_head_brush_ = horizontal(streak_head_stops_, s.gradient_positions);
+  // The glow sprite extends past the head so its bright end can soften.
+  std::array<float, std::tuple_size_v<decltype(s.gradient_positions)> + 1>
+      glow_positions{};
+  const float glow_width = s.head_width + s.glow_overshoot;
+  for (std::size_t i = 0; i < s.gradient_positions.size(); ++i)
+    glow_positions[i] = s.gradient_positions[i] * s.head_width / glow_width;
+  glow_positions.back() = 1;
+  streak_glow_brush_ = horizontal(streak_glow_stops_, glow_positions);
+
+  const auto falloff = compositor_.CreateLinearGradientBrush();
+  falloff.MappingMode(composition::CompositionMappingMode::Relative);
+  falloff.StartPoint({0.5f, 1});
+  falloff.EndPoint({0.5f, 0});
+  for (std::size_t i = 0; i < s.glow_mask_positions.size(); ++i)
+    falloff.ColorStops().Append(compositor_.CreateColorGradientStop(
+        s.glow_mask_positions[i],
+        NativeColor(Opacity(Color{0xFF000000u}, s.glow_mask_opacity[i]))));
+  const auto glow_brush = compositor_.CreateMaskBrush();
+  glow_brush.Source(streak_glow_brush_);
+  glow_brush.Mask(falloff);
+
+  streak_spark_brush_ = compositor_.CreateRadialGradientBrush();
+  streak_spark_brush_.MappingMode(
+      composition::CompositionMappingMode::Relative);
+  streak_spark_brush_.EllipseCenter({0.5f, 0.5f});
+  streak_spark_brush_.EllipseRadius({0.5f, 0.5f});
+  streak_spark_stops_.clear();
+  for (const float position : s.spark_positions) {
+    auto stop = compositor_.CreateColorGradientStop();
+    stop.Offset(position);
+    streak_spark_brush_.ColorStops().Append(stop);
+    streak_spark_stops_.push_back(std::move(stop));
+  }
+
+  const std::wstring head =
+      L"(host.Size.X * Clamp(m.Progress, 0, 1) + "
+      L"m.StreakExit * (m.StreakHead + m.StreakOutset))";
+  const std::wstring head_opacity =
+      L"m.HeadMin + (m.HeadMax - m.HeadMin) * m.Pulse";
+  const std::wstring glow_opacity =
+      L"m.GlowMin + (m.GlowMax - m.GlowMin) * m.Pulse";
+  const auto sprite = [&](const composition::CompositionBrush& brush,
+                          float width, float height) {
+    auto visual = compositor_.CreateSpriteVisual();
+    visual.Brush(brush);
+    visual.Size({width, height});
+    visual.IsHitTestVisible(false);
+    streak_.Children().InsertAtTop(visual);
+    return visual;
+  };
+  const auto glow = sprite(glow_brush, glow_width, s.glow_extent);
+  Bind(glow, L"Offset",
+       L"Vector3(" + head + L" - m.StreakHead, host.Size.Y - m.GlowExtent, 0)");
+  Bind(glow, L"Opacity", L"(" + glow_opacity + L") * m.GlowPeak");
+  const auto spark_visual = sprite(streak_spark_brush_, 2 * spark, 2 * spark);
+  Bind(spark_visual, L"Offset",
+       L"Vector3(" + head +
+           L" - m.SparkRadius, host.Size.Y - m.StreakBar / 2 - m.SparkRadius, "
+           L"0)");
+  Bind(spark_visual, L"Opacity", glow_opacity);
+  for (const float height : {s.bar_height, s.shine_height}) {
+    const auto line = sprite(streak_head_brush_, s.head_width, height);
+    Bind(
+        line, L"Offset",
+        L"Vector3(" + head + L" - m.StreakHead, host.Size.Y - m.StreakBar, 0)");
+    Bind(line, L"Opacity", head_opacity);
+  }
+
+  const auto& pulse = s.pulse_bezier;
+  const auto pulse_easing = compositor_.CreateCubicBezierEasingFunction(
+      {pulse[0], pulse[1]}, {pulse[2], pulse[3]});
+  streak_pulse_ = compositor_.CreateScalarKeyFrameAnimation();
+  streak_pulse_.InsertKeyFrame(0, 0);
+  streak_pulse_.InsertKeyFrame(0.5f, 1, pulse_easing);
+  streak_pulse_.InsertKeyFrame(1, 0, pulse_easing);
+  streak_pulse_.Duration(Duration(2 * s.pulse_duration_ms));
+  streak_pulse_.IterationBehavior(
+      composition::AnimationIterationBehavior::Forever);
+  const auto& exit = s.exit_bezier;
+  streak_exit_ = compositor_.CreateScalarKeyFrameAnimation();
+  streak_exit_.InsertKeyFrame(0, 0);
+  streak_exit_.InsertKeyFrame(1, 1,
+                              compositor_.CreateCubicBezierEasingFunction(
+                                  {exit[0], exit[1]}, {exit[2], exit[3]}));
+  streak_exit_.Duration(Duration(s.exit_duration_ms));
+  streak_exit_.StopBehavior(
+      composition::AnimationStopBehavior::SetToFinalValue);
+  visual_.Children().InsertAtTop(streak_);
+}
+
+void AddressProgress::StreakPalette(Color primary) {
+  if (!streak_available_)
+    return;
+  const auto& s = kTokens.loading_progress.streak;
+  const Color shine =
+      Mix(primary, Color{0xFFFFFFFFu}, s.shine_white_mix).WithAlpha(255);
+  for (std::size_t i = 0; i < streak_head_stops_.size(); ++i)
+    streak_head_stops_[i].Color(NativeColor(
+        Opacity(i + 1 == streak_head_stops_.size() ? shine : primary,
+                s.head_opacity[i])));
+  for (std::size_t i = 0; i < streak_glow_stops_.size(); ++i)
+    streak_glow_stops_[i].Color(NativeColor(Opacity(
+        primary, i < s.glow_opacity.size() ? s.glow_opacity[i] : 0.0f)));
+  for (std::size_t i = 0; i < streak_spark_stops_.size(); ++i)
+    streak_spark_stops_[i].Color(
+        NativeColor(Opacity(shine, s.spark_opacity[i])));
+}
+
+void AddressProgress::StreakPulse(bool active) {
+  active = active && streak_available_ && animations_;
+  if (streak_pulsing_ == active)
+    return;
+  streak_pulsing_ = active;
+  if (active) {
+    metrics_.StartAnimation(L"Pulse", streak_pulse_);
+  } else {
+    metrics_.StopAnimation(L"Pulse");
+    metrics_.InsertScalar(L"Pulse",
+                          kTokens.loading_progress.streak.resting_pulse);
+  }
+}
+
+void AddressProgress::StreakExit() {
+  if (!streak_available_ || !animations_)
+    return;
+  StreakPulse(false);
+  metrics_.StartAnimation(L"StreakExit", streak_exit_);
+}
+
+// The text's own alpha mask shapes a band of the full text color over the
+// muted text. The band's sweep starts together with the line's Shimmer and
+// uses the same geometry and period, mapped into the text's coordinates, so
+// both sweeps stay one light. Everything runs on the compositor; layout only
+// refreshes the text's offset in the address field.
+void AddressProgress::InitializeText() {
+  const auto& t = kTokens.loading_progress;
+  const auto& s = t.text_shimmer;
+  constexpr float kDegrees = 3.14159265358979f / 180.0f;
+  // CSS angle: 90 degrees is an upright band moving along x.
+  const float dx = std::max(0.2f, std::sin(s.angle * kDegrees));
+  const float dy = -std::cos(s.angle * kDegrees);
+  metrics_.InsertScalar(L"TextSweep", 0);
+  metrics_.InsertScalar(L"HostWidth", 0);
+  metrics_.InsertScalar(L"TextLeft", 0);
+  metrics_.InsertScalar(L"TextDx", dx);
+  metrics_.InsertScalar(L"TextDy", dy);
+  const auto linear = compositor_.CreateLinearEasingFunction();
+  text_sweep_ = compositor_.CreateScalarKeyFrameAnimation();
+  text_sweep_.InsertKeyFrame(0, 0);
+  text_sweep_.InsertKeyFrame(1, 1, linear);
+  text_sweep_.Duration(Duration(t.shimmer_duration_ms));
+  text_sweep_.IterationBehavior(
+      composition::AnimationIterationBehavior::Forever);
+  // Completes the pass in progress at the same speed once the page loads.
+  text_last_pass_ = compositor_.CreateScalarKeyFrameAnimation();
+  text_last_pass_.InsertExpressionKeyFrame(0, L"this.StartingValue");
+  text_last_pass_.InsertKeyFrame(1, 1, linear);
+  text_last_pass_.StopBehavior(
+      composition::AnimationStopBehavior::SetToFinalValue);
+  text_host_ = hosting::ElementCompositionPreview::GetElementVisual(text_);
+
+  text_gradient_ = compositor_.CreateLinearGradientBrush();
+  text_gradient_.MappingMode(composition::CompositionMappingMode::Absolute);
+  text_stops_.clear();
+  text_stops_.reserve(s.gradient_positions.size());
+  for (const float position : s.gradient_positions) {
+    auto stop = compositor_.CreateColorGradientStop();
+    stop.Offset(position);
+    text_gradient_.ColorStops().Append(stop);
+    text_stops_.push_back(std::move(stop));
+  }
+  const auto bind = [&](const composition::CompositionObject& object,
+                        std::wstring_view property,
+                        std::wstring_view expression) {
+    auto animation =
+        compositor_.CreateExpressionAnimation(winrt::hstring(expression));
+    animation.SetReferenceParameter(L"m", metrics_);
+    animation.SetReferenceParameter(L"text", text_host_);
+    object.StartAnimation(winrt::hstring(property), animation);
+  };
+  // Along the text's center line the band covers the same x range as the
+  // line's highlight; the tilt only leans it. HostWidth comes from layout, so
+  // the last pass keeps its geometry after the line's layer collapses.
+  bind(text_gradient_, L"StartPoint",
+       L"Vector2(m.HostWidth * (m.WaveStart + (m.WaveEnd - m.WaveStart) * "
+       L"m.TextSweep) - m.TextLeft, text.Size.Y / 2)");
+  bind(text_gradient_, L"EndPoint",
+       L"Vector2(m.HostWidth * (m.WaveStart + (m.WaveEnd - m.WaveStart) * "
+       L"m.TextSweep + m.WaveWidth * m.TextDx * m.TextDx) - m.TextLeft, "
+       L"text.Size.Y / 2 + m.HostWidth * m.WaveWidth * m.TextDx * m.TextDy)");
+
+  const auto mask = compositor_.CreateMaskBrush();
+  mask.Source(text_gradient_);
+  mask.Mask(text_.GetAlphaMask());
+  text_shine_ = compositor_.CreateSpriteVisual();
+  text_shine_.RelativeSizeAdjustment({1, 1});
+  text_shine_.Brush(mask);
+  text_shine_.IsHitTestVisible(false);
+  text_shine_.IsVisible(false);
+  hosting::ElementCompositionPreview::SetElementChildVisual(text_, text_shine_);
+
+  const std::weak_ptr<int> weak = lifetime_;
+  text_sized_ = text_.SizeChanged(winrt::auto_revoke,
+                                  [this, weak](auto&&, auto&&) noexcept {
+                                    if (!weak.expired())
+                                      PlaceText();
+                                  });
+  PlaceText();
+}
+
+void AddressProgress::PlaceText() noexcept {
+  if (!text_host_)
+    return;
+  try {
+    // The line's layer fills the address field and collapses when idle, so
+    // measure against the field itself. Its coordinates follow the shell's
+    // direction like the text's, which matches the line's mirrored Scale in
+    // RTL; a differently mirrored text is expressed from the far edge.
+    const auto field = root_.Parent().try_as<xaml::FrameworkElement>();
+    if (!field)
+      return;
+    const float width = static_cast<float>(field.ActualWidth());
+    const auto transform = text_.TransformToVisual(field);
+    const auto origin = transform.TransformPoint({0, 0});
+    const auto step = transform.TransformPoint({1, 0});
+    const float left = step.X < origin.X ? width - origin.X : origin.X;
+    metrics_.InsertScalar(L"HostWidth", width);
+    metrics_.InsertScalar(L"TextLeft", left);
+  } catch (...) {
+    platform::WriteDefaultLog(LogLevel::kWarning,
+                              "Address text shimmer could not be placed");
+  }
+}
+
+void AddressProgress::TextPalette() {
+  if (!text_available_)
+    return;
+  const auto& s = kTokens.loading_progress.text_shimmer;
+  const auto native = text_brush_.Color();
+  // Opaque text color: the glyph mask already carries the muted alpha.
+  const Color text = Color::FromArgb(255, native.R, native.G, native.B);
+  for (std::size_t i = 0; i < text_stops_.size(); ++i)
+    text_stops_[i].Color(
+        NativeColor(Opacity(text, s.gradient_opacity[i] * s.band_opacity)));
+}
+
+// The muted base is what makes the band read as light; it is set and
+// restored once per load, never per frame.
+void AddressProgress::TextStart() noexcept {
+  if (!text_available_ || !shimmering_ || (text_shining_ && !text_finishing_))
+    return;
+  TextStop();
+  try {
+    text_.Foreground(muted_brush_);
+    text_shine_.IsVisible(true);
+    metrics_.StartAnimation(L"TextSweep", text_sweep_);
+    text_started_ = std::chrono::steady_clock::now();
+    text_shining_ = true;
+  } catch (...) {
+    platform::WriteDefaultLog(LogLevel::kWarning,
+                              "Address text shimmer could not start");
+    TextStop();
+  }
+}
+
+// Loading has finished: finish the pass in progress, then restore the text,
+// so even a fast load shows one complete sweep.
+void AddressProgress::TextFinish() noexcept {
+  if (!text_shining_ || text_finishing_)
+    return;
+  try {
+    const float period = kTokens.loading_progress.shimmer_duration_ms;
+    const float elapsed = std::chrono::duration<float, std::milli>(
+                              std::chrono::steady_clock::now() - text_started_)
+                              .count();
+    const float remaining =
+        std::max(1.0f, period - std::fmod(std::max(0.0f, elapsed), period));
+    const auto generation = ++text_generation_;
+    const std::weak_ptr<int> weak = lifetime_;
+    ResetBatch(text_completion_);
+    text_completion_.batch = compositor_.CreateScopedBatch(
+        composition::CompositionBatchTypes::Animation);
+    text_completion_.token = text_completion_.batch.Completed(
+        [this, weak, generation](auto&&, auto&&) noexcept {
+          if (!weak.expired() && generation == text_generation_)
+            TextStop();
+        });
+    text_last_pass_.Duration(Duration(remaining));
+    metrics_.StartAnimation(L"TextSweep", text_last_pass_);
+    text_completion_.batch.End();
+    text_finishing_ = true;
+  } catch (...) {
+    platform::WriteDefaultLog(LogLevel::kWarning,
+                              "Address text shimmer could not finish");
+    TextStop();
+  }
+}
+
+void AddressProgress::TextStop() noexcept {
+  ++text_generation_;
+  ResetBatch(text_completion_);
+  if (!text_shining_)
+    return;
+  text_shining_ = false;
+  text_finishing_ = false;
+  try {
+    metrics_.StopAnimation(L"TextSweep");
+    text_shine_.IsVisible(false);
+    text_.Foreground(text_brush_);
+  } catch (...) {
+    platform::WriteDefaultLog(LogLevel::kWarning,
+                              "Address text shimmer could not stop");
+  }
 }
 
 void AddressProgress::Palette(const ShellViewModel::LoadingProgressVm& vm,
@@ -280,6 +680,8 @@ void AddressProgress::Palette(const ShellViewModel::LoadingProgressVm& vm,
     shimmer_.IsVisible(gradient && animations_);
     glow_.IsVisible(gradient);
     glow_shimmer_.IsVisible(gradient && animations_);
+    if (streak_)
+      streak_.IsVisible(gradient && streak_available_);
     const Color foreground = vm.foreground.a() ? vm.foreground : primary;
     const Color secondary = vm.secondary.a()
                                 ? vm.secondary.WithAlpha(255)
@@ -294,9 +696,12 @@ void AddressProgress::Palette(const ShellViewModel::LoadingProgressVm& vm,
     for (std::size_t i = 0; i < shimmer_stops_.size(); ++i)
       shimmer_stops_[i].Color(
           NativeColor(Opacity(foreground, t.wave_gradient_opacity[i])));
+    TextPalette();
+    StreakPalette(primary);
   }
   if (!animations_) {
     Stop();
+    TextStop();
     visual_.Opacity(1);
   }
   primary_ = vm.primary;
@@ -360,10 +765,11 @@ void AddressProgress::Shimmer(bool active) {
   if (shimmering_ == active)
     return;
   shimmering_ = active;
-  if (active)
+  if (active) {
     metrics_.StartAnimation(L"Shimmer", shimmer_animation_);
-  else
+  } else {
     metrics_.StopAnimation(L"Shimmer");
+  }
 }
 
 void AddressProgress::Fade(float opacity) {
@@ -386,11 +792,22 @@ void AddressProgress::Stop() {
   if (visual_)
     visual_.StopAnimation(L"Opacity");
   Shimmer(false);
+  if (streak_available_) {
+    StreakPulse(false);
+    metrics_.StopAnimation(L"StreakExit");
+    metrics_.InsertScalar(L"StreakExit", 0);
+  }
   progress_running_ = false;
   finishing_ = false;
 }
 
 void AddressProgress::Hide() noexcept {
+  TextStop();
+  HideLine();
+}
+
+// Ends only the line; a text pass in progress completes on its own.
+void AddressProgress::HideLine() noexcept {
   try {
     Stop();
     root_.Visibility(xaml::Visibility::Collapsed);
@@ -402,6 +819,9 @@ void AddressProgress::Hide() noexcept {
 }
 
 void AddressProgress::Finish() {
+  // The text finishes its pass in progress; the line keeps its own finishing
+  // sweep and fade.
+  TextFinish();
   finishing_ = true;
   AnimateProgress(1);
   if (!progress_running_)
@@ -419,13 +839,15 @@ void AddressProgress::Exit() {
         if (weak.expired() || generation != animation_generation_)
           return;
         try {
-          Hide();
+          HideLine();
           ended_ = true;
         } catch (...) {
           platform::WriteDefaultLog(LogLevel::kError,
                                     "Address loading could not hide");
         }
       });
+  // The streak's head shoots past the end while the line fades.
+  StreakExit();
   Fade(0);
   fade_completion_.batch.End();
 }
@@ -468,6 +890,8 @@ void AddressProgress::Render(const ShellViewModel::LoadingProgressVm& vm,
   if (vm.state.phase == LoadPhase::kLoading) {
     if (!visible_ || new_session || finishing_) {
       Stop();
+      // Restart in phase with the line's Shimmer.
+      TextStop();
       target_ = pending_progress_ = new_session ? 0 : vm.state.progress;
       metrics_.InsertScalar(L"Progress", target_);
       visual_.Opacity(0);
@@ -478,6 +902,8 @@ void AddressProgress::Render(const ShellViewModel::LoadingProgressVm& vm,
     }
     AnimateProgress(vm.state.progress);
     Shimmer(true);
+    StreakPulse(true);
+    TextStart();
   } else if (!animations_) {
     Hide();
     ended_ = true;

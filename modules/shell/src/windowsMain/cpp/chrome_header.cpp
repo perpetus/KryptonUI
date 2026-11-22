@@ -179,6 +179,8 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   address_text_ = Label(NativeText(UiText::kAddress), kTokens.type.size);
   address_text_.FontWeight(kMedium);
   address_text_.Foreground(context_.brushes.text);
+  progress_.AttachText(address_text_, context_.brushes.text,
+                       context_.brushes.muted);
   Grid::SetColumn(address_, 1);
   Grid::SetColumn(page_actions_, 2);
   address_content_.Children().Append(address_);

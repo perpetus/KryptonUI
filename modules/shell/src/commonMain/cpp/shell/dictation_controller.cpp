@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/model/address.hpp"
 #include "krypton/ui/shell/shell.hpp"
 
@@ -57,6 +58,7 @@ void Shell::BeginDictation() {
       ByteOffset(bar.text, std::max(bar.selection.start, bar.selection.end));
   dictation_prefix_ = bar.text.substr(0, start);
   dictation_suffix_ = bar.text.substr(end);
+  dictation_heard_ = 0;
   CancelAddressQuery();
   store_.SetSuggestions(bar.request_id, {});
   ScheduleRender();
@@ -65,6 +67,7 @@ void Shell::BeginDictation() {
 void Shell::StopDictation() {
   const auto request = std::exchange(dictation_request_, 0);
   dictation_pending_focus_ = false;
+  dictation_heard_ = 0;
   dictation_prefix_.clear();
   dictation_suffix_.clear();
   if (request)
@@ -94,6 +97,14 @@ Result<void> Shell::SetDictation(std::uint32_t request,
     if (!caret || !AddressTextLength(value))
       return Fail(ErrorCode::kInvalidArgument, "Invalid dictation text");
     store_.SetCommandEdit(std::move(value), {*caret, *caret, false}, false);
+    // Recognised words are the only sign of speech: newly heard text raises
+    // the voice light, more strongly the more it adds.
+    constexpr auto& glow = design::kTokens.dictation.voice_glow;
+    const auto heard = AddressTextLength(text).value_or(dictation_heard_);
+    const auto added = heard > dictation_heard_ ? heard - dictation_heard_ : 0;
+    dictation_heard_ = heard;
+    store_.NoteDictationVoice(glow.pulse_floor + glow.pulse_per_character *
+                                                     static_cast<float>(added));
     ScheduleRender();
     // Updating the edit does not request suggestions or navigate. Native input
     // and explicit acceptance retain their ordinary paths.

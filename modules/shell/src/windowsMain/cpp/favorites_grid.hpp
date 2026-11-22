@@ -52,6 +52,7 @@ class FavoritesGrid {
   struct Tile {
     std::unique_ptr<NativeButton> button;
     std::unique_ptr<TabHoverCard> preview;
+    bool dimmed = false;
     controls::Image image{nullptr};
     // Created on the tile's first drag. Drags move and hide tiles through it.
     winrt::Microsoft::UI::Composition::Visual visual{nullptr};

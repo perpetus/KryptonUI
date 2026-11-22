@@ -168,7 +168,7 @@ class Shell final : public ShellViewDelegate {
   void OnSettingsDismissed() override;
   void OnSettingsDeactivated() override;
   void OnSettingsSectionSelected(SettingsSection section) override;
-  void OnSettingsNavigationToggled() override;
+  void OnSettingsNavigationChanged(bool collapsed) override;
   void OnAppearanceEdited(AppearanceEdit edit) override;
   [[nodiscard]] bool CanRequestGlassBackdrop() const override;
   void OnGlassBackdropRequested(const GlassBackdropRequest& request) override;
@@ -389,6 +389,9 @@ class Shell final : public ShellViewDelegate {
   std::uint32_t dictation_request_ = 0, next_dictation_request_ = 0;
   std::uint32_t dictation_edit_request_ = 0;
   std::uint64_t dictation_edit_revision_ = 0;
+  // UTF-16 length of the last recognised text, so each update's growth can
+  // set the voice light's strength.
+  std::uint32_t dictation_heard_ = 0;
   bool dictation_pending_focus_ = false;
   std::string dictation_prefix_, dictation_suffix_;
   bool command_opens_new_tab_ = false;

@@ -68,6 +68,7 @@ class DownloadStack {
   controls::Flyout dropdown_{nullptr};
   controls::FlyoutPresenter dropdown_presenter_{nullptr};
   xaml::Style dropdown_style_{nullptr};
+  bool dropdown_shadows_ = true;
   xaml::ElementTheme dropdown_theme_ = xaml::ElementTheme::Default;
   MenuMaterial dropdown_material_;
   controls::Primitives::FlyoutBase::Closed_revoker dropdown_closed_;

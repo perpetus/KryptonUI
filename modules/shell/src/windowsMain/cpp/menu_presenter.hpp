@@ -96,7 +96,8 @@ class MenuPresenter {
   std::uint32_t menu_request_ = 0;
   std::uint64_t menu_generation_ = 0;
   MenuKind kind_ = MenuKind::kApp;
-  std::array<xaml::Style, 3> presenter_styles_{nullptr, nullptr, nullptr};
+  std::array<std::array<xaml::Style, 3>, 2> presenter_styles_{
+      {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}}};
   std::array<controls::ControlTemplate, 3> item_templates_{nullptr, nullptr,
                                                            nullptr};
   std::array<bool, 3> item_template_failed_{};

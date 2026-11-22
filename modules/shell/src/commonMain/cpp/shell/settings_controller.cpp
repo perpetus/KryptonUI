@@ -92,28 +92,27 @@ void Shell::OnSettingsDeactivated() {
   OnSettingsDismissed();
 }
 void Shell::OnSettingsSectionSelected(SettingsSection section) {
-  if (section > SettingsSection::kWorkspaces)
-    return;
-  if (!store_.ui().settings.open)
+  const auto& settings = store_.ui().settings;
+  if (section > SettingsSection::kWorkspaces || !settings.open ||
+      section == settings.section)
     return;
   const bool privacy = section == SettingsSection::kPrivacy;
   const bool was_visible = store_.privacy_features().visible;
   store_.EditPrivacyFeatures().SetVisible(
       privacy, browser_.CanEditPrivacyFeatures(), browser_.CanRelaunch());
-  const auto previous_section = store_.ui().settings.section;
+  const auto previous_section = settings.section;
   store_.SelectSettingsSection(section);
-  if (previous_section != section) {
-    browser_.SettingsVisibilityChanged(previous_section, false);
-    browser_.SettingsVisibilityChanged(section, true);
-  }
+  browser_.SettingsVisibilityChanged(previous_section, false);
+  browser_.SettingsVisibilityChanged(section, true);
   if (privacy != was_visible)
     browser_.PrivacyFeaturesVisibilityChanged(privacy);
   ScheduleRender();
 }
-void Shell::OnSettingsNavigationToggled() {
-  if (!store_.ui().settings.open)
+void Shell::OnSettingsNavigationChanged(bool collapsed) {
+  const auto& settings = store_.ui().settings;
+  if (!settings.open || settings.navigation_collapsed == collapsed)
     return;
-  store_.ToggleSettingsNavigation();
+  store_.SetSettingsNavigationCollapsed(collapsed);
   ScheduleRender();
 }
 void Shell::OnAppearanceEdited(AppearanceEdit edit) {

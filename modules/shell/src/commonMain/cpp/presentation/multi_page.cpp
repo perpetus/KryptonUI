@@ -27,9 +27,6 @@ GlanceColors GlanceButtonColors(const ThemeVm& theme) noexcept {
   const auto& t = design::kTokens.glance;
   const Color accent = theme.accent.a() ? theme.accent.WithAlpha(0xFF)
                                         : Color{theme.palette->text};
-  const auto alpha = [](float value) {
-    return static_cast<std::uint8_t>(std::lround(value * 255));
-  };
   if (theme.high_contrast) {
     return {Color{theme.palette->overlay},
             Color{theme.palette->selection},
@@ -37,13 +34,16 @@ GlanceColors GlanceButtonColors(const ThemeVm& theme) noexcept {
             {},
             {}};
   }
-  return {
-      Mix(Color{theme.dark ? t.button_dark : t.button_light}, accent,
-          t.button_primary_mix),
-      Color{theme.dark ? t.hover_dark : t.hover_light}, accent,
-      Color{design::kTokens.light.card_shadow}.WithAlpha(alpha(t.shadow_alpha)),
-      Color{design::kTokens.light.card_shadow}.WithAlpha(
-          alpha(t.button_shadow_alpha))};
+  const auto shadow = [&](float opacity) {
+    if (!theme.show_shadows)
+      return Color{};
+    return Color{design::kTokens.light.card_shadow}.WithAlpha(
+        static_cast<std::uint8_t>(std::lround(opacity * 255)));
+  };
+  return {Mix(Color{theme.dark ? t.button_dark : t.button_light}, accent,
+              t.button_primary_mix),
+          Color{theme.dark ? t.hover_dark : t.hover_light}, accent,
+          shadow(t.shadow_alpha), shadow(t.button_shadow_alpha)};
 }
 
 TabId SplitRepresentative(const SplitGroup& group) noexcept {

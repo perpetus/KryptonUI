@@ -33,6 +33,7 @@ struct TabRowData {
   bool crashed = false;
   bool attention = false;
   bool essential = false;
+  bool sleeping = false;
 };
 
 // Zen's Clear button at the end of the separator above unpinned tabs. Its
@@ -88,6 +89,7 @@ struct TabRow {
   TabRowData data;
   controls::ListViewItem container{nullptr};
   bool horizontal_hit_target = false;
+  bool dimmed = false;
   controls::Grid hit_target{nullptr};
   controls::Border background{nullptr};
   controls::Border divider{nullptr};
@@ -184,6 +186,8 @@ class TabList {
   std::unique_ptr<TabRow> CreateTabRow(const controls::ListViewItem& container,
                                        const controls::Border& background,
                                        const controls::Grid& hit_target);
+  void UpdateSleepingTint(TabRow& row);
+  bool gray_sleeping_tabs_ = false;
   void UpdateTabRow(TabRecord& record, bool animate_background = true);
   [[nodiscard]] static bool UpdateTabRecord(TabRecord& record,
                                             const TabItemVm& tab);

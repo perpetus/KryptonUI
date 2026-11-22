@@ -47,15 +47,21 @@ struct SettingsStyle {
             static_cast<double>(kTokens.settings.dropdown_width))));
     control.ItemContainerStyle(items);
   }
-  [[nodiscard]] controls::Viewbox Toggle(
-      const controls::ToggleSwitch& control) const {
+  static void Button(const controls::Button& control) {
+    control.MinHeight(kTokens.settings.button_min_height);
+    const auto horizontal = kTokens.settings.button_padding_inline;
+    const auto vertical = kTokens.settings.button_padding_block;
+    control.Padding({horizontal, vertical, horizontal, vertical});
+  }
+
+  void Toggle(const controls::ToggleSwitch& control) const {
     control.OnContent(nullptr);
     control.OffContent(nullptr);
     // The native template otherwise reserves 154 DIPs for its state labels.
     // Keep its thumb, capture, keyboarding and compositor animations intact.
     control.MinWidth(0);
-    control.Width(kTokens.settings.toggle_template_width);
-    control.Height(kTokens.settings.toggle_template_height);
+    control.Width(kTokens.settings.toggle_width);
+    control.MinHeight(kTokens.settings.toggle_min_height);
     control.HorizontalAlignment(xaml::HorizontalAlignment::Right);
     control.VerticalAlignment(xaml::VerticalAlignment::Center);
     for (const auto key :
@@ -67,13 +73,6 @@ struct SettingsStyle {
          {L"ToggleSwitchKnobFillOn", L"ToggleSwitchKnobFillOnPointerOver",
           L"ToggleSwitchKnobFillOnPressed"})
       control.Resources().Insert(winrt::box_value(key), toggle_thumb);
-    controls::Viewbox box;
-    box.Width(kTokens.settings.toggle_width);
-    box.Height(kTokens.settings.toggle_height);
-    box.HorizontalAlignment(xaml::HorizontalAlignment::Right);
-    box.VerticalAlignment(xaml::VerticalAlignment::Center);
-    box.Child(control);
-    return box;
   }
 
   [[nodiscard]] controls::Border Card(const xaml::UIElement& content) const {

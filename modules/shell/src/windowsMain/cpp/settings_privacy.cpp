@@ -127,17 +127,12 @@ void PrivacySettings::Reconcile(const PrivacyFeaturesVm& vm, UiTextView text) {
       row.labels.Children().Append(row.title);
       row.labels.Children().Append(row.summary);
       row.labels.Children().Append(row.risk);
-      if (styled_) {
-        row.toggle.MinWidth(0);
-        row.toggle.OnContent(winrt::box_value(L""));
-        row.toggle.OffContent(winrt::box_value(L""));
-      }
       row.toggle.VerticalAlignment(xaml::VerticalAlignment::Center);
       if (styled_) {
-        const auto toggle = style_.Toggle(row.toggle);
-        controls::Grid::SetColumn(toggle, 1);
+        style_.Toggle(row.toggle);
+        controls::Grid::SetColumn(row.toggle, 1);
         row.main.Children().Append(row.labels);
-        row.main.Children().Append(toggle);
+        row.main.Children().Append(row.toggle);
         row.body.Children().Append(row.main);
       } else {
         row.labels.Children().Clear();

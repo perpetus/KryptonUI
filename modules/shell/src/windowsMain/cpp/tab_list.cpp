@@ -57,6 +57,14 @@ TabList::~TabList() {
 
 void TabList::Render(const ShellViewModel& vm) {
   folder_theme_ = vm.theme;
+  const bool gray_sleeping =
+      vm.gray_sleeping_tabs && !context_.brushes.high_contrast();
+  if (std::exchange(gray_sleeping_tabs_, gray_sleeping) != gray_sleeping) {
+    for (const auto& entry : records_) {
+      if (entry.second.row)
+        UpdateSleepingTint(*entry.second.row);
+    }
+  }
   // Selection changes update the retained icon without reconciling the list.
   if (!rendered_ || vm.changed.Has(Dirty::kTabs) ||
       vm.changed.Has(Dirty::kActiveTab) || vm.changed.Has(Dirty::kTheme)) {
@@ -711,6 +719,7 @@ void TabList::BuildTabs() {
         }
       }
       row.id = {};
+      UpdateSleepingTint(row);
       row.middle_target = {};
       if (value.Type() == foundation::PropertyType::Int64) {
         const FolderId id{std::bit_cast<std::uint64_t>(value.GetInt64())};
@@ -958,6 +967,17 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   return result;
 }
 
+void TabList::UpdateSleepingTint(TabRow& row) {
+  const bool dimmed =
+      gray_sleeping_tabs_ && row.id && row.data.sleeping && !row.data.active;
+  if (std::exchange(row.dimmed, dimmed) == dimmed)
+    return;
+  const double opacity = dimmed ? kTokens.sleeping_tab.opacity : 1.0;
+  row.title.Opacity(opacity);
+  row.image.Opacity(opacity);
+  row.glyph.Opacity(opacity);
+}
+
 void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
   if (!record.row)
     return;
@@ -990,6 +1010,7 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
   }
   row.divider.Visibility(Visibility::Collapsed);
   row.active = data.active;
+  UpdateSleepingTint(row);
   row.title.FontSize(kTokens.type.size);
   row.title.Foreground(context_.brushes.text);
   if (row.title.Text() != data.native_title) {
@@ -1119,7 +1140,7 @@ bool TabList::UpdateTabRecord(TabRecord& record, const TabItemVm& tab) {
       data.favicon != tab.favicon || data.active != tab.active ||
       data.audible != tab.audible || data.muted != tab.muted ||
       data.crashed != tab.crashed || data.attention != tab.attention ||
-      data.essential != tab.essential;
+      data.essential != tab.essential || data.sleeping != tab.sleeping;
   if (changed) {
     if (data.title != tab.title) {
       data.title = tab.title;
@@ -1134,6 +1155,7 @@ bool TabList::UpdateTabRecord(TabRecord& record, const TabItemVm& tab) {
     data.crashed = tab.crashed;
     data.attention = tab.attention;
     data.essential = tab.essential;
+    data.sleeping = tab.sleeping;
   }
   return changed;
 }

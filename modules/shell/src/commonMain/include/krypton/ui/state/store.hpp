@@ -74,6 +74,10 @@ struct CommandBarState {
   std::uint64_t generation = 0;
   std::vector<Suggestion> suggestions;
   int selected = 0;
+  // Bumped for each recognised dictation update, with how strongly it should
+  // raise the voice light (0-1). The host reports no microphone level.
+  std::uint32_t voice_serial = 0;
+  float voice_level = 0;
 };
 
 struct TabPreviewState {
@@ -206,7 +210,7 @@ class Store {
   }
   void CloseSettings();
   void SelectSettingsSection(SettingsSection section);
-  void ToggleSettingsNavigation();
+  void SetSettingsNavigationCollapsed(bool collapsed);
   [[nodiscard]] const AppearancePrefs& appearance_prefs() const noexcept {
     return appearance_;
   }
@@ -236,6 +240,7 @@ class Store {
   void SetCommandEdit(std::string text,
                       AddressSelection selection,
                       bool native);
+  void NoteDictationVoice(float level);
   // Ignores replies to anything but the latest request.
   void SetSuggestions(std::uint32_t request_id,
                       std::vector<Suggestion> suggestions,

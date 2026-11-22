@@ -258,11 +258,17 @@ void DownloadStack::SetHorizontal(bool horizontal,
 
 void DownloadStack::StyleDropdown() {
   const auto theme = library_button_.ActualTheme();
-  if (!dropdown_style_ || theme != dropdown_theme_) {
+  const bool show_shadows = context_.brushes.show_shadows();
+  if (!dropdown_style_ || theme != dropdown_theme_ ||
+      show_shadows != dropdown_shadows_) {
+    dropdown_shadows_ = show_shadows;
     dropdown_theme_ = theme;
     dropdown_style_ =
         xaml::Style(winrt::xaml_typename<controls::FlyoutPresenter>());
     const auto setters = dropdown_style_.Setters();
+    setters.Append(xaml::Setter(
+        controls::FlyoutPresenter::IsDefaultShadowEnabledProperty(),
+        winrt::box_value(show_shadows)));
     setters.Append(
         xaml::Setter(xaml::FrameworkElement::RequestedThemeProperty(),
                      winrt::box_value(theme)));

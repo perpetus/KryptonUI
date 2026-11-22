@@ -105,6 +105,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsMenuMaterial,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kSettingsShowShadows,
+       UiText::kSettingsShowShadowsHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsIcons,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsHoverImages,

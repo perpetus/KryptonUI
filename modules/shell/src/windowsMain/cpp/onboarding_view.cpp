@@ -417,11 +417,6 @@ void OnboardingView::BuildCard() {
   shape.StrokeThickness(1);
   surface_.Shapes().Append(shape);
   surface_layer_.Children().InsertAtTop(surface_);
-  auto shadow = compositor.CreateDropShadow();
-  shadow.BlurRadius(t.card_shadow_blur);
-  shadow.Offset({0, t.card_shadow_offset, 0});
-  shadow.Color(NativeColor(Color{t.card_shadow}));
-  surface_layer_.Shadow(shadow);
   surface_layer_.Opacity(0);
   hosting::ElementCompositionPreview::SetElementChildVisual(surface_host_,
                                                             surface_layer_);
@@ -696,6 +691,21 @@ void OnboardingView::Render(const ShellViewModel& vm) {
   const bool rtl = vm.text.right_to_left;
   if (first || vm.changed.HasAny(Dirty::kTheme)) {
     style_.Apply(vm.theme, context_.brushes);
+    if (vm.theme.show_shadows && !style_.high_contrast()) {
+      if (!surface_layer_.Shadow()) {
+        const auto& tokens = Onboarding();
+        auto shadow = surface_layer_.Compositor().CreateDropShadow();
+        shadow.SourcePolicy(
+            winrt::Microsoft::UI::Composition::
+                CompositionDropShadowSourcePolicy::InheritFromVisualContent);
+        shadow.BlurRadius(tokens.card_shadow_blur);
+        shadow.Offset({0, tokens.card_shadow_offset, 0});
+        shadow.Color(NativeColor(Color{tokens.card_shadow}));
+        surface_layer_.Shadow(shadow);
+      }
+    } else if (surface_layer_.Shadow()) {
+      surface_layer_.Shadow(nullptr);
+    }
     surface_fill_.Color(NativeColor(style_.card_color()));
     surface_stroke_.Color(NativeColor(style_.border_color()));
     ghost_fill_.Color(NativeColor(style_.accent_color().WithAlpha(

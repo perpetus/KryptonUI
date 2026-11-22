@@ -288,6 +288,13 @@ void Store::SetCommandEdit(std::string text,
   MarkDirty(Dirty::kCommandBar);
 }
 
+void Store::NoteDictationVoice(float level) {
+  auto& bar = ui_.command_bar;
+  ++bar.voice_serial;
+  bar.voice_level = std::clamp(level, 0.0f, 1.0f);
+  MarkDirty(Dirty::kCommandBar);
+}
+
 void Store::SetSuggestions(std::uint32_t request_id,
                            std::vector<Suggestion> suggestions,
                            std::uint64_t generation) {

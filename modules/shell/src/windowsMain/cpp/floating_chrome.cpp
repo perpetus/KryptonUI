@@ -12,7 +12,7 @@ void FloatingChrome::Initialize(const controls::Grid& surface) {
   root_.Children().Append(surface_);
 }
 
-void FloatingChrome::EnsureShadow() {
+void FloatingChrome::EnsureFloor() {
   if (layer_)
     return;
   const auto compositor =
@@ -28,10 +28,6 @@ void FloatingChrome::EnsureShadow() {
   shape.FillBrush(fill_);
   shape_.Shapes().Append(shape);
   layer_.Children().InsertAtTop(shape_);
-  shadow_ = compositor.CreateDropShadow();
-  shadow_.BlurRadius(kTokens.compact.shadow_blur);
-  shadow_.Offset({0, kTokens.compact.shadow_offset, 0});
-  layer_.Shadow(shadow_);
   hosting::ElementCompositionPreview::SetElementChildVisual(shadow_host_,
                                                             layer_);
 }
@@ -40,7 +36,8 @@ void FloatingChrome::Update(Rect surface,
                             Rect island,
                             bool floating,
                             bool dark,
-                            bool high_contrast) {
+                            bool high_contrast,
+                            bool show_shadows) {
   const xaml::Thickness margin{surface.x - island.x, surface.y - island.y,
                                island.right() - surface.right(),
                                island.bottom() - surface.bottom()};
@@ -60,7 +57,7 @@ void FloatingChrome::Update(Rect surface,
       layer_.IsVisible(false);
     return;
   }
-  EnsureShadow();
+  EnsureFloor();
   // The shadow caster is also an opaque theme-colored floor beneath tinted
   // chrome. A white mask must never show through a translucent dark gradient.
   fill_.Color(
@@ -74,8 +71,23 @@ void FloatingChrome::Update(Rect surface,
   shape_.Size({surface.width, surface.height});
   outline_.Size({surface.width, surface.height});
   outline_.CornerRadius({radius, radius});
-  shadow_.Color(NativeColor(Color{dark ? kTokens.compact.shadow_dark
-                                       : kTokens.compact.shadow_light}));
+  if (show_shadows && !high_contrast) {
+    if (!shadow_) {
+      shadow_ = layer_.Compositor().CreateDropShadow();
+      // The island includes transparent padding around the actual caster.
+      shadow_.SourcePolicy(
+          winrt::Microsoft::UI::Composition::CompositionDropShadowSourcePolicy::
+              InheritFromVisualContent);
+      shadow_.BlurRadius(kTokens.compact.shadow_blur);
+      shadow_.Offset({0, kTokens.compact.shadow_offset, 0});
+      layer_.Shadow(shadow_);
+    }
+    shadow_.Color(NativeColor(Color{dark ? kTokens.compact.shadow_dark
+                                         : kTokens.compact.shadow_light}));
+  } else if (shadow_) {
+    layer_.Shadow(nullptr);
+    shadow_ = nullptr;
+  }
   layer_.IsVisible(!high_contrast);
 }
 

@@ -114,7 +114,8 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
                                     bool revealed,
                                     const design::Tokens& tokens,
                                     const NativeTitleBarMetrics& titlebar,
-                                    std::size_t tab_count) {
+                                    std::size_t tab_count,
+                                    bool show_shadows) {
   ShellLayout result;
   result.tabs = TabLayoutOf(prefs.flags);
   result.native_titlebar = titlebar;
@@ -170,7 +171,7 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
                     result.toolbar_visible
                         ? height
                         : std::min(tokens.sidebar.reveal_width, client.height)};
-  PlaceCompactSurfaces(result, client, !inset, tokens);
+  PlaceCompactSurfaces(result, client, !inset, tokens, show_shadows);
   result.navigation = {
       result.toolbar.x,
       result.toolbar.y + (result.tabs == TabLayout::kClassic ? strip : 0),

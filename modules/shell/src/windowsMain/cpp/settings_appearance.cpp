@@ -41,7 +41,10 @@ controls::TextBlock AppearanceSettings::Text(UiText key, bool heading) {
     label.FontWeight(kSemiBold);
   if (key == UiText::kGlassHelp || key == UiText::kSettingsMenuHelp ||
       key == UiText::kSettingsCompactHelp || key == UiText::kSettingsPinHelp ||
-      key == UiText::kSettingsHoverHelp) {
+      key == UiText::kSettingsHoverHelp ||
+      key == UiText::kSettingsShowShadowsHelp ||
+      key == UiText::kTabSwitcherAwakeHelp ||
+      key == UiText::kGraySleepingTabsHelp) {
     label.FontSize(kTokens.settings.description_size);
     label.Foreground(style_.secondary);
     label.Margin({kTokens.settings.row_inset, kTokens.settings.row_padding,
@@ -73,7 +76,7 @@ controls::Grid AppearanceSettings::Row(UiText key,
   row.Children().Append(label);
   auto layout = control.as<xaml::FrameworkElement>();
   if (const auto toggle = control.try_as<controls::ToggleSwitch>())
-    layout = style_.Toggle(toggle);
+    style_.Toggle(toggle);
   else if (const auto dropdown = control.try_as<controls::ComboBox>())
     style_.Dropdown(dropdown);
   controls::Grid::SetColumn(layout, 1);
@@ -118,6 +121,17 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
   }
   groups_[0].Children().Append(Row(UiText::kSettingsColorScheme, scheme_));
   groups_[0].Children().Append(Row(UiText::kSettingsMenuMaterial, material_));
+  show_shadows_.OnContent(winrt::box_value(L""));
+  show_shadows_.OffContent(winrt::box_value(L""));
+  groups_[0].Children().Append(
+      Row(UiText::kSettingsShowShadows, show_shadows_));
+  groups_[0].Children().Append(Text(UiText::kSettingsShowShadowsHelp));
+  shadows_changed_ =
+      show_shadows_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kShowShadows, show_shadows_.IsOn() ? 1u : 0u});
+      });
   // Pack names are product names and stay untranslated.
   for (std::size_t index = 0; index < icon_packs_.size(); ++index) {
     icon_packs_[index] = controls::ComboBoxItem();
@@ -195,6 +209,17 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
           context_.delegate.OnAppearanceEdited(
               {AppearanceOption::kSwitcherAwakeOnly,
                switcher_awake_.IsOn() ? 1u : 0u});
+      });
+  gray_sleeping_.OnContent(winrt::box_value(L""));
+  gray_sleeping_.OffContent(winrt::box_value(L""));
+  groups_[0].Children().Append(Row(UiText::kGraySleepingTabs, gray_sleeping_));
+  groups_[0].Children().Append(Text(UiText::kGraySleepingTabsHelp));
+  gray_sleeping_changed_ =
+      gray_sleeping_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kGraySleepingTabs,
+               gray_sleeping_.IsOn() ? 1u : 0u});
       });
   groups_[0].Children().Append(Text(UiText::kSettingsMenuHelp));
   groups_[1].Children().Append(Text(UiText::kHorizontalTabs));
@@ -486,6 +511,13 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   switcher_awake_.IsOn(
       vm.appearance.flags.Has(AppearanceFlag::kSwitcherAwakeOnly));
   Accessible(switcher_awake_, NativeText(UiText::kTabSwitcherAwakeOnly, text));
+  gray_sleeping_.IsEnabled(vm.state.appearance_editable);
+  gray_sleeping_.IsOn(
+      !vm.appearance.flags.Has(AppearanceFlag::kFullColorSleepingTabs));
+  Accessible(gray_sleeping_, NativeText(UiText::kGraySleepingTabs, text));
+  show_shadows_.IsEnabled(vm.state.appearance_editable);
+  show_shadows_.IsOn(!vm.appearance.flags.Has(AppearanceFlag::kHideShadows));
+  Accessible(show_shadows_, NativeText(UiText::kSettingsShowShadows, text));
   scheme_.IsEnabled(vm.state.appearance_editable);
   material_.IsEnabled(vm.state.appearance_editable);
   icon_pack_.IsEnabled(vm.state.icon_pack_editable);
