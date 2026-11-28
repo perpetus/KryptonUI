@@ -605,9 +605,29 @@ void TabList::CancelDrag() noexcept {
   }
 }
 
+TabDropSection TabList::StripSectionAt(std::size_t index) const {
+  return index < essentials_end_ ? TabDropSection::kEssentials
+         : index < pinned_end_   ? TabDropSection::kPinned
+                                 : TabDropSection::kRegular;
+}
+
 TabDropSection TabList::SectionAt(std::size_t position) const {
-  if (horizontal_)
-    return TabDropSection::kKeep;
+  if (horizontal_) {
+    // Between two of the top bar's sections, a drop stays in the dragged
+    // tab's own section, so it can reach either end; otherwise it joins the
+    // next section.
+    const auto after = StripSectionAt(position);
+    if (position == 0)
+      return after;
+    const auto before = StripSectionAt(position - 1);
+    if (before == after)
+      return before;
+    const auto origin = records_.find(drag_.tab);
+    const auto index = origin != records_.end()
+                           ? DisplayedIndex(origin->second.item)
+                           : std::nullopt;
+    return index && StripSectionAt(*index) == before ? before : after;
+  }
   const auto today = DisplayedIndex(today_header_);
   return !today || position <= *today ? TabDropSection::kPinned
                                       : TabDropSection::kRegular;
@@ -618,7 +638,20 @@ std::pair<TabId, TabId> TabList::NeighboursAt(std::size_t position) const {
   // tabs below the Pinned header, or unpinned tabs below Today.
   std::size_t begin = 0;
   std::size_t end = displayed_.size();
-  if (!horizontal_) {
+  if (horizontal_) {
+    switch (SectionAt(position)) {
+      case TabDropSection::kEssentials:
+        end = essentials_end_;
+        break;
+      case TabDropSection::kPinned:
+        begin = essentials_end_;
+        end = pinned_end_;
+        break;
+      default:
+        begin = pinned_end_;
+        break;
+    }
+  } else {
     const auto today = DisplayedIndex(today_header_);
     const auto pinned = DisplayedIndex(pinned_header_);
     if (today && position > *today) {

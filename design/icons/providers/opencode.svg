@@ -1,0 +1,8 @@
+# Provider mark from T3 Code (https://github.com/pingdotgg/t3code), MIT License,
+# Copyright (c) 2026 T3 Tools Inc. The mark itself belongs to its owner and
+# identifies that provider only.
+# Source: packages/provider-opencode/src/client.ts (openCodeClient.icon)
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 40">
+  <path fill="#CFCECD" data-dark="#4B4646" d="M24 32H8V16H24V32Z"/>
+  <path fill="#211E1E" data-dark="#F1ECEC" d="M24 8H8V32H24V8ZM32 40H0V0H32V40Z"/>
+</svg>

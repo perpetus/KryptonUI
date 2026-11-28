@@ -377,6 +377,32 @@ class MockBrowser {
   [[nodiscard]] bool RunLibraryCommand(std::int32_t command_id);
   std::unique_ptr<LibraryFixture> library_;
   void PushPrivacyFeatures() const;
+  // The Krypton Agent panel (mock_agent.cpp). The preview has no transcript.
+  void InitAgent();
+  void PushAgent() const;
+  void PushAgentState() const;
+  void PushAgentFeature() const;
+  [[nodiscard]] KrResult RunAgentCommand(const KrAgentCommand& command);
+  void SetAgentWorkingTab(KrTabId id);
+  void AnswerAgentRequest(std::uint64_t request, std::uint32_t decision);
+  struct MockAgentSession {
+    std::uint64_t id;
+    bool archived;
+    std::int64_t updated;
+    std::string title, detail;
+  };
+  bool agent_enabled_ = true, agent_visible_ = false, agent_history_ = true;
+  std::uint32_t agent_navigation_permission_ = KR_AGENT_NAVIGATION_ASK;
+  KrTabId agent_context_tab_ = 0;
+  bool agent_consented_ = false;
+  std::uint32_t agent_status_ = KR_AGENT_IDLE, agent_archive_days_ = 7,
+                agent_delete_days_ = 30;
+  std::uint64_t agent_provider_ = 1, agent_request_ = 0, agent_next_ = 100;
+  std::string agent_model_;
+  std::vector<MockAgentSession> agent_sessions_;
+  std::vector<std::pair<std::uint64_t, std::string>> agent_sites_;
+  std::vector<std::uint64_t> agent_activity_;
+  bool agent_sign_in_request_ = false;
   // First-run onboarding (onboarding_host).
   void InitSettings();
   void PushSettings();
@@ -393,7 +419,7 @@ class MockBrowser {
   bool translation_installed_ = false, voice_installed_ = true;
   bool translation_notice_ = false, voice_notice_ = false;
   bool voice_selected_ = false;
-  std::string settings_download_ = "C:\\Users\\Preview\\Downloads";
+  std::string settings_download_ = "C:\\Downloads";
   std::optional<std::uint32_t> last_settings_action_;
   void InitOnboarding();
   void PushOnboarding() const;
@@ -414,6 +440,10 @@ class MockBrowser {
   bool privacy_caption_ = false, privacy_running_caption_ = false;
   bool privacy_autoplay_ = false, privacy_running_autoplay_ = false;
   bool privacy_search_suggestions_ = false;
+  void PushShortcuts() const;
+  std::array<KrShortcutChord, 2> shortcuts_{
+      {{'T', KR_SHORTCUT_CTRL}, {'W', KR_SHORTCUT_CTRL}}};
+  bool shortcuts_suspended_ = false;
   KrBrowser table_{};
   KrShellUI ui_{};
   bool attached_ = false;

@@ -47,6 +47,13 @@ void BrowserPort::CancelTabPreview(std::uint32_t request_id) const {
     table_.cancel_tab_preview(table_.self, request_id);
 }
 
+bool BrowserPort::CanSleepTabs() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, sleep_tab) && table_.sleep_tab;
+}
+void BrowserPort::SleepTab(TabId tab) const {
+  if (CanSleepTabs())
+    table_.sleep_tab(table_.self, tab.value);
+}
 void BrowserPort::CloseTab(TabId tab) const {
   if (KR_HAS_SLOT(&table_, KrBrowser, close_tab) && table_.close_tab)
     table_.close_tab(table_.self, tab.value);
@@ -77,6 +84,58 @@ void BrowserPort::SetWindowTheme(SpaceId space,
 void BrowserPort::NewTab() const {
   if (KR_HAS_SLOT(&table_, KrBrowser, new_tab) && table_.new_tab)
     table_.new_tab(table_.self);
+}
+
+bool BrowserPort::SupportsAgentPanel() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, agent_command) &&
+         table_.agent_command && table_.agent_request_response &&
+         table_.set_agent_chat_bounds && table_.agent_panel_visibility_changed;
+}
+
+void BrowserPort::AgentPanelVisibilityChanged(bool visible) const {
+  if (SupportsAgentPanel())
+    table_.agent_panel_visibility_changed(table_.self, visible);
+}
+
+void BrowserPort::SetAgentChatBounds(Rect bounds) const {
+  if (SupportsAgentPanel())
+    table_.set_agent_chat_bounds(table_.self, ToKr(bounds));
+}
+
+Result<void> BrowserPort::AgentCommand(const KrAgentCommand& command) const {
+  if (!SupportsAgentPanel())
+    return Fail(ErrorCode::kUnsupported, "The host has no agent panel");
+  const auto result = table_.agent_command(table_.self, &command);
+  if (result != KR_OK)
+    return Fail(result == KR_ERR_UNSUPPORTED ? ErrorCode::kUnsupported
+                                             : ErrorCode::kInvalidArgument,
+                "The host refused an agent command");
+  return {};
+}
+
+Result<void> BrowserPort::AgentRequestResponse(AgentRequestId request,
+                                               AgentDecision decision) const {
+  if (!SupportsAgentPanel())
+    return Fail(ErrorCode::kUnsupported, "The host has no agent panel");
+  if (table_.agent_request_response(table_.self, request.value,
+                                    std::to_underlying(decision)) != KR_OK)
+    return Fail(ErrorCode::kInvalidArgument,
+                "The host refused an agent decision");
+  return {};
+}
+
+Flags<AgentSiteFlag> BrowserPort::AgentSiteFlags(std::string_view site) const {
+  if (!KR_HAS_SLOT(&table_, KrBrowser, agent_site_flags) ||
+      !table_.agent_site_flags)
+    return {};
+  return Flags<AgentSiteFlag>::FromBits(
+      table_.agent_site_flags(table_.self, ToKr(site)) &
+      (KR_AGENT_SITE_VALID | KR_AGENT_SITE_USER_CONTENT));
+}
+
+bool BrowserPort::OpenAgentChat() const {
+  return KR_HAS_SLOT(&table_, KrBrowser, open_agent_chat) &&
+         table_.open_agent_chat && table_.open_agent_chat(table_.self);
 }
 
 void BrowserPort::SetTabFlags(TabId tab,
@@ -173,6 +232,13 @@ void BrowserPort::SetContentBounds(Rect bounds, float corner_radius) const {
   if (KR_HAS_SLOT(&table_, KrBrowser, set_content_bounds) &&
       table_.set_content_bounds) {
     table_.set_content_bounds(table_.self, ToKr(bounds), corner_radius);
+  }
+}
+
+void BrowserPort::SetAgentSurface(Rect bounds, float corner_radius) const {
+  if (KR_HAS_SLOT(&table_, KrBrowser, set_agent_surface) &&
+      table_.set_agent_surface) {
+    table_.set_agent_surface(table_.self, ToKr(bounds), corner_radius);
   }
 }
 

@@ -92,6 +92,9 @@ void TopChrome::SetLayout(const ShellLayout& layout,
     }
     mode_ = layout.tabs;
   }
+  // Compact's tabs share the navigation row; elsewhere the strip borders the
+  // navigation row or the page, which the active tab joins.
+  tabs_.SetAttachedActive(horizontal && layout.tabs != TabLayout::kCompact);
   if (horizontal) {
     // Dynamic keeps a navigation-row fallback while its one-tab strip is
     // hidden.

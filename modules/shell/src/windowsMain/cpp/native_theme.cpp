@@ -12,6 +12,7 @@ namespace kr::win {
 namespace media = xaml::Media;
 
 void Brushes::Apply(const ThemeVm& theme) {
+  dark_ = theme.dark;
   const auto& palette = *theme.palette;
   Color foreground{palette.text};
   Color subdued{palette.text_muted};

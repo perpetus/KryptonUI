@@ -16,6 +16,7 @@
 #include "krypton/ui/core/ids.hpp"
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/layout/shell_layout.hpp"
+#include "krypton/ui/model/agent.hpp"
 #include "krypton/ui/model/model.hpp"
 #include "krypton/ui/model/workspace_editor.hpp"
 #include "krypton/ui/presentation/browser_tools.hpp"
@@ -35,6 +36,7 @@ struct TabItemVm {
   ImageId favicon;
   bool active = false;
   bool audible = false;
+  bool agent_working = false;
   bool muted = false;
   bool crashed = false;
   bool attention = false;
@@ -182,8 +184,38 @@ struct ThemeVm {
   Color accent;
 };
 
+// The docked Agent panel and its settings. `state` is the Store's record.
+struct AgentVm {
+  const AgentState* state = nullptr;
+  std::span<const Tab> context_tabs;
+  bool supported = false;
+  bool open = false;
+  // The full-page New Tab chat over the page card, rather than the dock.
+  bool page = false;
+  Rect panel;
+  float radius = 0;
+  // The host has a transcript to place between the native surfaces.
+  bool transcript = false;
+  const AgentProvider* provider = nullptr;
+  std::string_view model;
+  bool live = false;
+  // Settings show the agent's options while its privacy feature is on.
+  bool settings_visible = false;
+  // The chrome's chat button, while the host reports AI as enabled.
+  bool button = false;
+  // The full-page chat's recent-sessions column; empty when docked.
+  Rect history;
+  // The browser's dictation action for the prompt's microphone button, and
+  // its listening light as in the search box.
+  std::optional<ActionVm> microphone = std::nullopt;
+  bool listening = false;
+  std::uint32_t voice_serial = 0;
+  float voice_level = 0;
+};
+
 struct ShellViewModel {
   TabId active_tab_row;
+  AgentVm agent;
   struct SplitChooserVm {
     bool open = false;
     SplitLayout layout = SplitLayout::kColumns;

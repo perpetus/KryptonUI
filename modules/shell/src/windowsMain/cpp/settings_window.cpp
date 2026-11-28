@@ -228,11 +228,22 @@ void SettingsWindow::Build() {
           args.Handled(true);
         }
       });
+  record_key_down_ = root_.PreviewKeyDown(winrt::auto_revoke,
+                                          [this, weak](auto&&, auto&& args) {
+                                            if (!weak.expired() && shortcuts_)
+                                              shortcuts_->KeyDown(args);
+                                          });
+  record_key_up_ =
+      root_.PreviewKeyUp(winrt::auto_revoke, [this, weak](auto&&, auto&& args) {
+        if (!weak.expired() && shortcuts_)
+          shortcuts_->KeyUp(args);
+      });
   fallback_key_ = root_.ProcessKeyboardAccelerators(
       winrt::auto_revoke,
       [this](auto&&,
              const xaml::Input::ProcessKeyboardAcceleratorEventArgs& args) {
-        if (!args.Handled() && !DialogOpen() &&
+        if (!args.Handled() && (!shortcuts_ || !shortcuts_->Recording()) &&
+            !DialogOpen() &&
             context_.input.ForwardUnhandledKey(
                 static_cast<std::uint32_t>(args.Key())))
           args.Handled(true);
@@ -310,7 +321,8 @@ void SettingsWindow::SelectNavigationItem(
 bool SettingsWindow::DialogOpen() const {
   return (browser_ && browser_->DialogOpen()) ||
          (local_models_ && local_models_->DialogOpen()) ||
-         (privacy_ && privacy_->DialogOpen());
+         (privacy_ && privacy_->DialogOpen()) ||
+         (agent_ && agent_->DialogOpen());
 }
 
 void SettingsWindow::OnPointerPress(HWND target) {
@@ -328,11 +340,15 @@ void SettingsWindow::Dismiss() {
 
 void SettingsWindow::Hide() {
   fade_.Stop();
+  if (shortcuts_)
+    shortcuts_->Cancel();
   SavePosition();
   if (browser_)
     browser_->DismissDialog();
   if (local_models_)
     local_models_->DismissDialog();
+  if (agent_)
+    agent_->DismissDialog();
   visible_ = false;
   // Hiding an active, non-popup owned window makes Windows activate the next
   // window in z-order, which can be another application's: the browser then
@@ -477,6 +493,23 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
       local_models_->Render(*vm.settings.local_models, vm.text, refresh_text);
   }
   has_content |= models_visible;
+  const bool shortcuts_visible =
+      vm.settings.state.section == SettingsSection::kKeyboardShortcuts &&
+      vm.settings.browser->shortcuts_available;
+  if (shortcuts_visible && !shortcuts_) {
+    shortcuts_ = std::make_unique<ShortcutSettings>(context_, style_);
+    content_.Children().InsertAt(3, shortcuts_->Root());
+  }
+  if (shortcuts_) {
+    if (shortcuts_visible)
+      shortcuts_->Render(*vm.settings.browser, vm.text, refresh_text);
+    else
+      shortcuts_->Cancel();
+    shortcuts_->Root().Visibility(shortcuts_visible
+                                      ? xaml::Visibility::Visible
+                                      : xaml::Visibility::Collapsed);
+  }
+  has_content |= shortcuts_visible;
   empty_.Text(NativeText(UiText::kSettingsEmpty, vm.text));
   empty_.Visibility(has_content ? xaml::Visibility::Collapsed
                                 : xaml::Visibility::Visible);
@@ -526,6 +559,23 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
     privacy_->Render(vm.privacy_features, vm.text, refresh_text);
     privacy_->Root().Visibility(privacy && !vm.privacy_features.rows.empty()
                                     ? xaml::Visibility::Visible
+                                    : xaml::Visibility::Collapsed);
+  }
+  const bool agent = privacy && vm.agent.settings_visible;
+  if (agent && !agent_ && privacy_) {
+    agent_ = std::make_unique<AgentSettings>(context_, style_);
+    std::uint32_t index = 0;
+    if (content_.Children().IndexOf(privacy_->Root(), index))
+      content_.Children().InsertAt(index + 1, agent_->Root());
+    else
+      content_.Children().Append(agent_->Root());
+  }
+  if (agent_) {
+    if (agent)
+      agent_->Render(vm.agent, vm.text, refresh_text);
+    else
+      agent_->DismissDialog();
+    agent_->Root().Visibility(agent ? xaml::Visibility::Visible
                                     : xaml::Visibility::Collapsed);
   }
   text_ready_ = true;

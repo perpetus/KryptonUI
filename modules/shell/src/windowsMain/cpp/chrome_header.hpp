@@ -99,7 +99,8 @@ class ChromeHeader {
   controls::Button address_;
   controls::TextBlock address_text_{nullptr}, security_{nullptr};
   std::unique_ptr<NativeButton> back_, forward_, reload_, minimize_, maximize_,
-      close_, toggle_, app_menu_, security_button_;
+      close_, toggle_, app_menu_, security_button_, chat_;
+  bool chat_visible_ = false;
   std::unordered_map<ActionId, std::unique_ptr<NativeButton>> page_buttons_,
       toolbar_buttons_;
   std::unordered_map<ActionId, ActionBadge> action_badges_;

@@ -13,6 +13,12 @@
 namespace kr::win {
 using xaml::Thickness;
 using xaml::Visibility;
+namespace {
+// Segoe Fluent Icons: ChevronDown and ChevronRight.
+constexpr std::wstring_view kExpandedGlyph = L"";
+constexpr std::wstring_view kCollapsedGlyph = L"";
+}  // namespace
+
 void TabList::UpdateFolderRow(FolderRecord& record) {
   if (!record.row)
     return;
@@ -22,8 +28,9 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   auto& row = *record.row;
   const bool sign_in = LiveFolderNeedsSignIn(*value);
   const auto feedback = PresentLiveFolderFeedback(*value);
-  if (rendered_ && row.folder == record.id && row.depth == record.depth &&
-      row.data.title == value->name && row.data.url == value->glyph &&
+  if (rendered_ && !horizontal_ && row.folder == record.id &&
+      row.depth == record.depth && row.data.title == value->name &&
+      row.data.url == value->glyph &&
       row.folder_collapsed == value->collapsed &&
       row.folder_live_kind == value->live_kind &&
       row.folder_sign_in_required == sign_in &&
@@ -52,12 +59,44 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   row.depth = record.depth;
   row.active = false;
   row.data.active = row.data.audible = row.data.muted = false;
+  row.data.agent_working = false;
+  row.agent_working.Visibility(Visibility::Collapsed);
   ApplyRowContent(row);
   if (row.split)
     row.split->root.Visibility(Visibility::Collapsed);
   row.container.IsEnabled(true);
   row.container.IsTabStop(true);
   ShowClear(row, false);
+  row.slot = record.slot;
+  if (horizontal_) {
+    // The top bar shows a folder as its name and a chevron, in its container.
+    const auto& h = kTokens.horizontal_tabs;
+    if (row.folder_icon)
+      row.folder_icon->Root().Visibility(Visibility::Collapsed);
+    row.background.Background(context_.brushes.transparent);
+    row.divider.Visibility(Visibility::Collapsed);
+    row.glyph.Visibility(Visibility::Collapsed);
+    row.image.Visibility(Visibility::Collapsed);
+    row.title.Text(row.data.native_title);
+    row.title.FontSize(kTokens.type.size);
+    row.title.Foreground(context_.brushes.text);
+    row.title.Visibility(Visibility::Visible);
+    row.status.Text(
+        winrt::hstring(value->collapsed ? kCollapsedGlyph : kExpandedGlyph));
+    row.status.FontSize(h.folder_chevron_size);
+    row.status.Margin(Thickness{h.chevron_gap, 0, 0, 0});
+    row.status.Visibility(Visibility::Visible);
+    SetToolTip(row.background, row.data.native_title);
+    row.close.control.Visibility(Visibility::Collapsed);
+    row.audio.control.Visibility(Visibility::Collapsed);
+    Accessible(row.background, row.data.native_title);
+    SizeHorizontalRow(row);
+    return;
+  }
+  if (row.status.FontSize() != kTokens.spacing.icon_size)
+    row.status.FontSize(kTokens.spacing.icon_size);
+  if (row.status.Margin() != Thickness{})
+    row.status.Margin(Thickness{});
   row.background.Height(kTokens.spacing.tab_height);
   row.background.Padding(
       Thickness{icon_only_ ? 0 : FolderRowInset(row.depth), 0, 0, 0});
@@ -315,5 +354,16 @@ void TabList::ShowFolderMenu(TabRow& row) {
     live.Items().Append(filters);
   }
   row.folder_menu.ShowAt(row.background);
+}
+}  // namespace kr::win
+
+namespace kr::win {
+winrt::hstring TabList::FolderTitle(FolderId id) const {
+  const auto value = context_.delegate.OnFolderRequested(id);
+  if (!value)
+    return {};
+  const auto default_name = LiveFolderDefaultName(*value);
+  return default_name ? NativeText(*default_name)
+                      : winrt::to_hstring(value->name);
 }
 }  // namespace kr::win

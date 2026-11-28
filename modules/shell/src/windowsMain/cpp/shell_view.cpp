@@ -22,6 +22,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "agent_panel.hpp"
 #include "boost_editor.hpp"
 #include "browser_tools_window.hpp"
 #include "chrome_header.hpp"
@@ -337,6 +338,9 @@ class WinUIShellView final : public ShellView {
     task_manager_.reset();
     permission_manager_.reset();
     permission_prompt_.reset();
+    for (auto& events : agent_events_)
+      events.Reset();
+    agent_.reset();
     boost_editor_.reset();
     workspace_editor_.reset();
     delayed_tasks_.Reset();
@@ -397,11 +401,15 @@ class WinUIShellView final : public ShellView {
     if (vm.changed.Has(Dirty::kTheme) || !rendered_) {
       const bool shadows_changed =
           brushes_.show_shadows() != vm.theme.show_shadows;
+      const bool menu_style_changed =
+          shadows_changed || !rendered_ || brushes_.dark() != vm.theme.dark;
       brushes_.Apply(vm.theme);
       if (shadows_changed) {
         for (const auto& target : NativeInputTarget::Roots())
           if (target.element && input_.Owns(target.window))
             brushes_.InstallFlyoutShadowStyle(target.element);
+      }
+      if (menu_style_changed) {
         for (const auto& root : {root_, toolbar_root_, menu_root_}) {
           if (!root)
             continue;
@@ -458,7 +466,8 @@ class WinUIShellView final : public ShellView {
         titlebar_.SetScale(vm.scale_factor);
         if (auto result = titlebar_.SetCaptionVisible(
                 !fullscreen_ &&
-                (!layout_.caption_overlay || layout_.caption_visible));
+                (vm.onboarding.open || !layout_.caption_overlay ||
+                 layout_.caption_visible));
             !result)
           platform::WriteDefaultLog(LogLevel::kWarning, result.error().message);
       }
@@ -526,7 +535,7 @@ class WinUIShellView final : public ShellView {
     if (settings_ &&
         (vm.changed.Has(Dirty::kSettings) || vm.changed.Has(Dirty::kTheme) ||
          vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kText) ||
-         !rendered_))
+         vm.changed.Has(Dirty::kAgent) || !rendered_))
       settings_->Render(vm);
     images_.Drop(vm.dropped_images);
     if (vm.browser_tools.tasks_open && !task_manager_)
@@ -603,6 +612,21 @@ class WinUIShellView final : public ShellView {
     }
     if (vm.changed.Has(Dirty::kActions) || vm.changed.Has(Dirty::kImages))
       anchors_dirty_ = true;
+    if (vm.agent.open && presented_ && !agent_) {
+      agent_ = std::make_unique<AgentPanel>(parent_, context_);
+      for (std::size_t island = 0; island < AgentPanel::kIslands; ++island)
+        WireAgentRoot(island);
+    }
+    if (agent_ && (vm.changed.HasAny(Dirty::kAgent | Dirty::kLayout |
+                                     Dirty::kWindow | Dirty::kTheme |
+                                     Dirty::kText | Dirty::kPrivacyFeatures |
+                                     Dirty::kActions | Dirty::kTabs) ||
+                   !rendered_)) {
+      if (presented_)
+        agent_->Render(vm, root_.RequestedTheme());
+      else
+        agent_->Close();
+    }
     if (vm.workspace_editor.open && !workspace_editor_)
       workspace_editor_ = std::make_unique<WorkspaceEditor>(
           parent_, context_,
@@ -635,6 +659,7 @@ class WinUIShellView final : public ShellView {
       onboarding_ = std::make_unique<OnboardingView>(parent_, context_, frame_);
     if (!vm.onboarding.open && onboarding_) {
       onboarding_.reset();
+      onboarding_caption_region_.reset();
       anchors_dirty_ = true;
     }
     if (onboarding_ &&
@@ -643,6 +668,12 @@ class WinUIShellView final : public ShellView {
                            Dirty::kPrivacyFeatures) ||
          !rendered_)) {
       onboarding_->Render(vm);
+      const auto width = static_cast<int>(std::lround(client_.width * scale_));
+      const auto height =
+          static_cast<int>(std::lround(client_.height * scale_));
+      if (onboarding_->Window() && width > 0 && height > 0)
+        ClipCaption(onboarding_->Window(), client_, scale_, width, height,
+                    onboarding_caption_region_, true);
       anchors_dirty_ = true;
     }
     if (vm.tab_switcher.open && !tab_switcher_)
@@ -1251,6 +1282,8 @@ class WinUIShellView final : public ShellView {
       command_bar_.Close();
       theme_editor_.Close();
       library_.Close();
+      if (agent_)
+        agent_->Close();
       if (tab_switcher_)
         tab_switcher_->Close();
       sidebar_.DismissHoverPopups();
@@ -1289,9 +1322,13 @@ class WinUIShellView final : public ShellView {
   }
 
   void WirePointerSource(bool toolbar, RootEvents& events) {
+    WirePointer(toolbar ? toolbar_root_ : root_,
+                WindowOf(toolbar ? toolbar_source_ : source_), events);
+  }
+
+  void WirePointer(const Grid& root, HWND window, RootEvents& events) {
     if (events.pointer)
       return;
-    const auto& root = toolbar ? toolbar_root_ : root_;
     if (!root.XamlRoot())
       return;
     const auto island = root.XamlRoot().ContentIsland();
@@ -1302,7 +1339,6 @@ class WinUIShellView final : public ShellView {
     // A root's Loaded can precede the island's input-source connection.
     if (!events.pointer)
       return;
-    const HWND window = WindowOf(toolbar ? toolbar_source_ : source_);
     events.pressed =
         events.pointer.PointerPressed([this, window](auto&&, auto&&) {
           OnPointerPress(window);
@@ -1423,31 +1459,7 @@ class WinUIShellView final : public ShellView {
     events.key = root.KeyDown(
         winrt::auto_revoke,
         [this](auto&&, const xaml::Input::KeyRoutedEventArgs& args) {
-          using Keys = winrt::Windows::UI::Core::CoreVirtualKeyStates;
-          const auto down = [](VirtualKey key) {
-            return (winrt::Microsoft::UI::Input::InputKeyboardSource::
-                        GetKeyStateForCurrentThread(key) &
-                    Keys::Down) != Keys::None;
-          };
-          const bool primary = down(VirtualKey::Control) &&
-                               !down(VirtualKey::Shift) &&
-                               !down(VirtualKey::Menu);
-          if (primary &&
-              (args.Key() == VirtualKey::L || args.Key() == VirtualKey::T) &&
-              input_.ForwardUnhandledKey(
-                  static_cast<std::uint32_t>(args.Key()))) {
-            args.Handled(true);
-            return;
-          }
-          if (primary && args.Key() == VirtualKey::L)
-            delegate_.OnCommandBarRequested();
-          else if (primary && args.Key() == VirtualKey::T)
-            delegate_.OnNewTab();
-          else if (args.Key() == VirtualKey::Escape)
-            delegate_.OnFocusPageRequested();
-          else
-            return;
-          args.Handled(true);
+          HandleChromeKey(args);
         });
     events.fallback = root.ProcessKeyboardAccelerators(
         winrt::auto_revoke,
@@ -1487,6 +1499,95 @@ class WinUIShellView final : public ShellView {
               {point.X + region.x, point.Y + region.y, 0, 0});
           args.Handled(true);
         });
+  }
+
+  void HandleChromeKey(const xaml::Input::KeyRoutedEventArgs& args) {
+    using Keys = winrt::Windows::UI::Core::CoreVirtualKeyStates;
+    const auto down = [](VirtualKey key) {
+      return (winrt::Microsoft::UI::Input::InputKeyboardSource::
+                  GetKeyStateForCurrentThread(key) &
+              Keys::Down) != Keys::None;
+    };
+    const bool primary = down(VirtualKey::Control) &&
+                         !down(VirtualKey::Shift) && !down(VirtualKey::Menu);
+    if (primary &&
+        (args.Key() == VirtualKey::L || args.Key() == VirtualKey::T) &&
+        input_.ForwardUnhandledKey(static_cast<std::uint32_t>(args.Key()))) {
+      args.Handled(true);
+      return;
+    }
+    if (primary && args.Key() == VirtualKey::L)
+      delegate_.OnCommandBarRequested();
+    else if (primary && args.Key() == VirtualKey::T)
+      delegate_.OnNewTab();
+    else if (args.Key() == VirtualKey::Escape)
+      delegate_.OnFocusPageRequested();
+    else
+      return;
+    args.Handled(true);
+  }
+
+  // The Agent panel's islands are steady chrome: pointer loans, text fields,
+  // shortcuts and the page hand-back follow the sidebar's rules.
+  void WireAgentRoot(std::size_t island) {
+    auto& events = agent_events_[island];
+    const auto& root = agent_->Root(island);
+    const auto& source = agent_->Source(island);
+    events.native_focus = source.GotFocus(
+        winrt::auto_revoke, [this](auto&&, auto&&) { QueueFocusReturn(); });
+    events.depart =
+        source.TakeFocusRequested(winrt::auto_revoke, [this](auto&&, auto&&) {
+          trace_.Record(InputTraceEvent::kNavigationExit, GetFocus(),
+                        focus_.generation());
+          focus_.Enter(FocusOwner::kPage);
+          return_focus_ = parent_;
+          delegate_.OnFocusPageRequested();
+        });
+    events.focused = root.GotFocus(
+        winrt::auto_revoke, [this](auto&&, const xaml::RoutedEventArgs& args) {
+          if (AcceptsText(args.OriginalSource())) {
+            focus_.Enter(FocusOwner::kText);
+            return_focus_ = nullptr;
+          }
+          QueueFocusReturn();
+        });
+    events.key = root.KeyDown(
+        winrt::auto_revoke,
+        [this](auto&&, const xaml::Input::KeyRoutedEventArgs& args) {
+          HandleChromeKey(args);
+        });
+    events.fallback = root.ProcessKeyboardAccelerators(
+        winrt::auto_revoke,
+        [this](auto&&,
+               const xaml::Input::ProcessKeyboardAcceleratorEventArgs& args) {
+          if (!args.Handled() && input_.ForwardUnhandledKey(
+                                     static_cast<std::uint32_t>(args.Key())))
+            args.Handled(true);
+        });
+    events.entered = root.PointerEntered(
+        winrt::auto_revoke, [this](auto&&, auto&&) { QueueHoverRefresh(); });
+    events.exited =
+        root.PointerExited(winrt::auto_revoke, [this](auto&&, auto&&) {
+          QueueHoverRefresh();
+          QueueFocusReturn();
+        });
+    events.loaded =
+        root.Loaded(winrt::auto_revoke, [this, island](auto&&, auto&&) {
+          WireAgentPointer(island);
+          const std::weak_ptr<int> weak = lifetime_;
+          PostTask([this, island, weak] {
+            if (!weak.expired())
+              WireAgentPointer(island);
+          });
+        });
+    if (root.IsLoaded())
+      WireAgentPointer(island);
+  }
+
+  void WireAgentPointer(std::size_t island) {
+    if (agent_)
+      WirePointer(agent_->Root(island), agent_->Window(island),
+                  agent_events_[island]);
   }
 
   void ReleaseReveals() {
@@ -1611,7 +1712,8 @@ class WinUIShellView final : public ShellView {
                     : nullptr;
       return WithinRoot(element, root);
     }
-    return false;
+    foundation::IInspectable element{nullptr};
+    return agent_ && agent_->FocusInRoot(focus, element);
   }
 
   bool FocusWithinVisibleIsland(HWND focus) const {
@@ -1621,7 +1723,7 @@ class WinUIShellView final : public ShellView {
           !island_hide_[index].IsParked() &&
           IsWindowVisible(WindowOf(sources[index])))
         return true;
-    return false;
+    return agent_ && agent_->ShowsFocus(focus);
   }
 
   void QueueFocusReturn() {
@@ -1712,6 +1814,18 @@ class WinUIShellView final : public ShellView {
       }
       return;
     }
+    // The docked panel's islands follow the same rules; its popups keep
+    // focus until they close.
+    if (foundation::IInspectable element{nullptr};
+        agent_ && agent_->FocusInRoot(focus, element)) {
+      if (AcceptsText(element)) {
+        focus_.Enter(FocusOwner::kText);
+        return_focus_ = nullptr;
+      } else {
+        trace_.Record(InputTraceEvent::kReturn, target, focus_.generation());
+        SetFocus(target);
+      }
+    }
   }
 
   bool UrlDragChanged(Point point, bool active) override {
@@ -1788,7 +1902,13 @@ class WinUIShellView final : public ShellView {
     bool operator==(const CaptionRegion&) const = default;
   };
 
-  void ClipToolbarCaption(Rect island, float scale, int width, int height) {
+  void ClipCaption(HWND window,
+                   Rect island,
+                   float scale,
+                   int width,
+                   int height,
+                   std::optional<CaptionRegion>& applied,
+                   bool caption_visible) {
     const auto px = [scale](float value) {
       return static_cast<std::int32_t>(std::lround(value * scale));
     };
@@ -1803,10 +1923,9 @@ class WinUIShellView final : public ShellView {
           px(left) - px(island.x), px(top) - px(island.y), px(right) - px(left),
           px(bottom) - px(top)};
     };
-    CaptionRegion geometry{WindowOf(toolbar_source_), {0, 0, width, height}};
+    CaptionRegion geometry{window, {0, 0, width, height}};
     const auto& caption = layout_.native_titlebar;
-    if (caption.enabled && !fullscreen_ &&
-        (!layout_.caption_overlay || layout_.caption_visible)) {
+    if (caption.enabled && !fullscreen_ && caption_visible) {
       const float band_height =
           std::clamp(caption.height, 0.0f, client_.height);
       const float left = std::clamp(caption.left_inset, 0.0f, client_.width);
@@ -1815,11 +1934,11 @@ class WinUIShellView final : public ShellView {
       geometry.right =
           cutout({client_.right() - right, client_.y, right, band_height});
     }
-    if (toolbar_caption_region_ == geometry)
+    if (applied == geometry)
       return;
     if (!geometry.left.Width && !geometry.right.Width) {
-      if (toolbar_caption_region_ && (toolbar_caption_region_->left.Width ||
-                                      toolbar_caption_region_->right.Width))
+      if (applied && applied->window == window &&
+          (applied->left.Width || applied->right.Width))
         winrt::check_bool(SetWindowRgn(geometry.window, nullptr, TRUE));
     } else {
       const auto delete_region = [](HRGN value) noexcept {
@@ -1842,7 +1961,7 @@ class WinUIShellView final : public ShellView {
       // The window owns the region after a successful SetWindowRgn.
       (void)region.release();
     }
-    toolbar_caption_region_ = geometry;
+    applied = geometry;
   }
 
   void PlaceIsland(const hosting::DesktopWindowXamlSource& source,
@@ -1908,7 +2027,9 @@ class WinUIShellView final : public ShellView {
     // A full-width lower row requires a full-width HWND. Its upper corner
     // must leave native caption controls outside both painting and hit testing.
     if (source == toolbar_source_)
-      ClipToolbarCaption(island, scale, width, height);
+      ClipCaption(WindowOf(source), island, scale, width, height,
+                  toolbar_caption_region_,
+                  !layout_.caption_overlay || layout_.caption_visible);
     input_target.Raise();
     source.SiteBridge().Show();
   }
@@ -1997,10 +2118,19 @@ class WinUIShellView final : public ShellView {
         if (anchor.kind == AnchorKind::kTab && anchor.visible)
           drag_exclusions_.push_back(anchor.bounds);
     top_chrome_.AppendDragExclusions(drag_exclusions_, layout_.toolbar_visible);
-    if (onboarding_)
-      if (const auto card = onboarding_->CardBounds())
-        drag_exclusions_.push_back(*card);
-    frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_);
+    if (onboarding_) {
+      // Onboarding owns input over the chrome under this strip.
+      const auto card = onboarding_->CardBounds();
+      const auto controls =
+          card ? std::span<const Rect>(&*card, 1) : std::span<const Rect>();
+      const Rect strip{client_.x, client_.y, client_.width,
+                       std::min(client_.height,
+                                std::max(layout_.native_titlebar.height,
+                                         kTokens.spacing.drag_strip_height))};
+      frame_.Update(std::span(&strip, 1), controls, fullscreen_);
+    } else {
+      frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_);
+    }
 
     anchors_.push_back({AnchorKind::kElement,
                         static_cast<std::uint64_t>(Element::kSidebar),
@@ -2054,6 +2184,7 @@ class WinUIShellView final : public ShellView {
   std::array<NativeInputTarget, 3> input_targets_;
   std::array<IslandHide, 3> island_hide_;
   std::optional<CaptionRegion> toolbar_caption_region_;
+  std::optional<CaptionRegion> onboarding_caption_region_;
   ImageCache images_;
   NativeMotion motion_;
   TabPreviewSurface tab_previews_;
@@ -2101,6 +2232,9 @@ class WinUIShellView final : public ShellView {
   std::vector<Anchor> anchors_;
   std::vector<Rect> drag_exclusions_;
   std::array<RootEvents, 2> events_;
+  // Created on first open; its root handlers are revoked before it closes.
+  std::unique_ptr<AgentPanel> agent_;
+  std::array<RootEvents, AgentPanel::kIslands> agent_events_;
 };
 
 }  // namespace

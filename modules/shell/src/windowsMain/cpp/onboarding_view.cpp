@@ -399,8 +399,19 @@ void OnboardingView::BuildCard() {
   xaml::Automation::AutomationProperties::SetLandmarkType(
       card_, xaml::Automation::Peers::AutomationLandmarkType::Main);
 
-  // The surface is a compositor shape, so its size can spring between
-  // moments without animating XAML layout.
+  // Keep the fill in the same layout as the header, body and actions.
+  card_background_ = controls::Border();
+  card_background_.IsHitTestVisible(false);
+  card_background_.CornerRadius(
+      UniformCorners(OnboardingRem(t.card_radius_rem)));
+  card_background_.BorderThickness(UniformThickness(1));
+  card_background_.Background(style_.card);
+  card_background_.BorderBrush(style_.border);
+  card_background_.Opacity(0);
+  controls::Grid::SetRowSpan(card_background_, 3);
+  card_.Children().Append(card_background_);
+
+  // The compositor surface is used only for the exit morph.
   surface_host_ = controls::Grid();
   surface_host_.IsHitTestVisible(false);
   controls::Grid::SetRowSpan(surface_host_, 3);
@@ -421,8 +432,6 @@ void OnboardingView::BuildCard() {
   hosting::ElementCompositionPreview::SetElementChildVisual(surface_host_,
                                                             surface_layer_);
   card_.Children().Append(surface_host_);
-  surface_spring_ = compositor.CreateSpringVector2Animation();
-  Configure(surface_spring_, MorphSpring());
   place_spring_ = compositor.CreateSpringVector3Animation();
   place_spring_.Target(L"Translation");
   Configure(place_spring_, MorphSpring());
@@ -510,7 +519,6 @@ void OnboardingView::BuildCard() {
         if (weak.expired())
           return;
         const bool first = !placed_;
-        SpringSurface(!first && Animate());
         Place(!first && Animate());
         LayoutWords();
         if (first && step_ == OnboardingStep::kIgnition)
@@ -798,8 +806,6 @@ void OnboardingView::RenderBackdrops(const ShellViewModel& vm) {
   }
   tint_.Opacity(painting ? 0 : 1);
   ghost_.Size({client_.width, client_.height});
-  surface_.Size({client_.width, client_.height});
-  surface_layer_.Size({client_.width, client_.height});
 }
 
 void OnboardingView::RenderHeader(const OnboardingVm& vm) {
@@ -1243,7 +1249,7 @@ void OnboardingView::ShowMoment(const OnboardingVm& vm, bool first) {
 
 void OnboardingView::FadeSurface(bool on, float duration_ms, float delay_ms) {
   if (duration_ms <= 0 || !Animate()) {
-    surface_layer_.Opacity(on ? 1.0f : 0.0f);
+    card_background_.Opacity(on ? 1.0f : 0.0f);
     return;
   }
   const auto compositor = UiCompositor();
@@ -1253,7 +1259,8 @@ void OnboardingView::FadeSurface(bool on, float duration_ms, float delay_ms) {
                       Bezier(compositor, Onboarding().ease_out));
   fade.Duration(Ms(duration_ms));
   fade.DelayTime(Ms(delay_ms));
-  surface_layer_.StartAnimation(L"Opacity", fade);
+  fade.Target(L"Opacity");
+  card_background_.StartAnimation(fade);
 }
 
 void OnboardingView::PlayIgnition() {
@@ -1329,20 +1336,6 @@ void OnboardingView::Place(bool animate) {
   placed_ = true;
 }
 
-void OnboardingView::SpringSurface(bool animate) {
-  if (finishing_)
-    return;
-  const float2 size{static_cast<float>(card_.ActualWidth()),
-                    static_cast<float>(card_.ActualHeight())};
-  if (animate) {
-    surface_spring_.FinalValue(size);
-    surface_shape_.StartAnimation(L"Size", surface_spring_);
-  } else {
-    surface_shape_.StopAnimation(L"Size");
-    surface_shape_.Size(size);
-  }
-}
-
 void OnboardingView::Finish(const OnboardingVm& vm) {
   finishing_ = true;
   const auto& t = Onboarding();
@@ -1368,6 +1361,12 @@ void OnboardingView::Finish(const OnboardingVm& vm) {
                                    .stagger_ms = t.exit_stagger_ms,
                                    .easing = t.ease_in,
                                    .to = {0, t.exit_rise, 0}});
+      const float2 canvas{client_.width, client_.height};
+      surface_.Size(canvas);
+      surface_layer_.Size(canvas);
+      surface_shape_.Size({card_rect_.width, card_rect_.height});
+      surface_layer_.Opacity(1);
+      card_background_.Opacity(0);
       const Rect target = vm.ready_target;
       const float2 offset{target.x - card_rect_.x, target.y - card_rect_.y};
       const float2 size{target.width, target.height};

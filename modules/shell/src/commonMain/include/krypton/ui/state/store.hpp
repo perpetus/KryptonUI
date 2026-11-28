@@ -12,6 +12,7 @@
 #include "krypton/ui/core/flags.hpp"
 #include "krypton/ui/core/result.hpp"
 #include "krypton/ui/model/address.hpp"
+#include "krypton/ui/model/agent.hpp"
 #include "krypton/ui/model/boost.hpp"
 #include "krypton/ui/model/browser_tools.hpp"
 #include "krypton/ui/model/library.hpp"
@@ -53,7 +54,8 @@ enum class Dirty : std::uint32_t {
   kOnboarding = 1u << 19,
   kMultiPage = 1u << 20,
   kTabSwitcher = 1u << 21,
-  kAll = (1u << 22) - 1,
+  kAgent = 1u << 22,
+  kAll = (1u << 23) - 1,
 };
 template <>
 inline constexpr bool kIsFlagEnum<Dirty> = true;
@@ -337,6 +339,11 @@ class Store {
     local_models_ = std::move(value);
     MarkDirty(Dirty::kSettings);
   }
+  [[nodiscard]] const AgentState& agent() const noexcept { return agent_; }
+  [[nodiscard]] AgentState& EditAgent() noexcept {
+    MarkDirty(Dirty::kAgent);
+    return agent_;
+  }
   [[nodiscard]] const BrowserSettingsState& browser_settings() const noexcept {
     return browser_settings_;
   }
@@ -385,6 +392,7 @@ class Store {
   OnboardingState onboarding_;
   BrowserSettingsState browser_settings_;
   LocalModelsState local_models_;
+  AgentState agent_;
   BrowserServicesState services_;
   std::array<std::string, kUiTextDefaults.size()> text_;
   bool right_to_left_ = false;

@@ -197,7 +197,8 @@ void PermissionPromptView::Render(const ShellViewModel& vm) {
                              : xaml::FlowDirection::LeftToRight);
   surface_.Background(context_.brushes.menu_background);
   popup_.SystemBackdrop(material_.For(context_.brushes.menu_backdrop_enabled(),
-                                      context_.brushes.menu_material()));
+                                      context_.brushes.menu_material(),
+                                      context_.brushes.dark()));
   origin_.Foreground(context_.brushes.text);
   title_.Foreground(context_.brushes.muted);
   embedding_.Foreground(context_.brushes.muted);

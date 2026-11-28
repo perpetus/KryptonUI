@@ -66,7 +66,11 @@ class AppearanceSettings {
   const SettingsStyle& style_;
   std::array<controls::StackPanel, 4> sections_, groups_;
   controls::StackPanel root_;
-  controls::ComboBox scheme_, material_, icon_pack_, search_bar_, new_tab_;
+  controls::ComboBox scheme_, material_, icon_pack_, search_bar_, new_tab_,
+      middle_click_;
+  controls::Grid middle_click_row_{nullptr};
+  controls::Primitives::Selector::SelectionChanged_revoker
+      middle_click_changed_;
   std::array<controls::ComboBoxItem, 3> search_bar_choices_{nullptr, nullptr,
                                                             nullptr};
   controls::ToggleSwitch switcher_awake_;
@@ -75,7 +79,8 @@ class AppearanceSettings {
   controls::ToggleSwitch::Toggled_revoker gray_sleeping_changed_;
   controls::ToggleSwitch show_shadows_;
   controls::ToggleSwitch::Toggled_revoker shadows_changed_;
-  std::array<controls::ComboBoxItem, 2> new_tab_choices_{nullptr, nullptr};
+  std::array<controls::ComboBoxItem, 3> new_tab_choices_{nullptr, nullptr,
+                                                         nullptr};
   controls::Primitives::Selector::SelectionChanged_revoker search_bar_changed_,
       new_tab_changed_;
   controls::Grid horizontal_, vertical_, sidebar_width_row_;

@@ -24,6 +24,7 @@ TabItemVm PresentTabItem(const Tab& tab, TabId active) {
       .favicon = tab.favicon,
       .active = tab.id == active,
       .audible = tab.flags.Has(TabFlag::kAudible),
+      .agent_working = tab.flags.Has(TabFlag::kAgentWorking),
       .muted = tab.flags.Has(TabFlag::kMuted),
       .crashed = tab.flags.Has(TabFlag::kCrashed),
       .attention = tab.flags.Has(TabFlag::kAttention),
@@ -210,6 +211,7 @@ const ShellViewModel& Presenter::Present(const Store& store,
                      Dirty::kPrivacyFeatures))
     PresentOnboarding(store, layout);
   vm_.layout = layout;
+  PresentAgent(store, layout);
   vm_.text = store.text();
   vm_.client = window.client;
   vm_.scale_factor = window.scale_factor;

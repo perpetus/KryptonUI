@@ -1,5 +1,7 @@
 #pragma once
 
+#include <winrt/Microsoft.UI.Xaml.Shapes.h>
+
 #include <array>
 #include <functional>
 #include <memory>
@@ -29,6 +31,7 @@ struct TabRowData {
   ImageId favicon;
   bool active = false;
   bool audible = false;
+  bool agent_working = false;
   bool muted = false;
   bool crashed = false;
   bool attention = false;
@@ -70,6 +73,15 @@ struct SplitRowChrome {
   std::size_t count = 0;
 };
 
+// The top bar groups Essentials, each folder and the loose pinned tabs in
+// containers; the remaining tabs follow without one.
+enum class StripGroup : std::uint8_t { kNone, kEssentials, kFolder, kPinned };
+struct StripSlot {
+  StripGroup group = StripGroup::kNone;
+  bool first = false, last = false;
+  friend bool operator==(const StripSlot&, const StripSlot&) = default;
+};
+
 struct TabRow {
   TabId id;
   FolderId folder;
@@ -93,10 +105,17 @@ struct TabRow {
   controls::Grid hit_target{nullptr};
   controls::Border background{nullptr};
   controls::Border divider{nullptr};
+  // Top bar: the row's part of its container's fill, and the attached active
+  // tab's shape with its concave lower corners.
+  controls::Border group_fill{nullptr};
+  controls::Border shape{nullptr};
+  std::array<xaml::Shapes::Path, 2> flares{nullptr, nullptr};
+  StripSlot slot;
   controls::Grid grid{nullptr};
   controls::TextBlock title{nullptr};
   controls::TextBlock glyph{nullptr};
   controls::TextBlock status{nullptr};
+  controls::TextBlock agent_working{nullptr};
   controls::Image image{nullptr};
   std::unique_ptr<TabHoverCard> preview;
   std::unique_ptr<SplitRowChrome> split;
@@ -126,6 +145,7 @@ struct TabRow {
 
 struct TabRecord {
   TabId id;
+  StripSlot slot;
   std::size_t depth = 0;
   std::uint64_t seen = 0;
   TabRow* row = nullptr;
@@ -134,6 +154,10 @@ struct TabRecord {
 
 struct FolderRecord {
   FolderId id;
+  StripSlot slot;
+  // The top bar's chip: the measured width of its name and chevron.
+  winrt::hstring chip_title;
+  float chip_width = 0;
   bool contains_active = false;
   std::size_t depth = 0;
   std::uint64_t seen = 0;
@@ -148,6 +172,9 @@ class TabList {
   void Render(const ShellViewModel& vm);
   void SetIconOnly(bool icons);
   void SetHorizontal(bool horizontal);
+  // Whether the active tab reaches the strip's bottom edge: where the strip
+  // borders the navigation row or the page (Classic and Dynamic).
+  void SetAttachedActive(bool attached);
   void SetHorizontalExtentChanged(
       std::move_only_function<void(float)> changed) {
     horizontal_extent_changed_ = std::move(changed);
@@ -179,6 +206,14 @@ class TabList {
   void SetHovered(TabRow& row, bool hovered);
   void LayoutHorizontalRows();
   void SizeHorizontalRow(TabRow& row);
+  void AssignStripSlots();
+  void EnsureFlares(TabRow& row);
+  [[nodiscard]] bool Attached(const TabRow& row) const noexcept {
+    return horizontal_ && attached_active_ && row.id && row.data.active;
+  }
+  [[nodiscard]] float FolderChipWidth(const winrt::hstring& title);
+  [[nodiscard]] winrt::hstring FolderTitle(FolderId id) const;
+  [[nodiscard]] TabDropSection StripSectionAt(std::size_t index) const;
   void ApplyRowContent(TabRow& row);
   void UpdateSplitRow(TabRow& row);
   void CloseWithPointer(const TabRow& row);
@@ -298,6 +333,19 @@ class TabList {
   bool images_dirty_ = false;
   bool icon_only_ = false;
   bool horizontal_ = false;
+  bool attached_active_ = false;
+  // The top bar's items in desired_ order (horizontal only), and where its
+  // Essentials, folders and pinned tabs end.
+  struct StripItem {
+    StripSlot slot;
+    TabId tab;
+    FolderId folder;
+    std::size_t depth = 0;
+    bool essential = false;
+  };
+  std::vector<StripItem> strip_items_;
+  std::size_t essentials_end_ = 0, folders_end_ = 0, pinned_end_ = 0;
+  controls::TextBlock chip_measure_{nullptr};
   bool list_hovered_ = false;
   HorizontalTabWidths tab_widths_;
   std::move_only_function<void(float)> horizontal_extent_changed_;
@@ -311,6 +359,7 @@ class TabList {
   bool rendered_ = false;
   TabPreviewMetrics preview_metrics_ =
       MeasureTabPreview(kTokens.tab_hover.width);
+  winrt::hstring agent_working_text_ = NativeText(UiText::kAgentWorking);
   winrt::hstring close_text_ = NativeText(UiText::kCloseTab);
   winrt::hstring mute_text_ = NativeText(UiText::kMuteTab);
   winrt::hstring unmute_text_ = NativeText(UiText::kUnmuteTab);

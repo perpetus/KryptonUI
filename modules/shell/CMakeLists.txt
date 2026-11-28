@@ -55,6 +55,27 @@ add_custom_command(
   VERBATIM)
 add_custom_target(kr_design_icons DEPENDS "${KR_ICONS_HEADER}")
 
+# The Agent provider marks, from T3 Code, with their own colors.
+set(KR_PROVIDER_ICONS_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/provider_icons.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_PROVIDER_ICONS_HEADER}"
+  COMMAND Python3::Interpreter
+          "${PROJECT_SOURCE_DIR}/tools/gen_provider_icons.py"
+          "${PROJECT_SOURCE_DIR}/design/icons/providers"
+          "${KR_PROVIDER_ICONS_HEADER}"
+  DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_provider_icons.py"
+          "${PROJECT_SOURCE_DIR}/tools/gen_icon_packs.py"
+          "${PROJECT_SOURCE_DIR}/design/icons/providers/claude.svg"
+          "${PROJECT_SOURCE_DIR}/design/icons/providers/openai.svg"
+          "${PROJECT_SOURCE_DIR}/design/icons/providers/opencode.svg"
+          "${PROJECT_SOURCE_DIR}/design/icons/providers/cursor.svg"
+          "${PROJECT_SOURCE_DIR}/design/icons/providers/acp.svg"
+  COMMENT "Generating Agent provider marks"
+  VERBATIM)
+add_custom_target(kr_design_provider_icons
+                  DEPENDS "${KR_PROVIDER_ICONS_HEADER}")
+
 # Zen's animated library sprites, rewritten for SvgImageSource.
 file(GLOB KR_SPRITE_SOURCES CONFIGURE_DEPENDS
      "${PROJECT_SOURCE_DIR}/design/icons/library/*.svg")
@@ -135,7 +156,7 @@ endif()
 
 target_include_directories(kr_shell_common PUBLIC "${KR_GENERATED_INCLUDE}")
 add_dependencies(kr_shell_common kr_design_tokens)
-add_dependencies(kr_shell_common kr_design_icons)
+add_dependencies(kr_shell_common kr_design_icons kr_design_provider_icons)
 add_dependencies(kr_shell_common kr_design_sprites)
 add_dependencies(kr_shell_common kr_design_icon_packs)
 add_dependencies(kr_shell_common kr_design_grain)

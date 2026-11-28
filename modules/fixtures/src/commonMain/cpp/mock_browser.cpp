@@ -181,11 +181,74 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
   table_.self = this;
   InitPrivacyFeatures();
   InitLibrary();
+  InitAgent();
   InitOnboarding();
   InitSettings();
   InitMultiPage();
   table_.activate_tab = [](void* self, KrTabId tab) noexcept {
     AtBoundary([&] { Self(self).Activate(tab); });
+  };
+  table_.sleep_tab = [](void* self, KrTabId id) noexcept {
+    AtBoundary([&] {
+      auto& mock = Self(self);
+      if (auto* tab = mock.Find(id)) {
+        tab->flags |= KR_TAB_SLEEPING;
+        mock.PushTab(*tab);
+      }
+    });
+  };
+  table_.request_shortcuts = [](void* self) noexcept {
+    static_cast<MockBrowser*>(self)->PushShortcuts();
+  };
+  table_.set_shortcut =
+      [](void* self, std::uint32_t id, KrShortcutChord chord,
+         std::uint32_t replace) noexcept -> KrShortcutEditResult {
+    auto& mock = *static_cast<MockBrowser*>(self);
+    if (id < 1 || id > mock.shortcuts_.size() || chord.key < 'A' ||
+        chord.key > 'Z' || chord.modifiers != KR_SHORTCUT_CTRL)
+      return {KR_SHORTCUT_EDIT_REJECTED, 0};
+    const auto other = 2u - id;
+    const auto existing = mock.shortcuts_[other];
+    if (existing.key == chord.key && existing.modifiers == chord.modifiers) {
+      if (replace != other + 1)
+        return {KR_SHORTCUT_EDIT_CONFLICT, other + 1};
+      mock.shortcuts_[other] = {};
+    } else if (replace) {
+      return {KR_SHORTCUT_EDIT_REJECTED, 0};
+    }
+    mock.shortcuts_[id - 1] = chord;
+    mock.PushShortcuts();
+    return {KR_SHORTCUT_EDIT_OK, 0};
+  };
+  table_.unassign_shortcut =
+      [](void* self, std::uint32_t id) noexcept -> KrShortcutEditResult {
+    auto& mock = *static_cast<MockBrowser*>(self);
+    if (id < 1 || id > mock.shortcuts_.size())
+      return {KR_SHORTCUT_EDIT_REJECTED, 0};
+    mock.shortcuts_[id - 1] = {};
+    mock.PushShortcuts();
+    return {KR_SHORTCUT_EDIT_OK, 0};
+  };
+  table_.reset_shortcut =
+      [](void* self, std::uint32_t id) noexcept -> KrShortcutEditResult {
+    auto& mock = *static_cast<MockBrowser*>(self);
+    if (id > mock.shortcuts_.size())
+      return {KR_SHORTCUT_EDIT_REJECTED, 0};
+    constexpr std::array<KrShortcutChord, 2> defaults{
+        {{'T', KR_SHORTCUT_CTRL}, {'W', KR_SHORTCUT_CTRL}}};
+    if (id) {
+      const auto other = 2u - id;
+      if (mock.shortcuts_[other].key == defaults[id - 1].key)
+        return {KR_SHORTCUT_EDIT_CONFLICT, other + 1};
+      mock.shortcuts_[id - 1] = defaults[id - 1];
+    } else {
+      mock.shortcuts_ = defaults;
+    }
+    mock.PushShortcuts();
+    return {KR_SHORTCUT_EDIT_OK, 0};
+  };
+  table_.suspend_shortcuts = [](void* self, bool active) noexcept {
+    static_cast<MockBrowser*>(self)->shortcuts_suspended_ = active;
   };
   table_.close_tab = [](void* self, KrTabId tab) noexcept {
     AtBoundary([&] { Self(self).Close(tab); });
@@ -225,6 +288,7 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
   table_.new_tab = [](void* self) noexcept {
     AtBoundary([&] { Self(self).OpenTab("", KR_OPEN_NEW_TAB); });
   };
+  table_.open_agent_chat = [](void*) noexcept { return false; };
   table_.move_tab = [](void* self, KrTabId tab, KrSpaceId space,
                        std::size_t to_index) noexcept {
     AtBoundary([&] {
@@ -764,8 +828,30 @@ void MockBrowser::PushAll() {
   PushNav();
   PushActions();
   PushLibrary();
+  PushAgentFeature();
+  PushAgent();
 }
 
+void MockBrowser::PushShortcuts() const {
+  if (!KR_HAS_SLOT(&ui_, KrShellUI, set_shortcuts) || !ui_.set_shortcuts)
+    return;
+  constexpr std::array<KrStr, 2> defaults{{{"Ctrl+T", 6}, {"Ctrl+W", 6}}};
+  constexpr std::array<KrStr, 2> labels{{{"New tab", 7}, {"Close tab", 9}}};
+  std::array<KrShortcutCommand, 2> rows{};
+  std::array<std::array<char, 6>, 2> current{};
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    current[i] = {'C', 't', 'r',
+                  'l', '+', static_cast<char>(shortcuts_[i].key)};
+    rows[i] = {sizeof(KrShortcutCommand),
+               static_cast<std::uint32_t>(i + 1),
+               {"Tabs", 4},
+               labels[i],
+               &defaults[i],
+               1,
+               {current[i].data(), shortcuts_[i].key ? current[i].size() : 0}};
+  }
+  ui_.set_shortcuts(ui_.self, rows.data(), rows.size(), sizeof(rows[0]));
+}
 void MockBrowser::PushTab(const MockTab& t) const {
   if (!attached_)
     return;
@@ -1128,6 +1214,8 @@ void MockBrowser::OpenSettings() {
 }
 
 void MockBrowser::ExecuteShortcut(PreviewShortcut shortcut) {
+  if (shortcuts_suspended_)
+    return;
   switch (shortcut) {
     case PreviewShortcut::kNewTab:
       OpenTab("", KR_OPEN_NEW_TAB);

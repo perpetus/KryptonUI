@@ -3,6 +3,7 @@
 
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/model/address.hpp"
+#include "krypton/ui/model/agent.hpp"
 #include "krypton/ui/shell/shell.hpp"
 
 namespace kr {
@@ -24,6 +25,39 @@ std::size_t ByteOffset(std::string_view text, std::uint32_t utf16) {
   return offset;
 }
 }  // namespace
+
+void Shell::ToggleAgentDictation(bool start,
+                                 std::string_view text,
+                                 std::uint32_t selection_start,
+                                 std::uint32_t selection_end) {
+  if (dictation_request_) {
+    const bool agent = dictation_agent_;
+    StopDictation();
+    if (agent)
+      return;
+  }
+  const auto& agent = store_.agent();
+  if (!start || !browser_.CanDictate() || !agent.panel.open ||
+      agent.host.availability != AgentAvailability::kReady ||
+      !AddressTextLength(text))
+    return;
+  dictation_request_ = ++next_dictation_request_;
+  if (!dictation_request_)
+    dictation_request_ = ++next_dictation_request_;
+  dictation_agent_ = true;
+  dictation_pending_focus_ = false;
+  const auto from = ByteOffset(text, std::min(selection_start, selection_end));
+  const auto to = ByteOffset(text, std::max(selection_start, selection_end));
+  dictation_prefix_ = text.substr(0, from);
+  dictation_suffix_ = text.substr(to);
+  dictation_heard_ = 0;
+  auto& panel = store_.EditAgent().panel;
+  panel.listening = true;
+  panel.draft = text;
+  panel.draft_caret = std::min(selection_start, selection_end);
+  ScheduleRender();
+  browser_.StartDictation(dictation_request_);
+}
 
 void Shell::ToggleDictation() {
   if (dictation_request_) {
@@ -66,6 +100,10 @@ void Shell::BeginDictation() {
 }
 void Shell::StopDictation() {
   const auto request = std::exchange(dictation_request_, 0);
+  if (std::exchange(dictation_agent_, false)) {
+    store_.EditAgent().panel.listening = false;
+    ScheduleRender();
+  }
   dictation_pending_focus_ = false;
   dictation_heard_ = 0;
   dictation_prefix_.clear();
@@ -82,6 +120,48 @@ Result<void> Shell::SetDictation(std::uint32_t request,
     return Fail(ErrorCode::kInvalidArgument, "Invalid dictation state");
   if (!request || request != dictation_request_)
     return {};
+  if (dictation_agent_) {
+    if (!store_.agent().panel.open) {
+      StopDictation();
+      return {};
+    }
+    if (!text.empty()) {
+      std::string value = dictation_prefix_;
+      value.append(text);
+      const auto caret = AddressTextLength(value);
+      value.append(dictation_suffix_);
+      const auto length = AddressTextLength(value);
+      if (!caret || !length)
+        return Fail(ErrorCode::kInvalidArgument, "Invalid dictation text");
+      // T3's input limit also bounds what dictation can add.
+      if (*length > kAgentMaxPromptChars) {
+        StopDictation();
+        return {};
+      }
+      constexpr auto& glow = design::kTokens.dictation.voice_glow;
+      const auto heard = AddressTextLength(text).value_or(dictation_heard_);
+      const auto added =
+          heard > dictation_heard_ ? heard - dictation_heard_ : 0;
+      dictation_heard_ = heard;
+      auto& panel = store_.EditAgent().panel;
+      panel.draft = std::move(value);
+      panel.draft_from_render = false;
+      panel.draft_caret = *caret;
+      ++panel.draft_serial;
+      ++panel.voice_serial;
+      panel.voice_level =
+          std::clamp(glow.pulse_floor +
+                         glow.pulse_per_character * static_cast<float>(added),
+                     0.0f, 1.0f);
+      ScheduleRender();
+    }
+    if (state != KR_DICTATION_LISTENING) {
+      StopDictation();
+      if (!error.empty())
+        std::ignore = ShowNotification(error);
+    }
+    return {};
+  }
   const auto& bar = store_.ui().command_bar;
   if (!bar.open || !store_.ui().address_focused || bar.selection.composing ||
       bar.request_id != dictation_edit_request_ ||

@@ -30,6 +30,7 @@ class Presenter {
   std::vector<PrivacyFeatureVm> privacy_features_;
   LibraryPresenter library_;
   void PresentPrivacyFeatures(const PrivacyFeaturesState& state);
+  void PresentAgent(const Store& store, const ShellLayout& layout);
   void PresentOnboarding(const Store& store, const ShellLayout& layout);
   std::array<OnboardingStep, kOnboardingStepCount> rail_{};
   std::vector<PrivacyFeatureVm> onboarding_privacy_;

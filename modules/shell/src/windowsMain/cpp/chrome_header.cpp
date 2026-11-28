@@ -151,6 +151,16 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   toggle_->control.Background(context_.brushes.transparent);
   leading_.Children().Append(toggle_->control);
   ContextFor(*toggle_, MenuKind::kSidebarLayout);
+  // The agent's chat button: beside the compact toggle without a top bar,
+  // otherwise the top bar's last button before the caption buttons.
+  chat_ = IconButton(context_.brushes, glyphs::kChat,
+                     NativeText(UiText::kAgentTitle), [this] {
+                       context_.delegate.OnAgentAction(
+                           {.kind = AgentActionKind::kTogglePanel});
+                     });
+  chat_->control.Background(context_.brushes.transparent);
+  chat_->glyph.FontSize(kTokens.agent.chat_glyph_size);
+  chat_->control.Visibility(Visibility::Collapsed);
   sidebar_top_.Children().Append(leading_);
 
   app_menu_ = button(IconRole::kMore, NativeText(UiText::kAppMenu), [this] {
@@ -268,6 +278,17 @@ void ChromeHeader::SetSingleToolbar(bool single) {
   else {
     (void)end_group_.Children().IndexOf(library_slot_, menu_index);
     end_group_.Children().InsertAt(menu_index + 1, app_menu_->control);
+  }
+  std::uint32_t chat_index;
+  for (const auto& panel : {leading_, end_group_})
+    if (panel.Children().IndexOf(chat_->control, chat_index))
+      panel.Children().RemoveAt(chat_index);
+  if (single) {
+    (void)leading_.Children().IndexOf(toggle_->control, chat_index);
+    leading_.Children().InsertAt(chat_index + 1, chat_->control);
+  } else {
+    (void)end_group_.Children().IndexOf(app_menu_->control, chat_index);
+    end_group_.Children().InsertAt(chat_index + 1, chat_->control);
   }
   attach(navigation_, single ? sidebar_top_ : toolbar_root_, single ? 1 : 0);
   navigation_.HorizontalAlignment(single ? xaml::HorizontalAlignment::Right
@@ -406,6 +427,12 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
   toggle_->control.Visibility(vm.header.show_compact_toggle
                                   ? Visibility::Visible
                                   : Visibility::Collapsed);
+  if (chat_visible_ != vm.agent.button) {
+    chat_visible_ = vm.agent.button;
+    chat_->control.Visibility(chat_visible_ ? Visibility::Visible
+                                            : Visibility::Collapsed);
+    anchors_dirty_ = true;
+  }
   if (window_controls_visible_ != vm.header.show_window_controls) {
     window_controls_visible_ = vm.header.show_window_controls;
     window_controls_.Visibility(
@@ -485,6 +512,7 @@ void ChromeHeader::SetText(UiTextView text) {
   set(*toggle_, UiText::kCompactMode);
   set(*security_button_, UiText::kSecurity);
   set(*app_menu_, UiText::kAppMenu);
+  set(*chat_, UiText::kAgentTitle);
   reload_text_ = NativeText(UiText::kReload, text);
   stop_text_ = NativeText(UiText::kStop, text);
   maximize_text_ = NativeText(UiText::kMaximize, text);

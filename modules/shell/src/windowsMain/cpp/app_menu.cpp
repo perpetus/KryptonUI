@@ -1311,7 +1311,8 @@ void AppMenuPresenter::Update(Rect viewport,
   popup_.RequestedTheme(theme);
   surface_.Background(context_.brushes.menu_background);
   popup_.SystemBackdrop(material_.For(context_.brushes.menu_backdrop_enabled(),
-                                      context_.brushes.menu_material()));
+                                      context_.brushes.menu_material(),
+                                      context_.brushes.dark()));
   if (changed_direction)
     Build(path_.back());
   island_.Show(viewport, scale, theme);

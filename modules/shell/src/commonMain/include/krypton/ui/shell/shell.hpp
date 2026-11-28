@@ -156,6 +156,26 @@ class Shell final : public ShellViewDelegate {
                               std::uint32_t value) override;
   void OnSettingsAction(SettingsAction action) override;
   [[nodiscard]] Result<void> SetLocalModels(LocalModelsState value);
+  // The Agent panel (agent_controller.cpp).
+  [[nodiscard]] Result<void> SetAgentState(AgentHostState value);
+  [[nodiscard]] Result<void> UpsertAgentProvider(AgentProvider value);
+  [[nodiscard]] Result<void> RemoveAgentProvider(AgentProviderId id);
+  [[nodiscard]] Result<void> UpsertAgentRequest(AgentRequest value);
+  [[nodiscard]] Result<void> RemoveAgentRequest(AgentRequestId id);
+  [[nodiscard]] Result<void> UpsertAgentActivity(AgentActivity value);
+  [[nodiscard]] Result<void> ClearAgentActivity();
+  [[nodiscard]] Result<void> UpsertAgentSession(AgentSession value);
+  [[nodiscard]] Result<void> RemoveAgentSession(AgentSessionId id);
+  [[nodiscard]] Result<void> UpsertAgentSkill(AgentSkill value);
+  [[nodiscard]] Result<void> RemoveAgentSkill(AgentSkillId id);
+  [[nodiscard]] Result<void> UpsertAgentSite(AgentSite value);
+  [[nodiscard]] Result<void> RemoveAgentSite(AgentSiteId id);
+  [[nodiscard]] Result<void> ShowAgentPanel(bool visible, bool focus_composer);
+  [[nodiscard]] Result<void> SuggestAgentPrompt(std::string_view text);
+  void OnAgentAction(const AgentAction& action) override;
+  [[nodiscard]] Flags<AgentSiteFlag> OnAgentSiteQuery(
+      std::string_view site) const override;
+  void OnAgentPanelMeasured(float header, float footer) override;
   void OnLocalModelCommand(LocalModelKind kind,
                            std::uint32_t id,
                            LocalModelCommand command) override;
@@ -184,6 +204,13 @@ class Shell final : public ShellViewDelegate {
     return view_->DropGlassBackdrop(id);
   }
   void OnSettingsLayoutSelected(LayoutChoice choice) override;
+  bool RecordShortcut(bool active) override;
+  ShortcutResult SetShortcut(std::uint32_t id,
+                             ShortcutChord chord,
+                             std::uint32_t replace) override;
+  ShortcutResult UnassignShortcut(std::uint32_t id) override;
+  ShortcutResult ResetShortcut(std::uint32_t id) override;
+  void SetShortcuts(std::vector<ShortcutCommand> commands);
   void OnSettingsLayoutEdited(LayoutEdit edit) override;
   [[nodiscard]] Result<void> SetUiText(std::string_view key,
                                        std::string_view text);
@@ -220,6 +247,12 @@ class Shell final : public ShellViewDelegate {
   void ToggleDictation();
   void BeginDictation();
   void StopDictation();
+  // Dictation into the Agent prompt from its microphone button. `text` and
+  // the UTF-16 selection are the prompt as the panel shows it.
+  void ToggleAgentDictation(bool start,
+                            std::string_view text,
+                            std::uint32_t selection_start,
+                            std::uint32_t selection_end);
   [[nodiscard]] Result<void> SetDictation(std::uint32_t request,
                                           std::uint32_t state,
                                           std::uint32_t flags,
@@ -265,6 +298,7 @@ class Shell final : public ShellViewDelegate {
   void OnTabSwitcherAccepted(std::size_t index) override;
   void OnTabSwitcherDismissed() override;
   void OnTabActivated(TabId tab) override;
+  bool TryMiddleClickSleep(TabId tab) override;
   void OnTabClosed(TabId tab) override;
   void OnClearTabs() override;
   void OnTabMuteToggled(TabId tab) override;
@@ -325,6 +359,9 @@ class Shell final : public ShellViewDelegate {
   void RenderNow();
   [[nodiscard]] ShellLayout CurrentLayout() const;
   void ReportContentBounds(const ShellLayout& layout);
+  // Tells the host which rounded area to leave transparent for the Agent
+  // panel's backdrop; only when it changes.
+  void ReportAgentSurface(const ShellLayout& layout);
   void Submit(std::optional<std::size_t> suggestion, Disposition disposition);
   void NotifyAddressState();
   void CancelAddressQuery();
@@ -343,6 +380,18 @@ class Shell final : public ShellViewDelegate {
   void FinishOnboarding(OnboardingOutcome outcome);
   void CloseOnboarding();
   void RevealMediaLater(MediaId id);
+  [[nodiscard]] bool IsAgentPage(TabId tab) const noexcept;
+  void UpdateAgentPage();
+  void OpenAgentPanel(bool focus_composer);
+  void LeaveAgentPage();
+  void ReportAgentSurface();
+  void CloseAgentPanel();
+  void SubmitAgentPrompt(std::string_view text);
+  void StartAgent(std::string_view prompt);
+  void RestoreAgentPrompt(std::string_view prompt, bool from_render = false);
+  // Sends a command and records a refusal for the panel.
+  bool SendAgentCommand(const KrAgentCommand& command);
+  void ReportAgentChatBounds(const ShellLayout& layout);
 
   struct AnchorKey {
     AnchorKind kind;
@@ -357,6 +406,7 @@ class Shell final : public ShellViewDelegate {
     bool seen = false;
   };
 
+  bool recording_shortcut_ = false;
   BrowserPort browser_;
   std::uint32_t rendered_request_ = 0;
   std::uint64_t rendered_generation_ = 0;
@@ -370,6 +420,7 @@ class Shell final : public ShellViewDelegate {
 
   std::optional<ShellLayout> last_layout_;
   std::optional<std::pair<Rect, float>> last_content_bounds_;
+  std::optional<std::pair<Rect, float>> last_agent_surface_;
   std::optional<std::pair<Color, Color>> last_background_;
   std::optional<Color> last_pane_outline_;
   std::array<Color, 5> last_glance_colors_{};
@@ -393,6 +444,8 @@ class Shell final : public ShellViewDelegate {
   // set the voice light's strength.
   std::uint32_t dictation_heard_ = 0;
   bool dictation_pending_focus_ = false;
+  // The running dictation writes into the Agent prompt, not the search box.
+  bool dictation_agent_ = false;
   std::string dictation_prefix_, dictation_suffix_;
   bool command_opens_new_tab_ = false;
   bool render_scheduled_ = false;
@@ -406,6 +459,9 @@ class Shell final : public ShellViewDelegate {
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   std::uint64_t native_focus_serial_ = 0;
   std::optional<LibrarySection> library_visible_;
+  // Measured native Agent panel surfaces and the transcript bounds last sent.
+  float agent_header_ = 0, agent_footer_ = 0;
+  Rect agent_chat_;
 };
 
 }  // namespace kr

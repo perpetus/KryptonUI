@@ -620,8 +620,11 @@ void MediaStack::SetHorizontal(bool horizontal, const controls::Grid& sidebar) {
 
 void MediaStack::StyleDropdown() {
   const bool show_shadows = context_.brushes.show_shadows();
-  if (!dropdown_style_ || show_shadows != dropdown_shadows_) {
+  const auto theme = context_.brushes.element_theme();
+  if (!dropdown_style_ || show_shadows != dropdown_shadows_ ||
+      theme != dropdown_theme_) {
     dropdown_shadows_ = show_shadows;
+    dropdown_theme_ = theme;
     dropdown_style_ =
         xaml::Style(winrt::xaml_typename<controls::FlyoutPresenter>());
     const auto setters = dropdown_style_.Setters();
@@ -630,7 +633,7 @@ void MediaStack::StyleDropdown() {
         winrt::box_value(show_shadows)));
     setters.Append(
         xaml::Setter(xaml::FrameworkElement::RequestedThemeProperty(),
-                     winrt::box_value(toolbar_button_->control.ActualTheme())));
+                     winrt::box_value(theme)));
     setters.Append(xaml::Setter(controls::Control::ForegroundProperty(),
                                 context_.brushes.text));
     setters.Append(xaml::Setter(controls::Control::BackgroundProperty(),
@@ -655,9 +658,9 @@ void MediaStack::StyleDropdown() {
         winrt::box_value(std::numeric_limits<double>::infinity())));
   }
   dropdown_.FlyoutPresenterStyle(dropdown_style_);
-  dropdown_.SystemBackdrop(
-      dropdown_material_.For(context_.brushes.menu_backdrop_enabled(),
-                             context_.brushes.menu_material()));
+  dropdown_.SystemBackdrop(dropdown_material_.For(
+      context_.brushes.menu_backdrop_enabled(),
+      context_.brushes.menu_material(), context_.brushes.dark()));
 }
 
 void MediaStack::RefreshDropdownBackground() noexcept try {

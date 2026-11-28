@@ -193,8 +193,10 @@ void TabSwitcher::Render(const ShellViewModel& vm, xaml::ElementTheme theme) {
   surface_.FlowDirection(vm.text.right_to_left
                              ? xaml::FlowDirection::RightToLeft
                              : xaml::FlowDirection::LeftToRight);
-  if (!backdrop_ && !vm.theme.high_contrast)
-    backdrop_ = MakeTabSwitcherBackdrop();
+  if (popup_.RequestedTheme() != theme)
+    backdrop_ = MakeTabSwitcherBackdrop(vm.theme.dark);
+  popup_.RequestedTheme(theme);
+  surface_.RequestedTheme(theme);
   popup_.SystemBackdrop(vm.theme.high_contrast ? nullptr : backdrop_);
   overlay_.Background(backdrop_ && !vm.theme.high_contrast
                           ? context_.brushes.transparent

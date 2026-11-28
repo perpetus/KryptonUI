@@ -35,8 +35,12 @@ Result<void> Shell::ShowSettings(std::optional<SettingsSection> requested) {
   const auto section = requested.value_or(store_.ui().settings.section);
   if (OnboardingActive())
     return Fail(ErrorCode::kInvalidArgument, "Onboarding is showing");
-  if (section > SettingsSection::kWorkspaces)
+  if (section > SettingsSection::kKeyboardShortcuts)
     return Fail(ErrorCode::kInvalidArgument, "Invalid settings section");
+  if (section == SettingsSection::kKeyboardShortcuts &&
+      !browser_.CanEditShortcuts())
+    return Fail(ErrorCode::kUnsupported, "Shortcut editing is unavailable");
+  RecordShortcut(false);
   OnThemeEditorDismissed();
   OnWorkspaceEditorDismissed();
   OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
@@ -50,6 +54,8 @@ Result<void> Shell::ShowSettings(std::optional<SettingsSection> requested) {
   store_.OpenSettings(section, browser_.CanEditAppearance(),
                       browser_.CanEditLayout());
   auto& settings = store_.EditBrowserSettings();
+  settings.shortcuts_available = browser_.CanEditShortcuts();
+  settings.sleep_available = browser_.CanSleepTabs();
   settings.editable = browser_.CanEditSettings();
   settings.actionable = browser_.CanInvokeSettings();
   settings.default_actionable = browser_.CanSetDefaultBrowser();
@@ -63,11 +69,15 @@ Result<void> Shell::ShowSettings(std::optional<SettingsSection> requested) {
     browser_.SettingsVisibilityChanged(previous_section, false);
   if (!settings_was_open || previous_section != section)
     browser_.SettingsVisibilityChanged(section, true);
+  if (section == SettingsSection::kKeyboardShortcuts &&
+      (!settings_was_open || previous_section != section))
+    browser_.RequestShortcuts();
   if (privacy != was_visible)
     browser_.PrivacyFeaturesVisibilityChanged(privacy);
   return {};
 }
 void Shell::OnSettingsDismissed() {
+  RecordShortcut(false);
   const bool was_visible = store_.privacy_features().visible;
   store_.EditPrivacyFeatures().SetVisible(
       false, browser_.CanEditPrivacyFeatures(), browser_.CanRelaunch());
@@ -93,17 +103,22 @@ void Shell::OnSettingsDeactivated() {
 }
 void Shell::OnSettingsSectionSelected(SettingsSection section) {
   const auto& settings = store_.ui().settings;
-  if (section > SettingsSection::kWorkspaces || !settings.open ||
-      section == settings.section)
+  if (section > SettingsSection::kKeyboardShortcuts || !settings.open ||
+      section == settings.section ||
+      (section == SettingsSection::kKeyboardShortcuts &&
+       !browser_.CanEditShortcuts()))
     return;
   const bool privacy = section == SettingsSection::kPrivacy;
   const bool was_visible = store_.privacy_features().visible;
   store_.EditPrivacyFeatures().SetVisible(
       privacy, browser_.CanEditPrivacyFeatures(), browser_.CanRelaunch());
   const auto previous_section = settings.section;
+  RecordShortcut(false);
   store_.SelectSettingsSection(section);
   browser_.SettingsVisibilityChanged(previous_section, false);
   browser_.SettingsVisibilityChanged(section, true);
+  if (section == SettingsSection::kKeyboardShortcuts)
+    browser_.RequestShortcuts();
   if (privacy != was_visible)
     browser_.PrivacyFeaturesVisibilityChanged(privacy);
   ScheduleRender();
@@ -145,10 +160,91 @@ void Shell::OnSettingsLayoutEdited(LayoutEdit edit) {
                                            : SettingsSection::kAppearance) ||
       !store_.ui().settings.layout_editable ||
       (workspace_swipe && !browser_.CanSwitchWorkspaces()) ||
+      (edit.option == LayoutOption::kMiddleClickSleep &&
+       !browser_.CanSleepTabs()) ||
       !LayoutOptionAvailable(store_.layout_prefs(), edit.option))
     return;
   const auto prefs = EditLayout(store_.layout_prefs(), edit);
   if (prefs.flags != store_.layout_prefs().flags)
     browser_.SetLayoutPrefs(prefs);
+}
+bool BrowserPort::CanEditShortcuts() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, suspend_shortcuts) &&
+         table_.request_shortcuts && table_.set_shortcut &&
+         table_.unassign_shortcut && table_.reset_shortcut &&
+         table_.suspend_shortcuts;
+}
+void BrowserPort::RequestShortcuts() const {
+  if (CanEditShortcuts())
+    table_.request_shortcuts(table_.self);
+}
+void BrowserPort::SuspendShortcuts(bool active) const {
+  if (CanEditShortcuts())
+    table_.suspend_shortcuts(table_.self, active);
+}
+namespace {
+ShortcutResult ToShortcutResult(KrShortcutEditResult result) {
+  if (result.status == KR_SHORTCUT_EDIT_OK)
+    return {ShortcutStatus::kOk, 0};
+  if (result.status == KR_SHORTCUT_EDIT_CONFLICT && result.conflicting_id)
+    return {ShortcutStatus::kConflict, result.conflicting_id};
+  return {};
+}
+}  // namespace
+ShortcutResult BrowserPort::SetShortcut(std::uint32_t id,
+                                        ShortcutChord chord,
+                                        std::uint32_t replace) const {
+  return CanEditShortcuts()
+             ? ToShortcutResult(table_.set_shortcut(
+                   table_.self, id, {chord.key, chord.modifiers}, replace))
+             : ShortcutResult{};
+}
+ShortcutResult BrowserPort::UnassignShortcut(std::uint32_t id) const {
+  return CanEditShortcuts()
+             ? ToShortcutResult(table_.unassign_shortcut(table_.self, id))
+             : ShortcutResult{};
+}
+ShortcutResult BrowserPort::ResetShortcut(std::uint32_t id) const {
+  return CanEditShortcuts()
+             ? ToShortcutResult(table_.reset_shortcut(table_.self, id))
+             : ShortcutResult{};
+}
+bool Shell::RecordShortcut(bool active) {
+  const auto& settings = store_.ui().settings;
+  if (active && (!settings.open ||
+                 settings.section != SettingsSection::kKeyboardShortcuts ||
+                 !browser_.CanEditShortcuts()))
+    return false;
+  if (recording_shortcut_ != active) {
+    recording_shortcut_ = active;
+    browser_.SuspendShortcuts(active);
+  }
+  return true;
+}
+ShortcutResult Shell::SetShortcut(std::uint32_t id,
+                                  ShortcutChord chord,
+                                  std::uint32_t replace) {
+  const auto& settings = store_.ui().settings;
+  if (!settings.open || settings.section != SettingsSection::kKeyboardShortcuts)
+    return {};
+  return browser_.SetShortcut(id, chord, replace);
+}
+ShortcutResult Shell::UnassignShortcut(std::uint32_t id) {
+  const auto& settings = store_.ui().settings;
+  if (!settings.open || settings.section != SettingsSection::kKeyboardShortcuts)
+    return {};
+  return browser_.UnassignShortcut(id);
+}
+ShortcutResult Shell::ResetShortcut(std::uint32_t id) {
+  const auto& settings = store_.ui().settings;
+  if (!settings.open || settings.section != SettingsSection::kKeyboardShortcuts)
+    return {};
+  return browser_.ResetShortcut(id);
+}
+void Shell::SetShortcuts(std::vector<ShortcutCommand> commands) {
+  auto& settings = store_.EditBrowserSettings();
+  settings.shortcuts = std::move(commands);
+  ++settings.shortcuts_revision;
+  ScheduleRender();
 }
 }  // namespace kr

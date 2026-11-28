@@ -127,6 +127,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsMenuHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsNewTabBehavior,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kMiddleClickPinned,
+       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsMinimalAddress,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsRoundedFrame,
@@ -156,6 +158,8 @@ UiText SettingsDescription(SettingsSection section) noexcept {
       return UiText::kSettingsDownloadsHelp;
     case SettingsSection::kLanguages:
       return UiText::kSettingsLanguagesHelp;
+    case SettingsSection::kKeyboardShortcuts:
+      return UiText::kSettingsKeyboardShortcutsHelp;
     case SettingsSection::kAccessibility:
       return UiText::kSettingsAccessibilityHelp;
     case SettingsSection::kAbout:
@@ -218,6 +222,8 @@ void Presenter::PresentSettings(const Store& store) {
         break;
       case SettingsEntryKind::kLayout:
         visible = settings.layout_editable;
+        if (entry.label == UiText::kMiddleClickPinned)
+          visible &= browser.sleep_available;
         if (entry.label == UiText::kSettingsSidebarWidth)
           visible &=
               TabLayoutOf(store.layout_prefs().flags) == TabLayout::kVertical;
@@ -243,7 +249,10 @@ void Presenter::PresentSettings(const Store& store) {
   for (const auto& section : SettingsSections()) {
     const bool privacy = section.section == SettingsSection::kPrivacy &&
                          !store.privacy_features().features.empty();
-    if (privacy ||
+    const bool shortcuts =
+        section.section == SettingsSection::kKeyboardShortcuts &&
+        browser.shortcuts_available;
+    if (privacy || shortcuts ||
         std::ranges::any_of(settings_entries_, [&](const auto& entry) {
           return entry.section == section.section;
         }))

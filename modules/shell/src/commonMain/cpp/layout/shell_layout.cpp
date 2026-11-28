@@ -370,4 +370,67 @@ ShellLayout ComputeLayout(const WindowState& window,
   return layout;
 }
 
+bool PlaceAgentPanel(ShellLayout& layout,
+                     const design::Tokens& tokens) noexcept {
+  const auto& agent = tokens.agent;
+  auto& card = layout.card;
+  layout.agent_panel = {};
+  if (card.empty())
+    return false;
+  const float gap = tokens.spacing.window_margin;
+  const float width =
+      std::min(agent.panel_width,
+               card.width - gap - tokens.window_constraints.minimum_page_width);
+  if (width < agent.min_panel_width)
+    return false;
+  // The sidebar's side keeps the page next to it.
+  const bool left = layout.sidebar_on_right;
+  layout.agent_panel = {left ? card.x : card.right() - width, card.y, width,
+                        card.height};
+  card.width -= width + gap;
+  if (left)
+    card.x += width + gap;
+  return true;
+}
+
+void PlaceAgentPage(ShellLayout& layout,
+                    const design::Tokens& tokens) noexcept {
+  const auto& agent = tokens.agent;
+  const Rect card = layout.card;
+  layout.card = {};
+  layout.agent_panel = card;
+  layout.agent_history = {};
+  const float gap = tokens.spacing.window_margin;
+  if (card.width < agent.history_width + gap + agent.history_min_chat_width)
+    return;
+  const bool right = layout.sidebar_on_right;
+  layout.agent_history = {right ? card.right() - agent.history_width : card.x,
+                          card.y, agent.history_width, card.height};
+  layout.agent_panel = {right ? card.x : card.x + agent.history_width + gap,
+                        card.y, card.width - agent.history_width - gap,
+                        card.height};
+}
+
+AgentPanelParts SplitAgentPanel(Rect panel,
+                                float header,
+                                float footer,
+                                bool transcript,
+                                const design::Tokens& tokens) noexcept {
+  AgentPanelParts parts;
+  if (panel.empty())
+    return parts;
+  const auto& agent = tokens.agent;
+  footer = std::clamp(footer, 0.0f, panel.height * agent.max_footer_fraction);
+  parts.bottom = {panel.x, panel.bottom() - footer, panel.width, footer};
+  const float rest = panel.height - footer;
+  if (transcript && header > 0 &&
+      rest - header >= agent.min_transcript_height) {
+    parts.top = {panel.x, panel.y, panel.width, header};
+    parts.transcript = {panel.x, panel.y + header, panel.width, rest - header};
+  } else {
+    parts.top = {panel.x, panel.y, panel.width, rest};
+  }
+  return parts;
+}
+
 }  // namespace kr

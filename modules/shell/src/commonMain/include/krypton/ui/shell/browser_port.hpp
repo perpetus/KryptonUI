@@ -8,6 +8,7 @@
 #include "krypton/ui/core/ids.hpp"
 #include "krypton/ui/core/log.hpp"
 #include "krypton/ui/model/address.hpp"
+#include "krypton/ui/model/agent.hpp"
 #include "krypton/ui/model/boost.hpp"
 #include "krypton/ui/model/browser_tools.hpp"
 #include "krypton/ui/model/library.hpp"
@@ -86,6 +87,8 @@ class BrowserPort {
   explicit BrowserPort(const KrBrowser& browser) noexcept;
 
   void ActivateTab(TabId tab) const;
+  [[nodiscard]] bool CanSleepTabs() const noexcept;
+  void SleepTab(TabId tab) const;
   void CloseTab(TabId tab) const;
   void SetTabFlags(TabId tab, Flags<TabFlag> mask, Flags<TabFlag> values) const;
   void RequestTabSwitcherPreviews(std::uint32_t request,
@@ -101,6 +104,7 @@ class BrowserPort {
                       const WorkspaceTheme& theme,
                       bool dark) const;
   void NewTab() const;
+  [[nodiscard]] bool OpenAgentChat() const;
   void MoveTab(TabId tab, SpaceId space, std::size_t to_index) const;
   void SwitchSpace(SpaceId space) const;
 
@@ -156,6 +160,7 @@ class BrowserPort {
 
   void SendWindowCommand(kr::WindowCommand command) const;
   void SetContentBounds(Rect bounds, float corner_radius) const;
+  void SetAgentSurface(Rect bounds, float corner_radius) const;
   void SetWindowBackground(Color start, Color end) const;
   void SetAnchor(const Anchor& anchor) const;
   void SetDragRegions(std::span<const Rect> regions) const;
@@ -174,10 +179,28 @@ class BrowserPort {
   [[nodiscard]] bool CanEditAppearance() const noexcept;
   [[nodiscard]] bool CanRequestGlassBackdrop() const noexcept;
   void RequestGlassBackdrop(const GlassBackdropRequest& request) const;
+  [[nodiscard]] bool CanEditShortcuts() const noexcept;
+  void RequestShortcuts() const;
+  void SuspendShortcuts(bool active) const;
+  [[nodiscard]] ShortcutResult SetShortcut(std::uint32_t id,
+                                           ShortcutChord chord,
+                                           std::uint32_t replace) const;
+  [[nodiscard]] ShortcutResult UnassignShortcut(std::uint32_t id) const;
+  [[nodiscard]] ShortcutResult ResetShortcut(std::uint32_t id) const;
   [[nodiscard]] bool CanEditLayout() const noexcept;
   void SetAppearancePrefs(const AppearancePrefs& prefs) const;
   void FocusPage() const;
   [[nodiscard]] bool UnhandledKey(const void* native_message) const;
+
+  // The optional Agent panel. Without agent_command the host has no panel.
+  [[nodiscard]] bool SupportsAgentPanel() const noexcept;
+  void AgentPanelVisibilityChanged(bool visible) const;
+  void SetAgentChatBounds(Rect bounds) const;
+  [[nodiscard]] Result<void> AgentCommand(const KrAgentCommand& command) const;
+  [[nodiscard]] Result<void> AgentRequestResponse(AgentRequestId request,
+                                                  AgentDecision decision) const;
+  [[nodiscard]] Flags<AgentSiteFlag> AgentSiteFlags(
+      std::string_view site) const;
 
   void Log(LogLevel level, std::string_view text) const;
   [[nodiscard]] bool can_log() const {

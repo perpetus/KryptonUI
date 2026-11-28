@@ -208,7 +208,8 @@ void MenuPresenter::Update(Rect viewport,
   if (menu_ && menu_open_) {
     menu_.MenuFlyoutPresenterStyle(PresenterStyle(theme));
     menu_.SystemBackdrop(material_.For(context_.brushes.menu_backdrop_enabled(),
-                                       context_.brushes.menu_material()));
+                                       context_.brushes.menu_material(),
+                                       context_.brushes.dark()));
     RefreshGlassMenus();
   }
 }
@@ -321,7 +322,7 @@ void MenuPresenter::Show(std::uint32_t request,
 void MenuPresenter::InstallStyle(const xaml::FrameworkElement& root) {
   root.Resources().Insert(
       winrt::box_value(winrt::xaml_typename<MenuFlyoutPresenter>()),
-      PresenterStyle(xaml::ElementTheme::Default));
+      PresenterStyle(context_.brushes.element_theme()));
 }
 
 xaml::Style MenuPresenter::PresenterStyle(xaml::ElementTheme theme) {
@@ -381,7 +382,8 @@ void MenuPresenter::ShowMenu(std::uint32_t request_id,
   // Constrained Flyout popups can suppress native system backdrop rendering.
   menu_.ShouldConstrainToRootBounds(false);
   menu_.SystemBackdrop(material_.For(context_.brushes.menu_backdrop_enabled(),
-                                     context_.brushes.menu_material()));
+                                     context_.brushes.menu_material(),
+                                     context_.brushes.dark()));
   (void)kind;
   const bool on_toolbar = layout.toolbar_visible &&
                           (!layout.sidebar_visible ||

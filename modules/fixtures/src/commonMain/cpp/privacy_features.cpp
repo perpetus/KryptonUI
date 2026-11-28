@@ -22,6 +22,12 @@ void MockBrowser::InitPrivacyFeatures() {
                                   bool enabled) noexcept {
     try {
       auto& mock = Self(self);
+      if (id == 0x20000) {
+        mock.agent_enabled_ = enabled;
+        mock.PushAgentFeature();
+        mock.PushAgentState();
+        return KR_OK;
+      }
       if (id != 1 && id != 2 && id != 10 && id != 0x10000)
         return KR_ERR_INVALID_ARGUMENT;
       if (id == 1)

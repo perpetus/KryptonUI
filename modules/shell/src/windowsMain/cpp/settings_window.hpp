@@ -8,9 +8,11 @@
 
 #include "island_hide.hpp"
 #include "native_input.hpp"
+#include "settings_agent.hpp"
 #include "settings_appearance.hpp"
 #include "settings_browser.hpp"
 #include "settings_privacy.hpp"
+#include "settings_shortcuts.hpp"
 #include "settings_style.hpp"
 #include "theme_backdrop.hpp"
 
@@ -61,8 +63,10 @@ class SettingsWindow {
       suggestions_{nullptr};
   winrt::hstring no_results_;
   std::optional<UiText> focus_target_;
-  std::array<double, 9> offsets_{};
-  std::array<winrt::weak_ref<xaml::UIElement>, 9> focus_{};
+  static constexpr auto kSectionSlots =
+      std::to_underlying(SettingsSection::kKeyboardShortcuts) + 1;
+  std::array<double, kSectionSlots> offsets_{};
+  std::array<winrt::weak_ref<xaml::UIElement>, kSectionSlots> focus_{};
   controls::AutoSuggestBox::TextChanged_revoker searched_;
   controls::AutoSuggestBox::QuerySubmitted_revoker submitted_;
   xaml::FrameworkElement::SizeChanged_revoker resized_;
@@ -82,6 +86,8 @@ class SettingsWindow {
   controls::TextBlock title_{nullptr};
   std::unique_ptr<AppearanceSettings> appearance_;
   std::unique_ptr<PrivacySettings> privacy_;
+  std::unique_ptr<AgentSettings> agent_;
+  std::unique_ptr<ShortcutSettings> shortcuts_;
   std::unique_ptr<NativeButton> permissions_;
   std::vector<controls::NavigationViewItem> items_;
   std::vector<xaml::UIElement::DoubleTapped_revoker> double_tapped_;
@@ -99,6 +105,8 @@ class SettingsWindow {
   controls::NavigationView::PaneClosed_revoker pane_closed_;
   controls::NavigationView::DisplayModeChanged_revoker display_changed_;
   xaml::UIElement::KeyDown_revoker key_;
+  xaml::UIElement::PreviewKeyDown_revoker record_key_down_;
+  xaml::UIElement::PreviewKeyUp_revoker record_key_up_;
   xaml::UIElement::ProcessKeyboardAccelerators_revoker fallback_key_;
 };
 }  // namespace kr::win

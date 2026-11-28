@@ -48,6 +48,13 @@ struct ShellLayout {
   Rect card;
   float card_radius = 0;
 
+  // The docked Agent panel: a column taken from the card on the side away
+  // from the sidebar. Empty while the panel is closed or has no room.
+  Rect agent_panel;
+  // The full-page chat's recent-sessions column, beside agent_panel on the
+  // sidebar's side. Empty when docked or when the chat has no room for it.
+  Rect agent_history;
+
   // Shared window-move areas in host client coordinates. Native views exclude
   // interactive controls when hit-testing the toolbar and sidebar top strip.
   std::array<Rect, 3> drag_regions{};
@@ -117,6 +124,31 @@ inline constexpr float kMinCardWidth =
     const LayoutPrefs& prefs,
     bool sidebar_revealed,
     const design::Tokens& tokens = design::kTokens);
+
+// Docks the Agent panel beside the page. The card keeps its minimum width; a
+// window too narrow for both leaves the layout unchanged and returns false.
+bool PlaceAgentPanel(ShellLayout& layout,
+                     const design::Tokens& tokens = design::kTokens) noexcept;
+
+// The panel's native header and footer surfaces and the transcript between
+// them. Heights are the measured content; without a transcript, or without
+// room for one, the header surface fills everything above the footer.
+struct AgentPanelParts {
+  Rect top, bottom, transcript;
+  friend bool operator==(const AgentPanelParts&,
+                         const AgentPanelParts&) = default;
+};
+// The full-page chat over the whole card: a recent-sessions column on the
+// sidebar's side when the conversation keeps historyMinChatWidth.
+void PlaceAgentPage(ShellLayout& layout,
+                    const design::Tokens& tokens = design::kTokens) noexcept;
+
+[[nodiscard]] AgentPanelParts SplitAgentPanel(
+    Rect panel,
+    float header,
+    float footer,
+    bool transcript,
+    const design::Tokens& tokens = design::kTokens) noexcept;
 
 [[nodiscard]] ShellLayout ComputeLayout(
     const WindowState& window,

@@ -21,7 +21,23 @@ enum class SettingsSection : std::uint32_t {
   kLanguages,
   kAccessibility,
   kAbout,
-  kWorkspaces
+  kWorkspaces,
+  kKeyboardShortcuts = 10
+};
+
+struct ShortcutCommand {
+  std::uint32_t id;
+  std::string group, label;
+  std::vector<std::string> defaults;
+  std::string binding;
+};
+struct ShortcutChord {
+  std::uint32_t key, modifiers;
+};
+enum class ShortcutStatus { kOk, kConflict, kRejected };
+struct ShortcutResult {
+  ShortcutStatus status = ShortcutStatus::kRejected;
+  std::uint32_t conflict = 0;
 };
 enum class ColorScheme : std::uint32_t { kSystem, kLight, kDark };
 enum class MenuMaterialKind : std::uint32_t {
@@ -41,7 +57,9 @@ enum class AppearanceFlag : std::uint32_t {
   kNewTabPage = 1u << 5,
   kSwitcherAwakeOnly = 1u << 6,
   kFullColorSleepingTabs = 1u << 7,
-  kHideShadows = 1u << 8
+  kHideShadows = 1u << 8,
+  kNewTabAgentChat = 1u << 9,
+  kAgentChatAvailable = 1u << 10
 };
 template <>
 inline constexpr bool kIsFlagEnum<AppearanceFlag> = true;
@@ -79,8 +97,22 @@ enum class AppearanceOption {
   kShowShadows
 };
 enum class SearchBarBehavior { kNormal, kFloatingOnType, kAlwaysFloating };
-// What New tab opens: Zen's search bar, or Chromium's New Tab Page.
-enum class NewTabBehavior : std::uint32_t { kSearchBar, kNewTabPage };
+enum class NewTabBehavior : std::uint32_t {
+  kSearchBar,
+  kNewTabPage,
+  kAgentChat
+};
+
+[[nodiscard]] constexpr NewTabBehavior SelectedNewTabBehavior(
+    const AppearancePrefs& prefs) noexcept {
+  if (prefs.flags.Has(AppearanceFlag::kAgentChatAvailable) &&
+      prefs.flags.Has(AppearanceFlag::kNewTabAgentChat)) {
+    return NewTabBehavior::kAgentChat;
+  }
+  return prefs.flags.Has(AppearanceFlag::kNewTabPage)
+             ? NewTabBehavior::kNewTabPage
+             : NewTabBehavior::kSearchBar;
+}
 struct AppearanceEdit {
   AppearanceOption option;
   std::uint32_t value = 0;
@@ -101,7 +133,8 @@ enum class LayoutOption {
   kCompactMode,
   kPinTop,
   kPinSidebar,
-  kWorkspaceSwipe
+  kWorkspaceSwipe,
+  kMiddleClickSleep
 };
 struct LayoutEdit {
   LayoutOption option;
@@ -166,6 +199,9 @@ struct SettingsOperation {
   std::uint32_t open_serial = 0;
 };
 struct BrowserSettingsState {
+  std::vector<ShortcutCommand> shortcuts;
+  std::uint64_t shortcuts_revision = 0;
+  bool shortcuts_available = false, sleep_available = false;
   BrowserSettingsSnapshot value;
   bool available = false, editable = false, actionable = false,
        default_actionable = false;

@@ -188,8 +188,9 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
       });
   for (auto& item : new_tab_choices_) {
     item = controls::ComboBoxItem();
-    new_tab_.Items().Append(item);
   }
+  new_tab_.Items().Append(new_tab_choices_[0]);
+  new_tab_.Items().Append(new_tab_choices_[1]);
   groups_[0].Children().Append(Row(UiText::kSettingsNewTabBehavior, new_tab_));
   new_tab_changed_ =
       new_tab_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
@@ -197,6 +198,15 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
           context_.delegate.OnAppearanceEdited(
               {AppearanceOption::kNewTabBehavior,
                static_cast<std::uint32_t>(new_tab_.SelectedIndex())});
+      });
+  middle_click_row_ = Row(UiText::kMiddleClickPinned, middle_click_);
+  groups_[2].Children().Append(middle_click_row_);
+  middle_click_changed_ = middle_click_.SelectionChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_ && middle_click_.SelectedIndex() >= 0)
+          context_.delegate.OnSettingsLayoutEdited(
+              {LayoutOption::kMiddleClickSleep,
+               middle_click_.SelectedIndex() == 1});
       });
   switcher_awake_.OnContent(winrt::box_value(L""));
   switcher_awake_.OffContent(winrt::box_value(L""));
@@ -495,15 +505,23 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   Accessible(search_bar_menu_backdrop_,
              NativeText(UiText::kSettingsSearchBarMenuBackdrop, text));
   constexpr std::array new_tab_labels{UiText::kNewTabOpensSearchBar,
-                                      UiText::kNewTabOpensPage};
+                                      UiText::kNewTabOpensPage,
+                                      UiText::kNewTabOpensAgentChat};
   for (std::size_t i = 0; i < new_tab_labels.size(); ++i)
     new_tab_choices_[i].Content(
         winrt::box_value(NativeText(new_tab_labels[i], text)));
   new_tab_.IsEnabled(vm.state.appearance_editable);
-  const auto new_tab =
-      static_cast<int>(vm.appearance.flags.Has(AppearanceFlag::kNewTabPage)
-                           ? NewTabBehavior::kNewTabPage
-                           : NewTabBehavior::kSearchBar);
+  const bool agent_chat =
+      vm.appearance.flags.Has(AppearanceFlag::kAgentChatAvailable);
+  const auto items = new_tab_.Items();
+  constexpr auto chat_index =
+      static_cast<std::uint32_t>(NewTabBehavior::kAgentChat);
+  if (agent_chat && items.Size() == chat_index) {
+    items.Append(new_tab_choices_[chat_index]);
+  } else if (!agent_chat && items.Size() > chat_index) {
+    items.RemoveAt(chat_index);
+  }
+  const auto new_tab = static_cast<int>(SelectedNewTabBehavior(vm.appearance));
   if (new_tab_.SelectedIndex() != new_tab)
     new_tab_.SelectedIndex(new_tab);
   Accessible(new_tab_, NativeText(UiText::kSettingsNewTabBehavior, text));
@@ -551,6 +569,20 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   }
   sidebar_width_row_.Visibility(vertical ? xaml::Visibility::Visible
                                          : xaml::Visibility::Collapsed);
+  const bool can_sleep =
+      vm.state.layout_editable && vm.browser->sleep_available;
+  middle_click_row_.Visibility(can_sleep ? xaml::Visibility::Visible
+                                         : xaml::Visibility::Collapsed);
+  middle_click_.IsEnabled(can_sleep);
+  if (refresh_text || middle_click_.Items().Size() == 0) {
+    middle_click_.Items().Clear();
+    middle_click_.Items().Append(
+        winrt::box_value(NativeText(UiText::kMiddleClickClose, text)));
+    middle_click_.Items().Append(
+        winrt::box_value(NativeText(UiText::kMiddleClickSleep, text)));
+  }
+  middle_click_.SelectedIndex(
+      vm.layout.flags.Has(LayoutFlag::kMiddleClickSleep) ? 1 : 0);
   sidebar_width_.IsEnabled(vm.state.layout_editable);
   sidebar_width_.Minimum(vm.minimum_sidebar_width);
   sidebar_width_.Maximum(kTokens.sidebar.max_width);

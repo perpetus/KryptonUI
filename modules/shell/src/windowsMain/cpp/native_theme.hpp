@@ -19,6 +19,12 @@ class Brushes {
   [[nodiscard]] bool menu_backdrop_enabled() const noexcept {
     return menu_backdrop_enabled_;
   }
+  [[nodiscard]] bool dark() const noexcept { return dark_; }
+  [[nodiscard]] winrt::Microsoft::UI::Xaml::ElementTheme element_theme()
+      const noexcept {
+    using Theme = winrt::Microsoft::UI::Xaml::ElementTheme;
+    return dark_ ? Theme::Dark : Theme::Light;
+  }
   [[nodiscard]] MenuMaterialKind menu_material() const noexcept {
     return menu_material_kind_;
   }
@@ -49,6 +55,7 @@ class Brushes {
   bool show_shadows_ = true;
   mutable winrt::Microsoft::UI::Xaml::Style shadowless_flyout_{nullptr};
   bool menu_backdrop_enabled_ = false;
+  bool dark_ = false;
   MenuMaterialKind menu_material_kind_ = MenuMaterialKind::kDefault;
   std::unordered_map<std::uint32_t,
                      winrt::Microsoft::UI::Xaml::Media::SolidColorBrush>

@@ -54,6 +54,19 @@ class ShellViewDelegate {
                                          bool accepted) = 0;
   virtual void OnPrivacyFeatureManage(PrivacyFeatureId id) = 0;
   virtual void OnPrivacyRelaunch() = 0;
+  // The Agent panel and its settings. Borrowed strings last for the call.
+  virtual void OnAgentAction(const AgentAction& action) { (void)action; }
+  // The host's synchronous check of a site typed into the allowlist.
+  [[nodiscard]] virtual Flags<AgentSiteFlag> OnAgentSiteQuery(
+      std::string_view site) const {
+    (void)site;
+    return {};
+  }
+  // The panel's measured native header and footer heights, in DIPs.
+  virtual void OnAgentPanelMeasured(float header, float footer) {
+    (void)header;
+    (void)footer;
+  }
   // Downloads, sidebar media cards and the library panel.
   virtual void OnDownloadStackOpened() {}
   virtual void OnDownloadCommand(DownloadId id, DownloadCommand command) = 0;
@@ -105,6 +118,12 @@ class ShellViewDelegate {
   [[nodiscard]] virtual bool CanRequestGlassBackdrop() const { return false; }
   virtual void OnGlassBackdropRequested(const GlassBackdropRequest&) {}
   virtual void OnSettingsLayoutSelected(LayoutChoice choice) = 0;
+  virtual bool RecordShortcut(bool active) = 0;
+  virtual ShortcutResult SetShortcut(std::uint32_t id,
+                                     ShortcutChord chord,
+                                     std::uint32_t replace) = 0;
+  virtual ShortcutResult UnassignShortcut(std::uint32_t id) = 0;
+  virtual ShortcutResult ResetShortcut(std::uint32_t id) = 0;
   virtual void OnSettingsLayoutEdited(LayoutEdit edit) = 0;
   virtual bool OnTabSwitcherMoved(int) { return false; }
   virtual void OnTabSwitcherAccepted(std::size_t) {}
@@ -129,6 +148,7 @@ class ShellViewDelegate {
   }
   virtual void OnSplitChooserDismissed() {}
   [[nodiscard]] virtual bool OnSplitChooserAccepted() { return false; }
+  virtual bool TryMiddleClickSleep(TabId tab) = 0;
   virtual void OnTabClosed(TabId tab) = 0;
   // The sidebar's Clear button: close the active space's idle unpinned tabs.
   virtual void OnClearTabs() = 0;

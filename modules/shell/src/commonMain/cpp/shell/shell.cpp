@@ -51,9 +51,11 @@ Shell::Shell(PassKey, const KrBrowser& browser)
     : browser_(browser), stats_(EnvFlag("KR_UI_STATS")) {
   if (browser_.can_log())
     SetLogSink(&Shell::LogToHost, this);
+  store_.EditAgent().supported = browser_.SupportsAgentPanel();
 }
 
 Shell::~Shell() {
+  RecordShortcut(false);
   OnTabSwitcherDismissed();
   if (store_.ui().boost_editor.open)
     (void)browser_.EditBoost(BoostEdit::kCancel,
@@ -67,6 +69,11 @@ Shell::~Shell() {
   }
   if (store_.privacy_features().visible)
     browser_.PrivacyFeaturesVisibilityChanged(false);
+  if (store_.agent().panel.open) {
+    if (!agent_chat_.empty())
+      browser_.SetAgentChatBounds({});
+    browser_.AgentPanelVisibilityChanged(false);
+  }
   lifetime_.reset();
   render_scheduled_ = true;
   if (store_.browser_tools().tasks_open)
@@ -198,6 +205,7 @@ void Shell::SetPresented(bool presented) {
       OnSettingsDismissed();
     if (store_.library().open)
       OnLibraryDismissed();
+    CloseAgentPanel();
   }
   if (view_)
     view_->SetPresented(presented);
@@ -211,6 +219,8 @@ void Shell::InsertTab(std::size_t index, Tab tab) {
 }
 
 void Shell::UpdateTab(Tab tab) {
+  const auto id = tab.id;
+  const bool was_agent_page = IsAgentPage(id);
   if (store_.ui().tab_switcher.open) {
     const auto* previous = store_.FindTab(tab.id);
     if (previous && (previous->space != tab.space ||
@@ -219,6 +229,11 @@ void Shell::UpdateTab(Tab tab) {
       OnTabSwitcherDismissed();
   }
   Check(store_.UpdateTab(std::move(tab)), "tab_updated");
+  if (id == store_.active_tab() && was_agent_page != IsAgentPage(id) && view_)
+    view_->PostTask([this, alive = std::weak_ptr<int>(lifetime_)] {
+      if (!alive.expired())
+        UpdateAgentPage();
+    });
 }
 
 void Shell::MoveTab(TabId id, std::size_t to_index) {
@@ -245,8 +260,15 @@ void Shell::SetActiveTab(TabId id) {
     if (recent_tabs_.size() > 64)
       recent_tabs_.pop_back();
   }
-  if (id != store_.active_tab())
+  if (id != store_.active_tab()) {
     CloseAddress();
+    // The host is mid-activation. Reconcile the chat after activation finishes.
+    if ((store_.agent().panel.page || IsAgentPage(id)) && view_)
+      view_->PostTask([this, alive = std::weak_ptr<int>(lifetime_)] {
+        if (!alive.expired())
+          UpdateAgentPage();
+      });
+  }
   Check(store_.SetActiveTab(id), "set_active_tab");
 }
 
@@ -296,8 +318,8 @@ void Shell::FocusAddress(bool select_all) {
   OnTabSwitcherDismissed();
   if (OnboardingActive())
     return;
-  if (!select_all &&
-      store_.appearance_prefs().flags.Has(AppearanceFlag::kNewTabPage)) {
+  if (!select_all && SelectedNewTabBehavior(store_.appearance_prefs()) !=
+                         NewTabBehavior::kSearchBar) {
     // Chromium focuses the location bar by itself (`select_all` is its
     // user_initiated), as when a New Tab Page opens. With the New Tab Page
     // chosen, that page stays in view and keeps focus; the search bar opens
@@ -349,6 +371,16 @@ void Shell::OnTabActivated(TabId tab) {
   browser_.ActivateTab(tab);
 }
 
+bool Shell::TryMiddleClickSleep(TabId id) {
+  if (!store_.layout_prefs().flags.Has(LayoutFlag::kMiddleClickSleep) ||
+      !browser_.CanSleepTabs())
+    return false;
+  const auto* tab = store_.FindTab(id);
+  if (!tab || !tab->flags.HasAny(TabFlag::kPinned | TabFlag::kFavorite))
+    return false;
+  browser_.SleepTab(id);
+  return true;
+}
 void Shell::OnTabClosed(TabId tab) {
   if (const auto* group = store_.SplitForTab(tab)) {
     tab = group->active;
@@ -439,12 +471,12 @@ void Shell::OnNewTab() {
   DismissBoostEditor();
   OnWorkspaceEditorDismissed();
   OnThemeEditorDismissed();
-  if (store_.appearance_prefs().flags.Has(AppearanceFlag::kNewTabPage)) {
-    // With the New Tab Page chosen in Settings, Ctrl+T and the new tab buttons
-    // open that page. FocusAddress keeps it in view when Chromium then
-    // focuses the location bar.
+  const auto behavior = SelectedNewTabBehavior(store_.appearance_prefs());
+  if (behavior != NewTabBehavior::kSearchBar) {
     CloseAddress();
-    browser_.NewTab();
+    if (behavior != NewTabBehavior::kAgentChat || !browser_.OpenAgentChat()) {
+      browser_.NewTab();
+    }
     return;
   }
   // Ctrl+T is the universal launcher; its New tab command opens an actual NTP.
@@ -871,11 +903,32 @@ ShellLayout Shell::CurrentLayout() const {
         break;
     }
   }
-  return ComputeLayout(
-      store_.window(), store_.layout_prefs(), store_.ui().sidebar_revealed,
+  const auto& agent = store_.agent();
+  const bool chat_page = agent.supported && agent.panel.open &&
+                         agent.panel.page && IsAgentPage(store_.active_tab()) &&
+                         !store_.window().flags.Has(WindowFlag::kTabFullscreen);
+  // The full-page chat shows the sidebar as its icon rail, like a chat app's
+  // navigation, without changing the saved layout. A hidden or floating
+  // sidebar stays as the user left it.
+  LayoutPrefs prefs = store_.layout_prefs();
+  if (chat_page && SidebarModeOf(prefs.flags) == SidebarMode::kExpanded &&
+      TabLayoutOf(prefs.flags) == TabLayout::kVertical)
+    prefs.flags = WithSidebarMode(prefs.flags, SidebarMode::kCollapsed);
+  auto layout = ComputeLayout(
+      store_.window(), prefs, store_.ui().sidebar_revealed,
       store_.ui().toolbar_revealed, design::kTokens,
       store_.ui().native_titlebar, tab_count,
       !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows));
+  // The chat tab uses the page area for the native panel and transcript.
+  if (agent.supported && agent.panel.open &&
+      !store_.window().flags.Has(WindowFlag::kTabFullscreen)) {
+    if (chat_page) {
+      PlaceAgentPage(layout);
+    } else {
+      (void)PlaceAgentPanel(layout);
+    }
+  }
+  return layout;
 }
 
 void Shell::ReportContentBounds(const ShellLayout& layout) {
@@ -902,6 +955,29 @@ void Shell::ReportContentBounds(const ShellLayout& layout) {
   browser_.SetContentBounds(bounds.first, bounds.second);
 }
 
+void Shell::ReportAgentSurface(const ShellLayout& layout) {
+  // The Agent panel and, on the full-page chat, its history column form one
+  // surface. The full-page chat takes the card's corners; the docked panel
+  // its own.
+  Rect surface = layout.agent_panel;
+  if (!layout.agent_history.empty() && !surface.empty()) {
+    const float left = std::min(surface.x, layout.agent_history.x);
+    const float top = std::min(surface.y, layout.agent_history.y);
+    surface = {left, top,
+               std::max(surface.right(), layout.agent_history.right()) - left,
+               std::max(surface.bottom(), layout.agent_history.bottom()) - top};
+  }
+  if (surface.empty())
+    surface = {};
+  const bool page = layout.card.empty() && !surface.empty();
+  const auto value = std::pair{
+      surface, page ? layout.card_radius : design::kTokens.agent.radius};
+  if (last_agent_surface_ && *last_agent_surface_ == value)
+    return;
+  last_agent_surface_ = value;
+  browser_.SetAgentSurface(value.first, value.second);
+}
+
 void Shell::RenderNow() {
   const auto started = std::chrono::steady_clock::now();
   Flags<Dirty> changed = store_.TakeDirty();
@@ -912,6 +988,8 @@ void Shell::RenderNow() {
 
   // Tell the host where the page goes, but only when it moved.
   ReportContentBounds(layout);
+  ReportAgentSurface(layout);
+  ReportAgentChatBounds(layout);
   if (!view_->OwnsWindowFrame() &&
       (!last_layout_ ||
        !std::ranges::equal(last_layout_->drag_area(), layout.drag_area()))) {

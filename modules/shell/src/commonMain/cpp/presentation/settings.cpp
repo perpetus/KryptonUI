@@ -23,6 +23,8 @@ constexpr std::array kSections{
                         L"\uE896"},
     SettingsSectionItem{SettingsSection::kLanguages, UiText::kSettingsLanguages,
                         L"\uE8C1"},
+    SettingsSectionItem{SettingsSection::kKeyboardShortcuts,
+                        UiText::kSettingsKeyboardShortcuts, L"\uE765"},
     SettingsSectionItem{SettingsSection::kAccessibility,
                         UiText::kSettingsAccessibility, L"\uE776"},
     SettingsSectionItem{SettingsSection::kAbout, UiText::kSettingsAbout,
@@ -172,6 +174,9 @@ LayoutPrefs EditLayout(LayoutPrefs prefs, LayoutEdit edit) noexcept {
     case LayoutOption::kCompactMode:
       prefs.flags.Set(LayoutFlag::kCompactMode, edit.enabled);
       break;
+    case LayoutOption::kMiddleClickSleep:
+      prefs.flags.Set(LayoutFlag::kMiddleClickSleep, edit.enabled);
+      break;
     case LayoutOption::kWorkspaceSwipe:
       prefs.flags.Set(LayoutFlag::kWorkspaceSwipe, edit.enabled);
       break;
@@ -198,6 +203,8 @@ bool LayoutOptionValue(const LayoutPrefs& prefs, LayoutOption option) noexcept {
       return !prefs.flags.Has(LayoutFlag::kSquareFrame);
     case LayoutOption::kCompactMode:
       return prefs.flags.Has(LayoutFlag::kCompactMode);
+    case LayoutOption::kMiddleClickSleep:
+      return prefs.flags.Has(LayoutFlag::kMiddleClickSleep);
     case LayoutOption::kWorkspaceSwipe:
       return prefs.flags.Has(LayoutFlag::kWorkspaceSwipe);
     case LayoutOption::kPinTop:
@@ -258,11 +265,16 @@ Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
       prefs.flags.Set(AppearanceFlag::kHideShadows, edit.value == 0);
       return prefs;
     case AppearanceOption::kNewTabBehavior:
-      if (edit.value > std::to_underlying(NewTabBehavior::kNewTabPage))
+      if (edit.value > std::to_underlying(NewTabBehavior::kAgentChat) ||
+          (edit.value == std::to_underlying(NewTabBehavior::kAgentChat) &&
+           !prefs.flags.Has(AppearanceFlag::kAgentChatAvailable)))
         return Fail(ErrorCode::kInvalidArgument, "Invalid new tab behavior");
       prefs.flags.Set(
           AppearanceFlag::kNewTabPage,
           edit.value == std::to_underlying(NewTabBehavior::kNewTabPage));
+      prefs.flags.Set(
+          AppearanceFlag::kNewTabAgentChat,
+          edit.value == std::to_underlying(NewTabBehavior::kAgentChat));
       break;
     case AppearanceOption::kSearchBarBehavior:
       if (edit.value >

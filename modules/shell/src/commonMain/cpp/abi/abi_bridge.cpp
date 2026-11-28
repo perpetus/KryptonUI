@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "agent_abi.hpp"
 #include "browser_tools_abi.hpp"
 #include "folder_abi.hpp"
 #include "glass_abi.hpp"
@@ -53,9 +54,17 @@ static_assert(std::to_underlying(AppearanceFlag::kSearchBarMenuBackdrop) ==
               KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP);
 static_assert(std::to_underlying(AppearanceFlag::kNewTabPage) ==
               KR_APPEARANCE_NEW_TAB_PAGE);
+static_assert(std::to_underlying(AppearanceFlag::kNewTabAgentChat) ==
+              KR_APPEARANCE_NEW_TAB_AGENT_CHAT);
+static_assert(std::to_underlying(AppearanceFlag::kAgentChatAvailable) ==
+              KR_APPEARANCE_AGENT_CHAT_AVAILABLE);
 
 static_assert(std::to_underlying(LayoutFlag::kCompactTargetsExplicit) ==
               KR_LAYOUT_COMPACT_TARGETS_EXPLICIT);
+static_assert(std::to_underlying(LayoutFlag::kMiddleClickSleep) ==
+              KR_LAYOUT_MIDDLE_CLICK_SLEEP);
+static_assert(std::to_underlying(SettingsSection::kKeyboardShortcuts) ==
+              KR_SETTINGS_KEYBOARD_SHORTCUTS);
 static_assert(std::to_underlying(LayoutFlag::kWorkspaceSwipe) ==
               KR_LAYOUT_WORKSPACE_SWIPE);
 static_assert(std::to_underlying(LayoutFlag::kTabsClassic) ==
@@ -83,6 +92,8 @@ static_assert(std::to_underlying(TabFlag::kRecording) == KR_TAB_RECORDING);
 static_assert(std::to_underlying(TabFlag::kCapturing) == KR_TAB_CAPTURING);
 static_assert(std::to_underlying(TabFlag::kAttention) == KR_TAB_ATTENTION);
 static_assert(std::to_underlying(TabFlag::kSleeping) == KR_TAB_SLEEPING);
+static_assert(std::to_underlying(TabFlag::kAgentWorking) ==
+              KR_TAB_AGENT_WORKING);
 static_assert(std::to_underlying(AppearanceFlag::kSwitcherAwakeOnly) ==
               KR_APPEARANCE_SWITCHER_AWAKE_ONLY);
 static_assert(std::to_underlying(AppearanceFlag::kFullColorSleepingTabs) ==
@@ -753,7 +764,8 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP |
                 KR_APPEARANCE_NEW_TAB_PAGE | KR_APPEARANCE_SWITCHER_AWAKE_ONLY |
                 KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS |
-                KR_APPEARANCE_HIDE_SHADOWS)),
+                KR_APPEARANCE_HIDE_SHADOWS | KR_APPEARANCE_NEW_TAB_AGENT_CHAT |
+                KR_APPEARANCE_AGENT_CHAT_AVAILABLE)),
            .icon_pack = static_cast<IconPack>(icon_pack),
            .glass_mode = static_cast<GlassMode>(glass_mode)},
           icon_pack_supplied);
@@ -762,7 +774,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
     return result;
   };
   ui.show_settings = [](void* self, std::uint32_t section) noexcept {
-    if (section > KR_SETTINGS_CURRENT)
+    if (section > KR_SETTINGS_KEYBOARD_SHORTCUTS)
       return KR_ERR_INVALID_ARGUMENT;
     KrResult result = KR_ERR_PLATFORM;
     Guard("show_settings", [&] {
@@ -883,6 +895,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
   abi::FillMultiPageUi(ui);
   abi::FillGlassUi(ui);
   abi::FillFolderUi(ui);
+  abi::FillAgentUi(ui);
   ui.dismiss_site_permissions = [](void* self) noexcept {
     Guard("dismiss_site_permissions",
           [&] { AsShell(self).OnSitePermissionsDismissed(); });
@@ -905,6 +918,49 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
           update->request_id, update->state, update->flags,
           ToView(update->text), ToView(update->error));
       result = applied ? KR_OK : KR_ERR_INVALID_ARGUMENT;
+    });
+    return result;
+  };
+  ui.set_shortcuts = [](void* self, const KrShortcutCommand* commands,
+                        size_t count, size_t stride) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    Guard("set_shortcuts", [&] {
+      result = KR_ERR_INVALID_ARGUMENT;
+      if (count > 4096 ||
+          (count && (!commands || stride < sizeof(*commands) || stride > 4096 ||
+                     stride % alignof(KrShortcutCommand))))
+        return;
+      std::vector<ShortcutCommand> next;
+      next.reserve(count);
+      const auto valid = [](KrStr text) {
+        return text.size <= 4096 && (!text.size || text.data);
+      };
+      const auto* bytes = reinterpret_cast<const std::byte*>(commands);
+      for (std::size_t i = 0; i < count; ++i) {
+        const auto& entry =
+            *reinterpret_cast<const KrShortcutCommand*>(bytes + i * stride);
+        if (!KR_HAS_FIELD(&entry, KrShortcutCommand, current_binding) ||
+            !entry.id || !valid(entry.group) || !valid(entry.label) ||
+            !valid(entry.current_binding) || entry.default_binding_count > 32 ||
+            (entry.default_binding_count && !entry.default_bindings) ||
+            std::ranges::any_of(
+                next, [&](const auto& row) { return row.id == entry.id; }))
+          return;
+        ShortcutCommand command{entry.id,
+                                std::string(ToView(entry.group)),
+                                std::string(ToView(entry.label)),
+                                {},
+                                std::string(ToView(entry.current_binding))};
+        for (std::size_t j = 0; j < entry.default_binding_count; ++j) {
+          const auto binding = entry.default_bindings[j];
+          if (!valid(binding))
+            return;
+          command.defaults.emplace_back(ToView(binding));
+        }
+        next.push_back(std::move(command));
+      }
+      AsShell(self).SetShortcuts(std::move(next));
+      result = KR_OK;
     });
     return result;
   };

@@ -72,6 +72,7 @@ class MediaStack {
   controls::ScrollViewer dropdown_scroll_{nullptr};
   controls::FlyoutPresenter dropdown_presenter_{nullptr};
   xaml::Style dropdown_style_{nullptr};
+  xaml::ElementTheme dropdown_theme_ = xaml::ElementTheme::Default;
   bool dropdown_shadows_ = true;
   MenuMaterial dropdown_material_;
   bool horizontal_ = false, dropdown_open_ = false, dropdown_allowed_ = false,

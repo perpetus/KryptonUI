@@ -617,7 +617,7 @@ void CommandBar::Reposition() noexcept {
     surface_.BorderThickness(UniformThickness(kTokens.overlay.border_width));
     const auto backdrop = material_.For(
         menu_backdrop_ && context_.brushes.menu_backdrop_enabled(),
-        context_.brushes.menu_material());
+        context_.brushes.menu_material(), context_.brushes.dark());
     if (command_popup_.SystemBackdrop() != backdrop)
       command_popup_.SystemBackdrop(backdrop);
     const float input_height =
@@ -715,6 +715,7 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
                                            : placeholder_);
   menu_backdrop_ = vm.menu_backdrop;
   // Popups have a separate theme root from their owner island.
+  command_popup_.RequestedTheme(theme);
   surface_.RequestedTheme(theme);
   command_input_.RequestedTheme(theme);
   command_input_.Foreground(context_.brushes.search_input);

@@ -62,6 +62,7 @@ inline constexpr std::wstring_view kRestore = L"";
 inline constexpr std::wstring_view kClose = L"";
 inline constexpr std::wstring_view kGlobe = L"";
 inline constexpr std::wstring_view kAction = L"";
+inline constexpr std::wstring_view kChat = L"";  // Message
 }  // namespace glyphs
 
 // Font weights for the workspace name, the address text and action badges.

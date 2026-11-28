@@ -257,7 +257,7 @@ void DownloadStack::SetHorizontal(bool horizontal,
 }
 
 void DownloadStack::StyleDropdown() {
-  const auto theme = library_button_.ActualTheme();
+  const auto theme = context_.brushes.element_theme();
   const bool show_shadows = context_.brushes.show_shadows();
   if (!dropdown_style_ || theme != dropdown_theme_ ||
       show_shadows != dropdown_shadows_) {
@@ -296,9 +296,9 @@ void DownloadStack::StyleDropdown() {
         winrt::box_value(std::numeric_limits<double>::infinity())));
     dropdown_.FlyoutPresenterStyle(dropdown_style_);
   }
-  dropdown_.SystemBackdrop(
-      dropdown_material_.For(context_.brushes.menu_backdrop_enabled(),
-                             context_.brushes.menu_material()));
+  dropdown_.SystemBackdrop(dropdown_material_.For(
+      context_.brushes.menu_backdrop_enabled(),
+      context_.brushes.menu_material(), context_.brushes.dark()));
 }
 
 void DownloadStack::RefreshDropdownBackground() noexcept try {

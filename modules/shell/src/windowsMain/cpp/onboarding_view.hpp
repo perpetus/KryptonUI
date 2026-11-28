@@ -50,6 +50,7 @@ class OnboardingView {
 
   void Render(const ShellViewModel& vm);
   void Raise() noexcept { island_.Raise(); }
+  [[nodiscard]] HWND Window() const noexcept { return island_.Window(); }
   // The card, in client DIPs; never a window-drag area.
   [[nodiscard]] std::optional<Rect> CardBounds() const noexcept;
 
@@ -73,7 +74,6 @@ class OnboardingView {
   void LayoutWords();
   void FadeSurface(bool on, float duration_ms, float delay_ms = 0);
   void Place(bool animate);
-  void SpringSurface(bool animate);
   void Veil(bool on, float duration_ms, float delay_ms = 0);
   void Reveal(const ShellViewModel& vm);
   void Fly(const ShellViewModel& vm);
@@ -121,8 +121,7 @@ class OnboardingView {
       point_spring_{nullptr},
       place_spring_{nullptr}, rail_spring_{nullptr};
   winrt::Microsoft::UI::Composition::SpringVector2NaturalMotionAnimation
-      ghost_spring_{nullptr},
-      surface_spring_{nullptr};
+      ghost_spring_{nullptr};
   // The veil over the real chrome: neutral first, then the theme blooms.
   controls::Grid veil_{nullptr};
   controls::Border veil_base_{nullptr};
@@ -142,6 +141,7 @@ class OnboardingView {
   std::uint32_t morph_serial_ = 0;
   // The conversation card.
   controls::Grid card_{nullptr};
+  controls::Border card_background_{nullptr};
   controls::Grid surface_host_{nullptr};
   winrt::Microsoft::UI::Composition::LayerVisual surface_layer_{nullptr};
   winrt::Microsoft::UI::Composition::ShapeVisual surface_{nullptr};

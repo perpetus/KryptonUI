@@ -166,7 +166,10 @@ std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
   choice.radio.GroupName(winrt::hstring(group));
   choice.radio.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
   choice.radio.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
-  choice.radio.Padding({inline_padding, block, inline_padding, block});
+  // The native template applies RadioButton.Padding to its content only.
+  choice.frame.Padding({inline_padding, block, inline_padding, block});
+  choice.radio.Padding({OnboardingRem(t.card_gap_rem) / 2, 0, 0, 0});
+  choice.radio.VerticalContentAlignment(xaml::VerticalAlignment::Center);
   choice.radio.Foreground(style.text);
   choice.radio.Background(style.transparent);
   HoldColors(choice.radio, style.transparent, style.text, style.transparent);
@@ -179,9 +182,6 @@ std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
 
   controls::StackPanel content;
   content.Spacing(OnboardingRem(t.card_gap_rem) / 2);
-  controls::StackPanel row;
-  row.Orientation(controls::Orientation::Horizontal);
-  row.Spacing(OnboardingRem(t.card_gap_rem));
   if (options.picture) {
     choice.picture = controls::Image();
     choice.picture.Stretch(media::Stretch::Uniform);
@@ -198,19 +198,30 @@ std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
     choice.icon.Height(t.icon_size);
     choice.icon.Stretch(media::Stretch::Uniform);
     choice.icon_tile.Child(choice.icon);
-    row.Children().Append(choice.icon_tile);
   }
   controls::StackPanel words;
   words.VerticalAlignment(xaml::VerticalAlignment::Center);
   choice.label = OnboardingText(style, options.compact ? 1 : t.option_rem);
   choice.label.FontWeight(kSemiBold);
+  if (options.compact)
+    choice.label.TextWrapping(xaml::TextWrapping::WrapWholeWords);
   words.Children().Append(choice.label);
   if (options.detail) {
     choice.detail = OnboardingText(style, 1, false, true);
     words.Children().Append(choice.detail);
   }
-  row.Children().Append(words);
-  content.Children().Append(row);
+  if (options.icon) {
+    controls::Grid layout;
+    AddColumn(layout, 0, xaml::GridUnitType::Auto);
+    AddColumn(layout, 1, xaml::GridUnitType::Star);
+    layout.ColumnSpacing(OnboardingRem(t.card_gap_rem));
+    layout.Children().Append(choice.icon_tile);
+    controls::Grid::SetColumn(words, 1);
+    layout.Children().Append(words);
+    content.Children().Append(layout);
+  } else {
+    content.Children().Append(words);
+  }
   choice.radio.Content(content);
   choice.frame.Child(choice.radio);
 
