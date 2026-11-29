@@ -19,17 +19,24 @@ winrt::Microsoft::UI::Xaml::Media::ImageSource ImageCache::Prepare(
   if (!image)
     return nullptr;
   auto& entry = entries_[image->id];
-  if (!entry.bitmap || entry.generation != image->generation) {
-    entry.bitmap = winrt::Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap(
-        image->width, image->height);
-    const auto access =
-        entry.bitmap.PixelBuffer()
-            .as<::Windows::Storage::Streams::IBufferByteAccess>();
-    BYTE* pixels = nullptr;
-    winrt::check_hresult(access->Buffer(&pixels));
-    std::memcpy(pixels, image->pixels.data(), image->pixels.size());
-    entry.bitmap.Invalidate();
+  if (entry.generation != image->generation) {
     entry.generation = image->generation;
+    try {
+      const winrt::Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap bitmap(
+          image->width, image->height);
+      const auto access =
+          bitmap.PixelBuffer()
+              .as<::Windows::Storage::Streams::IBufferByteAccess>();
+      BYTE* pixels = nullptr;
+      winrt::check_hresult(access->Buffer(&pixels));
+      std::memcpy(pixels, image->pixels.data(), image->pixels.size());
+      bitmap.Invalidate();
+      entry.bitmap = bitmap;
+    } catch (const winrt::hresult_error&) {
+      // Cache a failed conversion for this publication only. A replacement
+      // generation can recover without leaving a stale bitmap on its tile.
+      entry.bitmap = nullptr;
+    }
   }
   return entry.bitmap;
 }

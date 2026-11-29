@@ -19,6 +19,7 @@ namespace kr::win {
 class FavoritesGrid {
  public:
   explicit FavoritesGrid(ViewContext& context);
+  ~FavoritesGrid();
   // Returns whether the Essentials changed order or membership.
   bool Render(const ShellViewModel& vm);
   void SetText(UiTextView text);
@@ -60,6 +61,10 @@ class FavoritesGrid {
     std::string title, url;
     std::size_t index = 0;
     std::uint64_t seen = 0;
+    xaml::UIElement::PointerPressed_revoker pressed;
+    xaml::UIElement::PointerExited_revoker exited;
+    xaml::UIElement::PointerCanceled_revoker canceled;
+    xaml::UIElement::PointerCaptureLost_revoker capture_lost;
   };
   void LayoutRows();
   [[nodiscard]] Point CellOrigin(std::size_t index) const;
@@ -72,6 +77,9 @@ class FavoritesGrid {
   ViewContext& context_;
   controls::Grid root_;
   xaml::UIElement::RightTapped_revoker context_menu_;
+  xaml::Input::PointerEventHandler middle_released_{nullptr};
+  TabId middle_target_;
+  std::uint32_t middle_pointer_ = 0;
   std::vector<TabId> order_;
   std::unordered_map<TabId, Tile> tiles_;
   std::size_t columns_ = 0;

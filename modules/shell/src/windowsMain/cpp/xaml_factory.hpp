@@ -94,6 +94,11 @@ controls::RowDefinition AddRow(const controls::Grid& grid,
     std::wstring_view glyph,
     double size = kTokens.spacing.icon_size);
 
+[[nodiscard]] inline bool IsFluentIcon(std::wstring_view glyph) noexcept {
+  return glyph.size() == 1 && glyph.front() >= 0xE000 &&
+         glyph.front() <= 0xF8FF;
+}
+
 [[nodiscard]] controls::Viewbox SourceIcon(const Brushes& brushes,
                                            const design::icons::Icon& icon);
 // The same icon filled with `fill` rather than the icon colour.

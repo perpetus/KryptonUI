@@ -87,6 +87,28 @@ MakeLinearThemeGradient(Color start, Color end, Rect client) noexcept {
   return result;
 }
 
+[[nodiscard]] inline float LightWorkspaceAlpha(float opacity) noexcept {
+  const auto& slider = design::kTokens.theme;
+  const auto& chrome = design::kTokens.light_chrome;
+  const float intensity =
+      std::clamp((opacity - slider.min_opacity) /
+                     (slider.max_opacity - slider.min_opacity),
+                 0.0f, 1.0f);
+  return std::lerp(chrome.min_layer_alpha, chrome.max_layer_alpha,
+                   intensity * intensity);
+}
+
+[[nodiscard]] inline ThemeGradient MakeWorkspaceGradient(
+    std::span<const Color> colors,
+    float opacity,
+    bool dark) noexcept {
+  const Color base{design::PaletteFor(dark).gradient_base};
+  if (dark || colors.empty())
+    return MakeThemeGradient(base, colors, opacity);
+  return MakeThemeGradient(Color{design::kTokens.light_chrome.underlay}, colors,
+                           LightWorkspaceAlpha(opacity));
+}
+
 struct ThemeGradientLine {
   Point start, end;
 };

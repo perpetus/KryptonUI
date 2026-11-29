@@ -30,19 +30,14 @@ constexpr std::array kSections{
     SettingsSectionItem{SettingsSection::kAbout, UiText::kSettingsAbout,
                         L"\uE946"}};
 constexpr std::array kLayouts{
-    LayoutChoiceItem{LayoutChoice::kClassic, UiText::kLayoutClassic,
-                     "hr_classic.png", true},
-    LayoutChoiceItem{LayoutChoice::kCompact, UiText::kLayoutCompact,
-                     "hr_compact.png", true},
-    LayoutChoiceItem{LayoutChoice::kDynamic, UiText::kLayoutDynamic,
-                     "hr_dyn.png", true},
-    LayoutChoiceItem{LayoutChoice::kSidebar, UiText::kLayoutSidebar,
-                     "vt_sidebar.png", false},
+    LayoutChoiceItem{LayoutChoice::kClassic, UiText::kLayoutClassic, true},
+    LayoutChoiceItem{LayoutChoice::kCompact, UiText::kLayoutCompact, true},
+    LayoutChoiceItem{LayoutChoice::kDynamic, UiText::kLayoutDynamic, true},
+    LayoutChoiceItem{LayoutChoice::kSidebar, UiText::kLayoutSidebar, false},
     LayoutChoiceItem{LayoutChoice::kSidebarAndToolbar,
-                     UiText::kLayoutSidebarToolbar, "vt_sidebar_title.png",
-                     false},
+                     UiText::kLayoutSidebarToolbar, false},
     LayoutChoiceItem{LayoutChoice::kCollapsed, UiText::kLayoutCollapsed,
-                     "vt_compact.png", false}};
+                     false}};
 void ExplicitTargets(Flags<LayoutFlag>& flags) noexcept {
   if (!flags.Has(LayoutFlag::kCompactTargetsExplicit) &&
       !flags.HasAny(LayoutFlag::kCompactHideSidebar |
@@ -80,6 +75,8 @@ std::span<const SettingsLayoutOption> SettingsLayoutOptions() noexcept {
                            UiText::kSettingsMinimalAddress},
       SettingsLayoutOption{LayoutOption::kRoundedFrame,
                            UiText::kSettingsRoundedFrame},
+      SettingsLayoutOption{LayoutOption::kQuickWindowForExternalLinks,
+                           UiText::kSettingsQuickWindow},
       SettingsLayoutOption{LayoutOption::kCompactMode,
                            UiText::kSettingsCompact},
       SettingsLayoutOption{LayoutOption::kPinTop, UiText::kSettingsPinTop},
@@ -177,6 +174,9 @@ LayoutPrefs EditLayout(LayoutPrefs prefs, LayoutEdit edit) noexcept {
     case LayoutOption::kMiddleClickSleep:
       prefs.flags.Set(LayoutFlag::kMiddleClickSleep, edit.enabled);
       break;
+    case LayoutOption::kQuickWindowForExternalLinks:
+      prefs.flags.Set(LayoutFlag::kExternalLinksInMain, !edit.enabled);
+      break;
     case LayoutOption::kWorkspaceSwipe:
       prefs.flags.Set(LayoutFlag::kWorkspaceSwipe, edit.enabled);
       break;
@@ -205,6 +205,8 @@ bool LayoutOptionValue(const LayoutPrefs& prefs, LayoutOption option) noexcept {
       return prefs.flags.Has(LayoutFlag::kCompactMode);
     case LayoutOption::kMiddleClickSleep:
       return prefs.flags.Has(LayoutFlag::kMiddleClickSleep);
+    case LayoutOption::kQuickWindowForExternalLinks:
+      return !prefs.flags.Has(LayoutFlag::kExternalLinksInMain);
     case LayoutOption::kWorkspaceSwipe:
       return prefs.flags.Has(LayoutFlag::kWorkspaceSwipe);
     case LayoutOption::kPinTop:

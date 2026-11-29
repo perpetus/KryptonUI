@@ -33,6 +33,7 @@ enum class TabFlag : std::uint32_t {
   kAttention = 1u << 8,
   kSleeping = 1u << 9,
   kAgentWorking = 1u << 10,
+  kAwayFromPin = 1u << 11,
 };
 template <>
 inline constexpr bool kIsFlagEnum<TabFlag> = true;
@@ -159,6 +160,7 @@ enum class WindowFlag : std::uint32_t {
   kMaximized = 1u << 1,
   kFullscreen = 1u << 2,
   kTabFullscreen = 1u << 3,
+  kQuick = 1u << 4,
 };
 template <>
 inline constexpr bool kIsFlagEnum<WindowFlag> = true;
@@ -197,6 +199,7 @@ enum class LayoutFlag : std::uint32_t {
   kCompactTargetsExplicit = 1u << 15,
   kWorkspaceSwipe = 1u << 16,
   kMiddleClickSleep = 1u << 17,
+  kExternalLinksInMain = 1u << 18,
 };
 template <>
 inline constexpr bool kIsFlagEnum<LayoutFlag> = true;

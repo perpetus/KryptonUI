@@ -13,7 +13,6 @@
 
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/onboarding.hpp"
-#include "settings_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -185,16 +184,15 @@ xaml::FrameworkElement OnboardingMoments::BuildShape() {
     AddRow(grid, 0, xaml::GridUnitType::Auto);
   for (std::size_t i = 0; i < items.size(); ++i) {
     const auto choice = items[i].choice;
-    auto card =
-        Choice(L"krypton-onboarding-layout", std::to_underlying(choice),
-               {.picture = true, .compact = true}, [this](std::uint64_t id) {
-                 context_.delegate.OnOnboardingLayoutChosen(
-                     static_cast<LayoutChoice>(id));
-               });
-    media::Imaging::BitmapImage bitmap;
-    // URI decoding and file loading are asynchronous WinUI services.
-    bitmap.UriSource(LayoutImage(items[i].image));
-    card->picture.Source(bitmap);
+    const auto diagram = MakeLayoutPreview(choice, style_.layout_preview);
+    diagram.MaxWidth(kTokens.settings_layout_preview.diagram_width);
+    diagram.MaxHeight(kTokens.settings_layout_preview.onboarding_max_height);
+    auto card = Choice(L"krypton-onboarding-layout", std::to_underlying(choice),
+                       {.compact = true, .illustration = diagram},
+                       [this](std::uint64_t id) {
+                         context_.delegate.OnOnboardingLayoutChosen(
+                             static_cast<LayoutChoice>(id));
+                       });
     // Pointing at or focusing a layout previews it over the real window.
     const auto preview = [this, choice](bool on) {
       context_.delegate.OnOnboardingLayoutHovered(on ? std::optional(choice)

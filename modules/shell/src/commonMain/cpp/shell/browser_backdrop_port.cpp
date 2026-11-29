@@ -17,11 +17,10 @@ void BrowserPort::SetWindowBackdrop(const ThemeVm& theme) const {
     for (std::size_t index = 0; index < workspace->point_count; ++index)
       colors[index] = workspace->points[index].color;
   }
-  auto gradient = MakeThemeGradient(
-      Color{theme.palette->gradient_base},
+  auto gradient = MakeWorkspaceGradient(
       std::span{colors}.first(
           workspace && !theme.high_contrast ? workspace->point_count : 0),
-      workspace ? workspace->opacity : 0);
+      workspace ? workspace->opacity : 0, theme.dark);
   KrWindowBackdrop result{};
   std::array<KrGradientLayer, 3> layers{};
   result.struct_size = sizeof(result);

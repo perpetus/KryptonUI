@@ -37,16 +37,13 @@ class SidebarChrome {
   [[nodiscard]] bool FocusNative(Element target);
   void AppendAnchors(std::vector<Anchor>& anchors, bool visible) const;
   void AppendLibraryAnchor(std::vector<Anchor>& anchors, bool visible) const;
+  [[nodiscard]] Rect LibraryBounds() const;
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
 
  private:
-  void DownloadStarted(const LibraryVm& library);
   ViewContext& context_;
   controls::Grid root_, footer_, library_cell_;
   bool horizontal_library_ = false;
-  controls::Canvas arrival_host_;
-  controls::Border arrival_;
-  std::uint64_t download_start_serial_ = 0;
   controls::StackPanel workspace_icons_;
   controls::ScrollViewer workspace_scroll_;
   controls::TextBlock workspace_glyph_{nullptr};

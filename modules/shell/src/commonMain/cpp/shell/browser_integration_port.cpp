@@ -89,6 +89,35 @@ void BrowserPort::AcceptSuggestionSnapshot(std::uint32_t request,
 bool BrowserPort::CanSetTabIcon() const noexcept {
   return KR_HAS_SLOT(&table_, KrBrowser, set_tab_icon) && table_.set_tab_icon;
 }
+bool BrowserPort::CanRenameTabs() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, rename_tab) && table_.rename_tab;
+}
+bool BrowserPort::RenameTab(TabId tab, std::string_view title) const {
+  return CanRenameTabs() &&
+         table_.rename_tab(table_.self, tab.value,
+                           {title.data(), title.size()}) == KR_OK;
+}
+void BrowserPort::RequestTabRename(TabId tab) const {
+  if (KR_HAS_SLOT(&table_, KrBrowser, request_tab_rename) &&
+      table_.request_tab_rename)
+    table_.request_tab_rename(table_.self, tab.value);
+}
+bool BrowserPort::CanResetPinnedTabs() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, reset_pinned_tab) &&
+         table_.reset_pinned_tab;
+}
+void BrowserPort::ResetPinnedTab(TabId tab) const {
+  if (CanResetPinnedTabs())
+    table_.reset_pinned_tab(table_.self, tab.value);
+}
+bool BrowserPort::CanPromoteQuickWindow() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, promote_quick_window) &&
+         table_.promote_quick_window;
+}
+void BrowserPort::PromoteQuickWindow() const {
+  if (CanPromoteQuickWindow())
+    table_.promote_quick_window(table_.self);
+}
 void BrowserPort::SetTabIcon(TabId tab, std::string_view glyph) const {
   if (CanSetTabIcon())
     table_.set_tab_icon(table_.self, tab.value, {glyph.data(), glyph.size()});

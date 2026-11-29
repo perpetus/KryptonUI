@@ -190,6 +190,25 @@ ShellLayout ComputeLayout(const WindowState& window,
                           const NativeTitleBarMetrics& native_titlebar,
                           std::size_t tab_count,
                           bool show_shadows) {
+  if (window.flags.Has(WindowFlag::kQuick)) {
+    ShellLayout quick;
+    quick.quick = true;
+    quick.card = window.client;
+    if (quick.card.empty() || window.flags.HasAny(WindowFlag::kFullscreen |
+                                                  WindowFlag::kTabFullscreen))
+      return quick;
+    const auto height =
+        std::min(tokens.quick_window.bar_height, quick.card.height);
+    quick.toolbar = {quick.card.x, quick.card.y, quick.card.width, height};
+    quick.navigation = quick.toolbar_island = quick.toolbar;
+    quick.toolbar_visible = true;
+    quick.chrome_row_height = height;
+    quick.card.y += height;
+    quick.card.height -= height;
+    quick.drag_regions[0] = quick.toolbar;
+    quick.drag_region_count = 1;
+    return quick;
+  }
   if (TabLayoutOf(prefs.flags) != TabLayout::kVertical)
     return ComputeHorizontalLayout(window, prefs, toolbar_revealed, tokens,
                                    native_titlebar, tab_count, show_shadows);

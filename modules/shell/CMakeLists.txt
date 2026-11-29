@@ -173,12 +173,6 @@ if(KR_PLATFORM STREQUAL "windows")
   include(KryptonTheme)
   target_link_libraries(kr_shell PRIVATE kr::WindowsAppSDK dwmapi comctl32
                         shlwapi shcore d2d1 d3d11 dxgi)
-  file(GLOB KR_SETTINGS_IMAGES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/design/settings-layouts/*.png")
-  set_property(TARGET kr_shell APPEND PROPERTY LINK_DEPENDS ${KR_SETTINGS_IMAGES})
-  add_custom_command(TARGET kr_shell POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:kr_shell>/assets/settings"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KR_SETTINGS_IMAGES} "$<TARGET_FILE_DIR:kr_shell>/assets/settings"
-    VERBATIM)
   # Loaded by path at runtime, from the module's own folder.
   add_custom_command(TARGET kr_shell POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -186,8 +180,6 @@ if(KR_PLATFORM STREQUAL "windows")
     VERBATIM)
   install(TARGETS kr_shell RUNTIME DESTINATION . COMPONENT Runtime)
   install(FILES "${KR_WINAPPSDK_BOOTSTRAP_DLL}" DESTINATION .
-    COMPONENT Runtime)
-  install(FILES ${KR_SETTINGS_IMAGES} DESTINATION assets/settings
     COMPONENT Runtime)
 endif()
 

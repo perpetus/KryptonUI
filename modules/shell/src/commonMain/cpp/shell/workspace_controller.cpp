@@ -50,6 +50,49 @@ Result<void> Shell::ShowTabIconEditor(TabId tab, std::string_view glyph) {
   ScheduleRender();
   return {};
 }
+Result<void> Shell::ShowTabRenameEditor(TabId tab, std::string_view title) {
+  if (!browser_.CanRenameTabs())
+    return Fail(ErrorCode::kUnsupported, "Host cannot rename tabs");
+  if (OnboardingActive() || !store_.FindTab(tab) || title.contains('\0'))
+    return Fail(ErrorCode::kInvalidArgument, "Tab rename is unavailable");
+  DismissBoostEditor();
+  CloseAddress();
+  OnThemeEditorDismissed();
+  OnWorkspaceEditorDismissed();
+  OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
+  while (!menu_anchors_.empty())
+    DismissMenu(menu_anchors_.begin()->first);
+  const auto* split = store_.SplitForTab(tab);
+  if (!view_->RequestTabRenameEditor(
+          tab, split ? SplitRepresentative(*split) : tab, title))
+    return Fail(ErrorCode::kUnsupported, "No visible native tab strip");
+  return {};
+}
+
+bool Shell::OnTabRenameSubmitted(TabId tab, std::string_view title) {
+  return store_.FindTab(tab) && !title.contains('\0') &&
+         browser_.RenameTab(tab, title);
+}
+
+void Shell::OnTabRenameRequested(TabId tab) {
+  if (const auto* split = store_.SplitForTab(tab))
+    tab = split->active;
+  if (store_.FindTab(tab))
+    browser_.RequestTabRename(tab);
+}
+
+bool Shell::CanResetPinnedTabs() const noexcept {
+  return browser_.CanResetPinnedTabs();
+}
+
+void Shell::OnPinnedTabReset(TabId tab) {
+  if (const auto* split = store_.SplitForTab(tab))
+    tab = split->active;
+  if (const auto* selected = store_.FindTab(tab);
+      selected && selected->flags.Has(TabFlag::kAwayFromPin))
+    browser_.ResetPinnedTab(tab);
+}
+
 Result<void> Shell::ShowWorkspaceEditor(SpaceId space) {
   DismissBoostEditor();
   if (OnboardingActive())

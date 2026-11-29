@@ -132,6 +132,13 @@ class BrowserPort {
                                 Disposition disposition) const;
   [[nodiscard]] bool CanEditWorkspaces() const noexcept;
   [[nodiscard]] bool CanSetTabIcon() const noexcept;
+  [[nodiscard]] bool CanRenameTabs() const noexcept;
+  [[nodiscard]] bool RenameTab(TabId tab, std::string_view title) const;
+  void RequestTabRename(TabId tab) const;
+  [[nodiscard]] bool CanResetPinnedTabs() const noexcept;
+  void ResetPinnedTab(TabId tab) const;
+  [[nodiscard]] bool CanPromoteQuickWindow() const noexcept;
+  void PromoteQuickWindow() const;
   [[nodiscard]] bool EditBoost(BoostEdit kind, const BoostDraft& value) const;
   void RefreshDownloads() const;
   [[nodiscard]] bool SaveRoutingRule(const RoutingDraft& value) const;

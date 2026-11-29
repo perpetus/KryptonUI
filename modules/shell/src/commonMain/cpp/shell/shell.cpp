@@ -518,6 +518,13 @@ void Shell::OnNavCommand(NavCommand command) {
 void Shell::OnWindowCommand(WindowCommand command) {
   browser_.SendWindowCommand(command);
 }
+bool Shell::CanPromoteQuickWindow() const noexcept {
+  return browser_.CanPromoteQuickWindow();
+}
+void Shell::OnQuickWindowPromoted() {
+  if (store_.window().flags.Has(WindowFlag::kQuick))
+    browser_.PromoteQuickWindow();
+}
 
 void Shell::OnActionInvoked(ActionId action, Rect anchor) {
   const auto found = std::ranges::find(store_.actions(), action, &Action::id);
@@ -920,7 +927,7 @@ ShellLayout Shell::CurrentLayout() const {
       store_.ui().native_titlebar, tab_count,
       !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows));
   // The chat tab uses the page area for the native panel and transcript.
-  if (agent.supported && agent.panel.open &&
+  if (!layout.quick && agent.supported && agent.panel.open &&
       !store_.window().flags.Has(WindowFlag::kTabFullscreen)) {
     if (chat_page) {
       PlaceAgentPage(layout);

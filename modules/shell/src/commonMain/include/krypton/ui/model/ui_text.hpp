@@ -564,6 +564,13 @@ enum class UiText : std::size_t {
   kMiddleClickPinned,
   kMiddleClickClose,
   kMiddleClickSleep,
+  kRenameTab,
+  kRenameTabSave,
+  kRenameTabReset,
+  kRenameTabError,
+  kResetPinnedTab,
+  kPromoteQuickWindow,
+  kSettingsQuickWindow,
   kCount,
 };
 
@@ -1210,6 +1217,8 @@ inline constexpr std::array<UiTextDefault,
           "Search your browsing history and earlier agent chats."},
          {"agent_organize_short", "Organize tabs"},
          {"agent_history_short", "History"},
+         {"agent_working", "Agent working"},
+         {"agent_allow_in_chat", "Allow in this chat"},
          {"settingskeyboardshortcuts", "Keyboard shortcuts"},
          {"settingskeyboardshortcutshelp",
           "Choose which keys run each command."},
@@ -1228,8 +1237,14 @@ inline constexpr std::array<UiTextDefault,
          {"middleclickpinned", "Middle-click on a pinned tab or Essential"},
          {"middleclickclose", "Close tab"},
          {"middleclicksleep", "Put tab to sleep"},
-         {"agent_working", "Agent working"},
-         {"agent_allow_in_chat", "Allow in this chat"}}};
+         {"renametab", "Rename tab"},
+         {"renametabsave", "Save"},
+         {"renametabreset", "Use page title"},
+         {"renametaberror", "Krypton couldn’t rename this tab."},
+         {"resetpinnedtab", "Return to pinned page"},
+         {"promotequickwindow", "Open in main window"},
+         {"settingsquickwindow",
+          "Open links from other apps in a quick window"}}};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));
 

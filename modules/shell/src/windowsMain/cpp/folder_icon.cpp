@@ -58,11 +58,10 @@ FolderIcon::FolderIcon() {
   emblem_host_.Width(t.glyph_size);
   emblem_host_.Height(t.glyph_size);
   emblem_ = canvas_.FindName(L"Glyph").as<controls::TextBlock>();
-  emblem_.FontFamily(
-      xaml::Media::FontFamily(winrt::to_hstring(kTokens.type.family)));
   emblem_.FontSize(t.glyph_size);
-  emblem_.Width(t.glyph_size);
-  emblem_.Height(t.glyph_size);
+  emblem_.HorizontalAlignment(xaml::HorizontalAlignment::Center);
+  emblem_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  emblem_.IsTextScaleFactorEnabled(false);
   dots_ = canvas_.FindName(L"Dots").as<xaml::UIElement>();
   back_visual_ =
       xaml::Hosting::ElementCompositionPreview::GetElementVisual(back_);
@@ -155,44 +154,50 @@ void FolderIcon::Update(bool open,
     emblem_.Visibility(provider ? xaml::Visibility::Collapsed
                                 : xaml::Visibility::Visible);
   }
-  if (provider_icon_)
-    provider_icon_.Child()
-        .as<controls::Canvas>()
-        .Children()
-        .GetAt(0)
-        .as<shapes::Path>()
-        .Fill(brushes.text);
   const auto& t = kTokens.folder;
   const bool contrast = brushes.high_contrast();
-  if (!theme_ready_ || dark_ != theme.dark || contrast_ != contrast ||
-      accent_ != theme.accent) {
+  const bool live = live_kind != 0;
+  const auto accent =
+      (live || theme.accent.a()) ? theme.accent : brushes.system_accent();
+  if (!theme_ready_ || live_ != live || dark_ != theme.dark ||
+      contrast_ != contrast || accent_ != accent) {
     const auto rear =
         contrast
             ? brushes.pill
             : brushes.For(Mix(Color{theme.dark ? t.back_dark : t.back_light},
-                              theme.accent, t.back_accent));
+                              accent, t.back_accent));
     const auto front =
         contrast ? brushes.pill
                  : brushes.For(
-                       Mix(theme.accent, Color{theme.dark ? t.black : t.white},
+                       Mix(accent, Color{theme.dark ? t.black : t.white},
                            theme.dark ? t.front_dark_mix : t.front_light_mix));
+    const auto primary =
+        theme.dark ? Mix(Color{t.branding_dark}, accent, t.primary_dark_weight)
+                   : Mix(accent, Color{t.black}, t.stroke_light_mix);
+    // Live Folders retain their existing accent-based outline.
     const auto stroke =
         contrast ? brushes.text
                  : brushes.For(theme.dark ? Mix(Color{t.stroke_dark},
-                                                theme.accent, t.stroke_dark_mix)
-                                          : Mix(theme.accent, Color{t.black},
-                                                t.stroke_light_mix));
-    canvas_.FindName(L"BackFill").as<shapes::Path>().Fill(rear);
-    canvas_.FindName(L"FrontFill").as<shapes::Rectangle>().Fill(front);
+                                                live ? accent : primary,
+                                                t.stroke_dark_mix)
+                                          : primary);
+    const auto set_fill = [](const shapes::Shape& shape,
+                             const xaml::Media::Brush& fill) {
+      if (shape.Fill() != fill)
+        shape.Fill(fill);
+    };
+    set_fill(canvas_.FindName(L"BackFill").as<shapes::Path>(), rear);
+    const auto front_fill =
+        canvas_.FindName(L"FrontFill").as<shapes::Rectangle>();
+    set_fill(front_fill, front);
     for (const auto name : {L"BackShade", L"FrontShade"}) {
       const auto shape = canvas_.FindName(name).as<shapes::Shape>();
-      shape.Stroke(stroke);
-      shape.StrokeThickness(t.stroke_width);
-      // Retain the gradient with each layer instead of allocating on updates.
-      if (!shape.Fill()) {
-        xaml::Media::LinearGradientBrush shade;
-        shade.StartPoint({0, 0});
-        shade.EndPoint({0, 1});
+      if (shape.Stroke() != stroke)
+        shape.Stroke(stroke);
+      auto shade = shape.Fill().try_as<xaml::Media::LinearGradientBrush>();
+      if (!shade) {
+        shape.StrokeThickness(t.stroke_width);
+        shade = xaml::Media::LinearGradientBrush();
         xaml::Media::GradientStop white, black;
         white.Color(NativeColor(Color{t.white}));
         white.Offset(0);
@@ -200,22 +205,55 @@ void FolderIcon::Update(bool open,
         black.Offset(1);
         shade.GradientStops().Append(white);
         shade.GradientStops().Append(black);
-        shade.Opacity(t.shade_opacity);
         shape.Fill(shade);
       }
-      shape.Fill().Opacity(contrast ? 0 : t.shade_opacity);
+      if (!theme_ready_ || live_ != live) {
+        const bool back = std::wstring_view(name) == L"BackShade";
+        const auto inset = live ? 0.0f : t.stroke_width / 2;
+        if (!back && (!live || theme_ready_)) {
+          // Rectangle draws its stroke inside its layout bounds. Expand the
+          // shade bounds so its outline is centered on the solid silhouette.
+          controls::Canvas::SetLeft(
+              shape, controls::Canvas::GetLeft(front_fill) - inset);
+          controls::Canvas::SetTop(
+              shape, controls::Canvas::GetTop(front_fill) - inset);
+          shape.Width(front_fill.Width() + 2 * inset);
+          shape.Height(front_fill.Height() + 2 * inset);
+        }
+        if (live) {
+          shade.MappingMode(
+              xaml::Media::BrushMappingMode::RelativeToBoundingBox);
+          shade.StartPoint({0, 0});
+          shade.EndPoint({0, 1});
+        } else {
+          shade.MappingMode(xaml::Media::BrushMappingMode::Absolute);
+          shade.StartPoint({0, back ? t.back_shade_start : inset});
+          shade.EndPoint(
+              {0, back ? t.back_shade_end : t.front_shade_height + inset});
+        }
+      }
+      const auto opacity =
+          contrast ? 0.0 : static_cast<double>(t.shade_opacity);
+      if (shade.Opacity() != opacity)
+        shade.Opacity(opacity);
     }
-    emblem_.Foreground(stroke);
+    if (emblem_.Foreground() != stroke)
+      emblem_.Foreground(stroke);
     for (const auto child : dots_.as<controls::Canvas>().Children())
-      child.as<shapes::Ellipse>().Fill(stroke);
+      set_fill(child.as<shapes::Ellipse>(), stroke);
     dark_ = theme.dark;
     contrast_ = contrast;
-    accent_ = theme.accent;
+    accent_ = accent;
+    live_ = live;
     theme_ready_ = true;
   }
   if (glyph_ != glyph) {
     glyph_ = glyph;
-    emblem_.Text(winrt::to_hstring(glyph));
+    const auto text = winrt::to_hstring(glyph);
+    emblem_.FontFamily(xaml::Media::FontFamily(winrt::to_hstring(
+        IsFluentIcon(text) ? kTokens.type.icon_family
+                           : kTokens.workspace_picker.emoji_family)));
+    emblem_.Text(text);
   }
   const bool dots_visible = active && !open;
   const bool animated = motion.Enabled(contrast);

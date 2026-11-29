@@ -51,9 +51,7 @@ try {
   Invoke-CMake 'install.log' @('--install', $buildDirectory, '--config', 'Release',
     '--component', 'Runtime', '--prefix', $ArtifactDirectory)
 
-  $files = @('krypton_ui.dll', 'Microsoft.WindowsAppRuntime.Bootstrap.dll') +
-    (@('hr_classic.png', 'hr_compact.png', 'hr_dyn.png', 'vt_compact.png',
-       'vt_sidebar.png', 'vt_sidebar_title.png') | ForEach-Object { "assets/settings/$_" })
+  $files = @('krypton_ui.dll', 'Microsoft.WindowsAppRuntime.Bootstrap.dll')
   $hashes = [ordered]@{}
   foreach ($relative in $files) {
     $path = Join-Path $ArtifactDirectory $relative

@@ -128,6 +128,7 @@ void AppMenuPresenter::Close(bool release) noexcept {
   const bool notify = std::exchange(open_, false);
   focus_loaded_.revoke();
   opened_ = false;
+  images_ = nullptr;
   try {
     context_.glass.Place(surface_, {});
     popup_.IsOpen(false);
@@ -179,7 +180,8 @@ void AppMenuPresenter::Separator() {
 
 Button AppMenuPresenter::Command(const MenuItem& item,
                                  bool compact,
-                                 bool show_shortcut) {
+                                 bool show_shortcut,
+                                 const xaml::UIElement& tile_icon) {
   auto native = IconButton(
       context_.brushes, L"",
       winrt::to_hstring(item.metadata && !item.metadata->accessible_name.empty()
@@ -263,6 +265,8 @@ Button AppMenuPresenter::Command(const MenuItem& item,
   const bool has_glyph = !item.glyph.empty();
   const auto glyph_text = winrt::to_hstring(item.glyph);
   const auto icon = [&]() -> xaml::UIElement {
+    if (tile_icon)
+      return tile_icon;
     if (has_glyph) {
       auto glyph = Glyph(glyph_text, t.icon_size);
       glyph.Foreground(context_.brushes.text);
@@ -569,13 +573,31 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
   for (int column = 0; column < columns; ++column)
     AddColumn(grid, t.tile_width, xaml::GridUnitType::Pixel);
   int index = 0;
-  for (const auto& child : tree_.menus[item.submenu]) {
+  const auto menu = static_cast<std::size_t>(item.submenu);
+  for (const auto& child : tree_.menus[menu]) {
     if (!child.IsVisible())
       continue;
     if (index % columns == 0)
       AddRow(grid, t.tile_height, xaml::GridUnitType::Pixel);
+    xaml::UIElement tile_icon{nullptr};
+    if (child.glyph.empty()) {
+      Grid visual;
+      controls::Image image;
+      image.Width(t.icon_size);
+      image.Height(t.icon_size);
+      auto fallback = Glyph(L"\uEA86", t.icon_size);
+      fallback.Foreground(context_.brushes.text);
+      fallback.HorizontalAlignment(xaml::HorizontalAlignment::Center);
+      fallback.VerticalAlignment(xaml::VerticalAlignment::Center);
+      visual.Children().Append(image);
+      visual.Children().Append(fallback);
+      tile_images_.push_back(
+          {menu, static_cast<std::size_t>(&child - tree_.menus[menu].data()),
+           image, fallback});
+      tile_icon = visual;
+    }
     const auto button = Command(child, /*compact=*/true,
-                                /*show_shortcut=*/false);
+                                /*show_shortcut=*/false, tile_icon);
     button.Padding(UniformThickness(0));
     button.Height(t.tile_height);
     button.CornerRadius(UniformCorners(t.radius));
@@ -749,6 +771,7 @@ void AppMenuPresenter::Build(std::size_t index) {
   back_button_ = nullptr;
   focus_targets_.clear();
   buttons_.clear();
+  tile_images_.clear();
   const bool site_header =
       site_info_ && path_.size() == 1 && index < tree_.menus.size() &&
       !tree_.menus[index].empty() &&
@@ -822,6 +845,27 @@ void AppMenuPresenter::Build(std::size_t index) {
       else
         Row(item);
     }
+  RefreshImages(images_);
+}
+
+bool AppMenuPresenter::HasTileImage(std::size_t menu, std::size_t row) const {
+  return std::ranges::any_of(tile_images_, [=](const auto& tile) {
+    return tile.menu == menu && tile.row == row;
+  });
+}
+
+void AppMenuPresenter::RefreshImages(const ImageStore* images) {
+  images_ = images;
+  for (const auto& tile : tile_images_) {
+    const auto source =
+        context_.images.Get(tree_.menus[tile.menu][tile.row].icon, images);
+    if (tile.image.Source() != source)
+      tile.image.Source(source);
+    const auto empty =
+        source ? xaml::Visibility::Collapsed : xaml::Visibility::Visible;
+    if (tile.fallback.Visibility() != empty)
+      tile.fallback.Visibility(empty);
+  }
 }
 
 void AppMenuPresenter::Navigate(std::size_t index,
@@ -1023,7 +1067,8 @@ bool AppMenuPresenter::RefreshLiveRows(const MenuTree& tree) {
       const auto& old = tree_.menus[menu][index];
       if (next.type != old.type || next.submenu != old.submenu ||
           next.keep_open != old.keep_open || next.glyph != old.glyph ||
-          next.icon != old.icon || !next.metadata || !old.metadata ||
+          (next.icon != old.icon && !HasTileImage(menu, index)) ||
+          !next.metadata || !old.metadata ||
           next.metadata->source_command_id != old.metadata->source_command_id)
         return false;
       if (next.IsVisible() && !old.IsVisible() &&
@@ -1108,7 +1153,8 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
           a.submenu != b.submenu || a.keep_open != b.keep_open ||
           a.checked != b.checked || a.IsVisible() != b.IsVisible() ||
           a.label != b.label || a.accelerator != b.accelerator ||
-          a.icon != b.icon || a.glyph != b.glyph || a.badge != b.badge ||
+          (a.icon != b.icon && !HasTileImage(menu, index)) ||
+          a.glyph != b.glyph || a.badge != b.badge ||
           a.badge_color != b.badge_color || accessible(a) != accessible(b) ||
           secondary(a) != secondary(b))
         return false;
@@ -1187,6 +1233,7 @@ void AppMenuPresenter::Show(std::uint32_t request,
     titles_.resize(retained);
   }
   if (refresh && !path_changed && RefreshInPlace(tree)) {
+    RefreshImages(&images);
     anchor_ = anchor;
     Update(viewport, scale, theme, direction);
     return;
@@ -1216,6 +1263,7 @@ void AppMenuPresenter::Show(std::uint32_t request,
     path_commands_ = {0};
     titles_ = {L""};
   }
+  images_ = &images;
   request_ = request;
   tree_ = tree;
   tiled_ = std::ranges::any_of(tree_.menus.front(), [](const MenuItem& item) {

@@ -134,7 +134,8 @@ enum class LayoutOption {
   kPinTop,
   kPinSidebar,
   kWorkspaceSwipe,
-  kMiddleClickSleep
+  kMiddleClickSleep,
+  kQuickWindowForExternalLinks
 };
 struct LayoutEdit {
   LayoutOption option;

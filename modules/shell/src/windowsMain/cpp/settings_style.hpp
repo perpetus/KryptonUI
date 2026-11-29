@@ -2,7 +2,7 @@
 
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
-#include "view_context.hpp"
+#include "layout_preview.hpp"
 
 namespace kr::win {
 // One retained palette for the settings window and its lazily created pages.
@@ -10,6 +10,7 @@ namespace kr::win {
 struct SettingsStyle {
   media::SolidColorBrush background, surface, border, text, secondary;
   media::SolidColorBrush toggle_fill, toggle_thumb;
+  LayoutPreviewPalette layout_preview;
 
   void Apply(const ThemeVm& theme, const Brushes& system) const {
     const auto& palette =
@@ -35,6 +36,7 @@ struct SettingsStyle {
     set(toggle_thumb,
         contrast ? system.text.Color()
                  : NativeColor(Color{kTokens.settings.accent_dark_text}));
+    layout_preview.Apply(theme, system, surface.Color(), text.Color());
   }
   void Dropdown(const controls::ComboBox& control) const {
     control.Width(kTokens.settings.dropdown_width);

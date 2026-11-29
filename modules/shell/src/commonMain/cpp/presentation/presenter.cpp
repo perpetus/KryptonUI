@@ -31,6 +31,7 @@ TabItemVm PresentTabItem(const Tab& tab, TabId active) {
       .folder = tab.folder,
       .essential = tab.flags.Has(TabFlag::kFavorite),
       .sleeping = tab.flags.Has(TabFlag::kSleeping),
+      .away_from_pin = tab.flags.Has(TabFlag::kAwayFromPin),
   };
 }
 
@@ -285,6 +286,9 @@ const ShellViewModel& Presenter::Present(const Store& store,
       horizontal || std::ranges::none_of(page_actions_, [](const auto& action) {
         return action.kind == ActionKind::kSiteTools;
       });
+  if (layout.quick)
+    if (const auto* tab = store.FindTab(store.presented_tab()))
+      vm_.header.page_title = tab->title;
   vm_.favorites = favorites_;
   vm_.horizontal_tabs = horizontal_tabs_;
   vm_.favorite_columns =
@@ -605,8 +609,8 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
     tint = space->color;
   }
   const bool glass = store.appearance_prefs().glass_mode != GlassMode::kOff;
-  const bool neutral =
-      glass || theme.incognito || theme.high_contrast || tint.a() == 0;
+  const bool neutral = glass || theme.incognito || theme.high_contrast ||
+                       !theme.dark || tint.a() == 0;
   const auto* workspace = store.WorkspaceThemeFor(store.active_space());
   const bool customized = workspace && workspace->customized &&
                           !theme.incognito && !theme.high_contrast;
@@ -637,6 +641,7 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
                       : neutral ? base
                                 : Mix(base, tint, palette.gradient_mix_bottom),
       .accent = tint,
+      .system_accent = theme.accent,
   };
 }
 

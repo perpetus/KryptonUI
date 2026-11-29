@@ -88,9 +88,8 @@ void ThemeBackdrop::Render(const ThemeVm& theme,
     std::array<Color, kMaxThemePoints> colors;
     for (std::size_t i = 0; i < value.point_count; ++i)
       colors[i] = value.points[i].color;
-    gradient = MakeThemeGradient(Color{theme.palette->gradient_base},
-                                 std::span{colors}.first(value.point_count),
-                                 value.opacity);
+    gradient = MakeWorkspaceGradient(std::span{colors}.first(value.point_count),
+                                     value.opacity, theme.dark);
     texture = value.texture;
   }
   Render(gradient, texture, client, region, high_contrast);

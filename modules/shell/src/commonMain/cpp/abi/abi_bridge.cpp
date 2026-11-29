@@ -63,6 +63,8 @@ static_assert(std::to_underlying(LayoutFlag::kCompactTargetsExplicit) ==
               KR_LAYOUT_COMPACT_TARGETS_EXPLICIT);
 static_assert(std::to_underlying(LayoutFlag::kMiddleClickSleep) ==
               KR_LAYOUT_MIDDLE_CLICK_SLEEP);
+static_assert(std::to_underlying(LayoutFlag::kExternalLinksInMain) ==
+              KR_LAYOUT_EXTERNAL_LINKS_IN_MAIN);
 static_assert(std::to_underlying(SettingsSection::kKeyboardShortcuts) ==
               KR_SETTINGS_KEYBOARD_SHORTCUTS);
 static_assert(std::to_underlying(LayoutFlag::kWorkspaceSwipe) ==
@@ -94,6 +96,8 @@ static_assert(std::to_underlying(TabFlag::kAttention) == KR_TAB_ATTENTION);
 static_assert(std::to_underlying(TabFlag::kSleeping) == KR_TAB_SLEEPING);
 static_assert(std::to_underlying(TabFlag::kAgentWorking) ==
               KR_TAB_AGENT_WORKING);
+static_assert(std::to_underlying(TabFlag::kAwayFromPin) ==
+              KR_TAB_AWAY_FROM_PIN);
 static_assert(std::to_underlying(AppearanceFlag::kSwitcherAwakeOnly) ==
               KR_APPEARANCE_SWITCHER_AWAKE_ONLY);
 static_assert(std::to_underlying(AppearanceFlag::kFullColorSleepingTabs) ==
@@ -120,6 +124,7 @@ static_assert(std::to_underlying(ActionFlag::kAttention) ==
               KR_ACTION_ATTENTION);
 static_assert(std::to_underlying(WindowFlag::kTabFullscreen) ==
               KR_WINDOW_TAB_FULLSCREEN);
+static_assert(std::to_underlying(WindowFlag::kQuick) == KR_WINDOW_QUICK);
 static_assert(std::to_underlying(LayoutFlag::kSidebarAutohide) ==
               KR_LAYOUT_SIDEBAR_AUTOHIDE);
 static_assert(std::to_underlying(LayoutFlag::kToolbarSingle) ==
@@ -440,6 +445,8 @@ void Guard(const char* entry, Body&& body) noexcept {
     Log(LogLevel::kError, "{}: unknown exception", entry);
   }
 }
+
+KrResult ToKrResult(ErrorCode code);
 
 void FillShellUi(Shell* shell, KrShellUI& output) {
   const auto capacity = output.struct_size == 0
@@ -961,6 +968,20 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
       }
       AsShell(self).SetShortcuts(std::move(next));
       result = KR_OK;
+    });
+    return result;
+  };
+  ui.show_tab_rename_editor = [](void* self, KrTabId tab,
+                                 KrStr title) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    Guard("show_tab_rename_editor", [&] {
+      if (!title.data && title.size) {
+        result = KR_ERR_INVALID_ARGUMENT;
+        return;
+      }
+      const auto shown =
+          AsShell(self).ShowTabRenameEditor(TabId{tab}, ToView(title));
+      result = shown ? KR_OK : ToKrResult(shown.error().code);
     });
     return result;
   };

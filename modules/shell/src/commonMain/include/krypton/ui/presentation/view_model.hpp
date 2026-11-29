@@ -43,6 +43,7 @@ struct TabItemVm {
   FolderId folder;
   bool essential = false;
   bool sleeping = false;
+  bool away_from_pin = false;
 };
 
 struct FolderVm {
@@ -105,6 +106,7 @@ struct HeaderVm {
   std::string_view address_text;
   bool show_site_security = true;
   bool window_active = true;
+  std::string_view page_title;
 };
 
 struct SuggestionVm {
@@ -182,6 +184,7 @@ struct ThemeVm {
   Color gradient_start;
   Color gradient_end;
   Color accent;
+  Color system_accent{};
 };
 
 // The docked Agent panel and its settings. `state` is the Store's record.

@@ -1,5 +1,6 @@
 #include "favorites_grid.hpp"
 
+#include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.Foundation.Numerics.h>
@@ -14,6 +15,7 @@
 namespace kr::win {
 using namespace controls;
 namespace hosting = xaml::Hosting;
+using winrt::Microsoft::UI::Input::PointerUpdateKind;
 using winrt::Windows::Foundation::Numerics::float2;
 
 FavoritesGrid::FavoritesGrid(ViewContext& context) : context_(context) {
@@ -30,6 +32,34 @@ FavoritesGrid::FavoritesGrid(ViewContext& context) : context_(context) {
                               {bounds.x + point.X, bounds.y + point.Y, 0, 0});
         args.Handled(true);
       });
+  middle_released_ = xaml::Input::PointerEventHandler(
+      [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
+        if (!middle_target_ ||
+            args.GetCurrentPoint(root_).Properties().PointerUpdateKind() !=
+                PointerUpdateKind::MiddleButtonReleased)
+          return;
+        const auto id = std::exchange(middle_target_, TabId{});
+        const auto tile = TileElement(id);
+        if (middle_pointer_ != args.Pointer().PointerId() || !tile ||
+            !context_.pointer_over(tile))
+          return;
+        args.Handled(true);
+        if (!context_.delegate.TryMiddleClickSleep(id))
+          context_.delegate.OnTabClosed(id);
+      });
+  // ButtonBase handles pointer releases even for the middle button.
+  root_.AddHandler(xaml::UIElement::PointerReleasedEvent(),
+                   winrt::box_value(middle_released_), true);
+}
+
+FavoritesGrid::~FavoritesGrid() {
+  try {
+    root_.RemoveHandler(xaml::UIElement::PointerReleasedEvent(),
+                        winrt::box_value(middle_released_));
+  } catch (...) {
+    platform::WriteDefaultLog(LogLevel::kWarning,
+                              "Essential pointer handler could not detach");
+  }
 }
 
 bool FavoritesGrid::Render(const ShellViewModel& vm) {
@@ -70,6 +100,32 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
       tile.button->control.Foreground(context_.brushes.icon);
       // Tabs activate on press rather than release.
       tile.button->control.ClickMode(ClickMode::Press);
+      auto& button = tile.button->control;
+      tile.pressed = button.PointerPressed(
+          winrt::auto_revoke,
+          [this, id = tab.id](const IInspectable& sender,
+                              const xaml::Input::PointerRoutedEventArgs& args) {
+            if (args.GetCurrentPoint(sender.as<Button>())
+                    .Properties()
+                    .PointerUpdateKind() !=
+                PointerUpdateKind::MiddleButtonPressed)
+              return;
+            middle_target_ = id;
+            middle_pointer_ = args.Pointer().PointerId();
+          });
+      const auto clear_middle = [this, id = tab.id](auto&&, auto&&) {
+        if (middle_target_ == id)
+          middle_target_ = {};
+      };
+      tile.exited = button.PointerExited(
+          winrt::auto_revoke,
+          [this, clear_middle](const IInspectable& sender, auto&& args) {
+            if (!context_.pointer_over(sender.as<Button>()))
+              clear_middle(sender, args);
+          });
+      tile.canceled = button.PointerCanceled(winrt::auto_revoke, clear_middle);
+      tile.capture_lost =
+          button.PointerCaptureLost(winrt::auto_revoke, clear_middle);
       tile.button->click = tile.button->control.Click(
           winrt::auto_revoke, [this, id = tab.id](auto&&, auto&&) {
             try {
@@ -128,7 +184,9 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
       const bool glass = background != fallback;
       tile.button->control.Resources().Insert(
           winrt::box_value(L"ButtonBackgroundPointerOver"),
-          glass ? background : context_.brushes.favorite_hover);
+          glass        ? background
+          : tab.active ? context_.brushes.favorite_selected_hover
+                       : context_.brushes.favorite_hover);
       tile.button->control.Resources().Insert(
           winrt::box_value(L"ButtonBackgroundPressed"),
           glass ? background : context_.brushes.active);
@@ -186,6 +244,8 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
   std::erase_if(tiles_, [&](auto& entry) {
     if (entry.second.seen == generation_)
       return false;
+    if (middle_target_ == entry.first)
+      middle_target_ = {};
     std::uint32_t position;
     if (root_.Children().IndexOf(entry.second.button->control, position))
       root_.Children().RemoveAt(position);
@@ -414,6 +474,7 @@ void FavoritesGrid::ClosePreviews() {
 }
 
 void FavoritesGrid::ResetPointerState() {
+  middle_target_ = {};
   ClosePreviews();
 }
 

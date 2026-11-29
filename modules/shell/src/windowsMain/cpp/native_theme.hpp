@@ -20,6 +20,7 @@ class Brushes {
     return menu_backdrop_enabled_;
   }
   [[nodiscard]] bool dark() const noexcept { return dark_; }
+  [[nodiscard]] Color system_accent() const noexcept { return system_accent_; }
   [[nodiscard]] winrt::Microsoft::UI::Xaml::ElementTheme element_theme()
       const noexcept {
     using Theme = winrt::Microsoft::UI::Xaml::ElementTheme;
@@ -38,6 +39,8 @@ class Brushes {
       workspace_icon, pill, active, transparent, overlay, hover, pressed,
       separator, close_hover, close_pressed, close_glyph, favorite,
       favorite_hover, favorite_active_border, menu_background, menu_border;
+  winrt::Microsoft::UI::Xaml::Media::SolidColorBrush chrome_text, chrome_muted,
+      chrome_icon, chrome_pill, favorite_selected_hover;
   winrt::Microsoft::UI::Xaml::Media::SolidColorBrush search_background,
       search_border, search_input, search_text, search_description, search_url,
       search_hover, search_selected, search_selected_text;
@@ -56,6 +59,7 @@ class Brushes {
   mutable winrt::Microsoft::UI::Xaml::Style shadowless_flyout_{nullptr};
   bool menu_backdrop_enabled_ = false;
   bool dark_ = false;
+  Color system_accent_;
   MenuMaterialKind menu_material_kind_ = MenuMaterialKind::kDefault;
   std::unordered_map<std::uint32_t,
                      winrt::Microsoft::UI::Xaml::Media::SolidColorBrush>

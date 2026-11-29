@@ -13,7 +13,9 @@ namespace kr::win {
 // the child site affects only siblings in this browser window.
 class TransientSurface {
  public:
-  explicit TransientSurface(HWND parent) : parent_(parent) {}
+  enum class Input { kInteractive, kPassThrough };
+  explicit TransientSurface(HWND parent, Input input = Input::kInteractive)
+      : parent_(parent), input_(input) {}
   ~TransientSurface();
   TransientSurface(const TransientSurface&) = delete;
   TransientSurface& operator=(const TransientSurface&) = delete;
@@ -36,6 +38,7 @@ class TransientSurface {
 
  private:
   HWND parent_;
+  Input input_;
   // Where keyboard focus was when the surface appeared; it returns there.
   HWND return_focus_ = nullptr;
   std::uint64_t show_generation_ = 0;

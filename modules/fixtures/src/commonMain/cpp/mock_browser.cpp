@@ -156,6 +156,7 @@ enum MenuCommands : std::int32_t {
   kCmdEditTheme,
   kCmdNewWorkspace,
   kCmdEditWorkspace,
+  kCmdRenameTab,
   kCmdSwitchSpaceBase = 100,
   kCmdMoveSpaceBase = 200,
   kCmdThemePresetBase = 300,
@@ -195,6 +196,56 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
         tab->flags |= KR_TAB_SLEEPING;
         mock.PushTab(*tab);
       }
+    });
+  };
+  table_.rename_tab = [](void* self, KrTabId id, KrStr title) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    AtBoundary([&] {
+      auto& mock = Self(self);
+      auto* tab = mock.Find(id);
+      if (!tab || (!title.data && title.size)) {
+        result = KR_ERR_INVALID_ARGUMENT;
+        return;
+      }
+      const auto value = title.size ? std::string_view(title.data, title.size)
+                                    : std::string_view{};
+      if (value.contains('\0')) {
+        result = KR_ERR_INVALID_ARGUMENT;
+        return;
+      }
+      tab->custom_title = value;
+      mock.PushTab(*tab);
+      result = KR_OK;
+    });
+    return result;
+  };
+  table_.request_tab_rename = [](void* self, KrTabId id) noexcept {
+    AtBoundary([&] {
+      auto& mock = Self(self);
+      const auto* tab = mock.Find(id);
+      if (tab && KR_HAS_SLOT(&mock.ui_, KrShellUI, show_tab_rename_editor) &&
+          mock.ui_.show_tab_rename_editor)
+        mock.ui_.show_tab_rename_editor(mock.ui_.self, id,
+                                        Str(tab->custom_title));
+    });
+  };
+  table_.reset_pinned_tab = [](void* self, KrTabId id) noexcept {
+    AtBoundary([&] {
+      auto& mock = Self(self);
+      if (auto* tab = mock.Find(id); tab && !tab->pinned_home.empty()) {
+        mock.LoadInto(*tab, tab->pinned_home);
+        mock.PushTab(*tab);
+        if (mock.active_tab_ == id)
+          mock.PushNav();
+      }
+    });
+  };
+  table_.promote_quick_window = [](void* self) noexcept {
+    // The fixture has no main window to transfer the tab to.
+    const auto& callback = Self(self).callbacks_.window_command;
+    AtBoundary([&] {
+      if (callback)
+        callback(KR_WINDOW_CLOSE);
     });
   };
   table_.request_shortcuts = [](void* self) noexcept {
@@ -760,12 +811,15 @@ MockBrowser::MockTab& MockBrowser::AddTab(KrSpaceId space,
                                           std::string title,
                                           std::string url,
                                           std::uint32_t color) {
-  return tabs_.emplace_back(MockTab{.id = next_tab_id_++,
-                                    .space = space,
-                                    .flags = flags,
-                                    .title = std::move(title),
-                                    .url = std::move(url),
-                                    .color = color});
+  auto& tab = tabs_.emplace_back(MockTab{.id = next_tab_id_++,
+                                         .space = space,
+                                         .flags = flags,
+                                         .title = std::move(title),
+                                         .url = std::move(url),
+                                         .color = color});
+  if (flags & KR_TAB_PINNED)
+    tab.pinned_home = tab.url;
+  return tab;
 }
 
 void MockBrowser::Attach(const KrShellUI& ui) {
@@ -818,7 +872,7 @@ void MockBrowser::PushAll() {
                     .id = t.id,
                     .space = t.space,
                     .flags = t.flags,
-                    .title = Str(t.title),
+                    .title = Str(t.DisplayTitle()),
                     .url = Str(t.url),
                     .favicon = t.id,
                     .folder = t.folder};
@@ -859,7 +913,7 @@ void MockBrowser::PushTab(const MockTab& t) const {
                   .id = t.id,
                   .space = t.space,
                   .flags = t.flags,
-                  .title = Str(t.title),
+                  .title = Str(t.DisplayTitle()),
                   .url = Str(t.url),
                   .favicon = t.id,
                   .folder = t.folder};
@@ -1403,6 +1457,10 @@ void MockBrowser::LoadInto(MockTab& tab, std::string_view text) {
   }
   ++tab.back_depth;
   tab.forward_depth = 0;
+  if (!tab.pinned_home.empty() && tab.url != tab.pinned_home)
+    tab.flags |= KR_TAB_AWAY_FROM_PIN;
+  else
+    tab.flags &= ~static_cast<std::uint32_t>(KR_TAB_AWAY_FROM_PIN);
 }
 
 void MockBrowser::SwitchSpace(KrSpaceId id) {
@@ -1711,6 +1769,10 @@ void MockBrowser::ShowMenu(std::uint32_t request_id,
         command(kCmdCloseOthers, "Close Other Tabs"),
         command(kCmdCloseLeft, "Close Tabs to the Left"),
         command(kCmdCloseRight, "Close Tabs to the Right")};
+    if (KR_HAS_SLOT(&ui_, KrShellUI, show_tab_rename_editor) &&
+        ui_.show_tab_rename_editor)
+      menus[kRoot].insert(menus[kRoot].begin() + 3,
+                          command(kCmdRenameTab, "Rename Tab"));
   } else if (kind == KR_MENU_THEME) {
     menus[kRoot] = menus[kTheme];
   } else if (kind == KR_MENU_SETTINGS) {
@@ -1933,6 +1995,9 @@ void MockBrowser::RunMenuCommand(std::int32_t command_id) {
     return;
   }
   switch (command_id) {
+    case kCmdRenameTab:
+      table_.request_tab_rename(this, target_id);
+      break;
     case kCmdNewWorkspace:
       ShowWorkspaceEditor();
       break;
@@ -1970,6 +2035,11 @@ void MockBrowser::RunMenuCommand(std::int32_t command_id) {
       if (target) {
         target->flags ^=
             command_id == kCmdTogglePin ? KR_TAB_PINNED : KR_TAB_FAVORITE;
+        if (command_id == kCmdTogglePin) {
+          target->pinned_home =
+              (target->flags & KR_TAB_PINNED) ? target->url : std::string{};
+          target->flags &= ~static_cast<std::uint32_t>(KR_TAB_AWAY_FROM_PIN);
+        }
         PushTab(*target);
       }
       break;
@@ -2113,7 +2183,7 @@ void MockBrowser::ReopenClosedTab() {
                       .id = tab.id,
                       .space = tab.space,
                       .flags = tab.flags,
-                      .title = Str(tab.title),
+                      .title = Str(tab.DisplayTitle()),
                       .url = Str(tab.url),
                       .favicon = id};
     ui_.tab_inserted(ui_.self, tabs_.size() - 1, &value);

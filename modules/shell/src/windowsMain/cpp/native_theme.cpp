@@ -5,14 +5,53 @@
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include "krypton/ui/presentation/tab_preview.hpp"
+#include "krypton/ui/presentation/theme_gradient.hpp"
 #include "menu_material.hpp"
 #include "xaml_factory.hpp"
 
 namespace kr::win {
 namespace media = xaml::Media;
 
+namespace {
+double Luminance(Color color) {
+  const auto linear = [](std::uint8_t channel) {
+    const double value = channel / 255.0;
+    return value <= 0.03928 ? value / 12.92
+                            : std::pow((value + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) +
+         0.0722 * linear(color.b());
+}
+
+Color LightChromeInk(const WorkspaceTheme& workspace, Color primary) {
+  const auto& tokens = kTokens.light_chrome;
+  const auto background = Mix(Color{tokens.underlay}, primary,
+                              LightWorkspaceAlpha(workspace.opacity));
+  const auto dark = Mix(Color{tokens.dark_ink}, primary, tokens.text_tint);
+  const auto light = Mix(Color{tokens.light_ink}, primary, tokens.text_tint);
+  const double floor = Luminance(background) + 0.05;
+  const auto contrast = [&](Color ink) {
+    const double title =
+        Luminance(Mix(background, ink, tokens.text_opacity)) + 0.05;
+    return std::max(floor, title) / std::min(floor, title);
+  };
+  return contrast(dark) >= contrast(light) ? dark : light;
+}
+
+Color WithOpacity(Color color, float opacity) {
+  return color.WithAlpha(static_cast<std::uint8_t>(std::lround(255 * opacity)));
+}
+}  // namespace
+
 void Brushes::Apply(const ThemeVm& theme) {
   dark_ = theme.dark;
+  system_accent_ = theme.system_accent;
+  if (system_accent_.a() == 0) {
+    const auto color =
+        winrt::Windows::UI::ViewManagement::UISettings().GetColorValue(
+            winrt::Windows::UI::ViewManagement::UIColorType::Accent);
+    system_accent_ = Color::FromArgb(color.A, color.R, color.G, color.B);
+  }
   const auto& palette = *theme.palette;
   Color foreground{palette.text};
   Color subdued{palette.text_muted};
@@ -46,10 +85,32 @@ void Brushes::Apply(const ThemeVm& theme) {
   workspace_icon.Color(
       NativeColor(contrast ? foreground : Color{palette.workspace_icon}));
   pill.Color(NativeColor(field));
+  auto chrome_foreground = foreground;
+  auto chrome_secondary = subdued;
+  auto chrome_symbol = contrast ? foreground : Color{palette.icon};
+  auto chrome_field = field;
+  if (!theme.dark && !contrast && theme.workspace_theme &&
+      theme.workspace_theme->point_count) {
+    const auto& light = kTokens.light_chrome;
+    const auto ink =
+        LightChromeInk(*theme.workspace_theme, theme.accent.WithAlpha(255));
+    chrome_foreground = WithOpacity(ink, light.text_opacity);
+    chrome_secondary = WithOpacity(ink, light.muted_opacity);
+    chrome_symbol = chrome_foreground;
+    chrome_field = WithOpacity(ink, light.element_opacity);
+  }
+  chrome_text.Color(NativeColor(chrome_foreground));
+  chrome_muted.Color(NativeColor(chrome_secondary));
+  chrome_icon.Color(NativeColor(chrome_symbol));
+  chrome_pill.Color(NativeColor(chrome_field));
   active.Color(NativeColor(selected));
   favorite.Color(NativeColor(contrast ? field : Color{palette.favorite}));
   favorite_hover.Color(
       NativeColor(contrast ? selected : Color{palette.favorite_hover}));
+  favorite_selected_hover.Color(NativeColor(
+      contrast     ? selected
+      : theme.dark ? Color{palette.favorite_hover}
+                   : Color{kTokens.light_chrome.essential_selected_hover}));
   favorite_active_border.Color(NativeColor(
       contrast ? foreground : Color{palette.favorite_active_border}));
   const auto& menu = theme.dark ? kTokens.menu_dark : kTokens.menu_light;

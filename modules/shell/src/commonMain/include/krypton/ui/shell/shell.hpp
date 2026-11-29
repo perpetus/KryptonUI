@@ -300,6 +300,14 @@ class Shell final : public ShellViewDelegate {
   void OnTabActivated(TabId tab) override;
   bool TryMiddleClickSleep(TabId tab) override;
   void OnTabClosed(TabId tab) override;
+  [[nodiscard]] Result<void> ShowTabRenameEditor(TabId tab,
+                                                 std::string_view title);
+  bool OnTabRenameSubmitted(TabId tab, std::string_view title) override;
+  void OnTabRenameRequested(TabId tab) override;
+  [[nodiscard]] bool CanResetPinnedTabs() const noexcept override;
+  void OnPinnedTabReset(TabId tab) override;
+  [[nodiscard]] bool CanPromoteQuickWindow() const noexcept override;
+  void OnQuickWindowPromoted() override;
   void OnClearTabs() override;
   void OnTabMuteToggled(TabId tab) override;
   void OnTabDropped(TabId tab,

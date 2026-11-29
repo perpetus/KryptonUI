@@ -28,6 +28,7 @@ class AppMenuPresenter {
               xaml::ElementTheme theme,
               xaml::FlowDirection direction);
   void Reanchor(Rect anchor);
+  void RefreshImages(const ImageStore* images);
   void Raise() noexcept { island_.Raise(); }
   [[nodiscard]] bool IsOpen() const noexcept { return open_; }
   [[nodiscard]] bool OwnsInput() const noexcept {
@@ -47,7 +48,8 @@ class AppMenuPresenter {
   void Focus(const controls::Button& button);
   controls::Button Command(const MenuItem& item,
                            bool compact = false,
-                           bool show_shortcut = true);
+                           bool show_shortcut = true,
+                           const xaml::UIElement& tile_icon = nullptr);
   void Row(const MenuItem& item);
   void Controls(const MenuItem& item);
   void Tiles(const MenuItem& item);
@@ -57,6 +59,7 @@ class AppMenuPresenter {
   void FocusFirst();
   [[nodiscard]] bool RefreshInPlace(const MenuTree& tree);
   [[nodiscard]] bool RefreshLiveRows(const MenuTree& tree);
+  [[nodiscard]] bool HasTileImage(std::size_t menu, std::size_t row) const;
   [[nodiscard]] bool LiveRows() const noexcept {
     return site_info_ || translation_;
   }
@@ -88,6 +91,13 @@ class AppMenuPresenter {
   std::vector<std::unique_ptr<NativeButton>> buttons_;
   std::vector<controls::Button> focus_targets_;
   std::unordered_map<ImageId, media::ImageSource> menu_images_;
+  struct TileImage {
+    std::size_t menu, row;
+    controls::Image image;
+    controls::TextBlock fallback;
+  };
+  std::vector<TileImage> tile_images_;
+  const ImageStore* images_ = nullptr;
   controls::Primitives::Popup popup_;
   controls::Border surface_;
   controls::ScrollViewer scroll_;

@@ -43,7 +43,7 @@ class FolderIcon {
   bool open_ = false;
   bool dots_visible_ = false;
   bool initialized_ = false;
-  bool theme_ready_ = false, dark_ = false, contrast_ = false;
+  bool theme_ready_ = false, live_ = false, dark_ = false, contrast_ = false;
   Color accent_;
   std::string glyph_;
 };

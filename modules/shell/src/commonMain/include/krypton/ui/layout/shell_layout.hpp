@@ -18,6 +18,7 @@ struct ShellLayout {
   Rect caption_reveal;
   bool caption_overlay = false;
   bool caption_visible = false;
+  bool quick = false;
   TabLayout tabs = TabLayout::kVertical;
   Rect navigation;
   Rect tab_strip;

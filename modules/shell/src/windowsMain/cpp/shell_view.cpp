@@ -29,6 +29,7 @@
 #include "chrome_reveal.hpp"
 #include "command_bar.hpp"
 #include "delayed_tasks.hpp"
+#include "download_arrival.hpp"
 #include "floating_chrome.hpp"
 #include "icon_view.hpp"
 #include "input_trace.hpp"
@@ -327,6 +328,8 @@ class WinUIShellView final : public ShellView {
     trace_.Dump();
     focus_.SetActive(false);
     lifetime_.reset();
+    download_arrival_.reset();
+    tabs_.CloseTabRenameEditor();
     input_.Reset();
     sidebar_drop_.reset();
     toolbar_drop_.reset();
@@ -453,6 +456,7 @@ class WinUIShellView final : public ShellView {
       anchors_dirty_ = true;
     }
     mark(1);
+    const auto previous_tabs = layout_.tabs;
     if (vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kWindow) ||
         !rendered_) {
       layout_ = vm.layout;
@@ -465,16 +469,17 @@ class WinUIShellView final : public ShellView {
       if (!hosted_) {
         titlebar_.SetScale(vm.scale_factor);
         if (auto result = titlebar_.SetCaptionVisible(
-                !fullscreen_ &&
+                !fullscreen_ && !layout_.quick &&
                 (vm.onboarding.open || !layout_.caption_overlay ||
                  layout_.caption_visible));
             !result)
           platform::WriteDefaultLog(LogLevel::kWarning, result.error().message);
       }
-      // Preserve outgoing rows until the whole toolbar has slid out. Applying
-      // the hidden layout here collapses them in the middle of the transition.
+      // Preserve outgoing rows during a reveal's exit. A layout switch must
+      // reparent the list before reconciling the incoming layout's items.
       const bool toolbar_leaving =
-          !layout_.toolbar_visible && reveal_animated_[1] &&
+          previous_tabs == layout_.tabs && !layout_.toolbar_visible &&
+          reveal_animated_[1] &&
           toolbar_root_.Visibility() == xaml::Visibility::Visible;
       if (!toolbar_leaving)
         top_chrome_.SetLayout(layout_, sidebar_.Root());
@@ -502,9 +507,12 @@ class WinUIShellView final : public ShellView {
       // Quality glass leaves steady chrome unpainted over the host's system
       // backdrop. Reveals that float over the page keep the opaque gradient.
       const bool clear = vm.theme.transparent_chrome;
-      const auto border = brushes_.high_contrast()
-                              ? brushes_.icon
-                              : brushes_.For(Color{kTokens.compact.border});
+      const auto border =
+          brushes_.high_contrast()
+              ? brushes_.icon
+              : brushes_.For(Color{vm.theme.dark
+                                       ? kTokens.compact.border
+                                       : kTokens.compact.light_border});
       const auto paint = [](const Grid& root, const media::Brush& brush) {
         if (root.Background() != brush)
           root.Background(brush);
@@ -538,6 +546,8 @@ class WinUIShellView final : public ShellView {
          vm.changed.Has(Dirty::kAgent) || !rendered_))
       settings_->Render(vm);
     images_.Drop(vm.dropped_images);
+    if (vm.changed.Has(Dirty::kImages))
+      menu_.RefreshImages(vm.images);
     if (vm.browser_tools.tasks_open && !task_manager_)
       task_manager_ =
           std::make_unique<BrowserToolWindow>(parent_, context_, true);
@@ -580,11 +590,12 @@ class WinUIShellView final : public ShellView {
     mark(2);
     header_.Render(vm);
     mark(3);
-    if (vm.changed.Has(Dirty::kTabs) || vm.changed.Has(Dirty::kActiveTab) ||
-        vm.changed.Has(Dirty::kImages) || vm.changed.Has(Dirty::kTabPreview) ||
-        vm.changed.Has(Dirty::kText) || vm.changed.Has(Dirty::kTheme) ||
-        vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kWindow) ||
-        !rendered_)
+    if (!layout_.quick &&
+        (!rendered_ ||
+         vm.changed.HasAny(Dirty::kTabs | Dirty::kActiveTab | Dirty::kImages |
+                           Dirty::kTabPreview | Dirty::kText | Dirty::kTheme |
+                           Dirty::kLayout | Dirty::kWindow) ||
+         (tabs_.TabRenameOwnsInput() && vm.changed.Has(Dirty::kMultiPage))))
       tabs_.Render(vm);
     mark(4);
     if (vm.changed.Has(Dirty::kThemeEditor) || vm.changed.Has(Dirty::kTheme) ||
@@ -607,8 +618,20 @@ class WinUIShellView final : public ShellView {
                           Dirty::kSpaces | Dirty::kLayout | Dirty::kWindow |
                           Dirty::kCommandBar) ||
         !rendered_) {
-      sidebar_.RenderLibrary(vm);
+      if (!layout_.quick)
+        sidebar_.RenderLibrary(vm);
       library_.Render(vm, root_.RequestedTheme());
+    }
+    if (download_start_serial_ != vm.library.download_start_serial) {
+      download_start_serial_ = vm.library.download_start_serial;
+      const auto serial = download_start_serial_;
+      if (serial && presented_ && motion_.Enabled(brushes_.high_contrast())) {
+        PostTask([this, serial, accent = vm.library.palette.accent] {
+          if (presented_ && download_start_serial_ == serial &&
+              motion_.Enabled(brushes_.high_contrast()))
+            PlayDownloadArrival(accent);
+        });
+      }
     }
     if (vm.changed.Has(Dirty::kActions) || vm.changed.Has(Dirty::kImages))
       anchors_dirty_ = true;
@@ -845,6 +868,9 @@ class WinUIShellView final : public ShellView {
   bool OwnsWindowFrame() const noexcept override { return true; }
 
   bool ProcessNativeMessage(const MSG& native) {
+    if (native.message == WM_MOUSEWHEEL || native.message == WM_MOUSEHWHEEL ||
+        native.message == WM_POINTERWHEEL || native.message == WM_POINTERHWHEEL)
+      QueueContextMenuScrollDismissal(native.pt);
     // Settings and its popups have their own XAML root. Let their controls
     // process input before the browser's switcher and focus-loan handlers.
     if (settings_ && settings_->Owns(native.hwnd)) {
@@ -1065,6 +1091,8 @@ class WinUIShellView final : public ShellView {
                 Rect anchor,
                 const ImageStore& images,
                 MenuKind kind) override {
+    ++tab_rename_request_;
+    tabs_.CloseTabRenameEditor();
     // Native flyout closure may restore XAML focus. Finish it before the new
     // menu acquires focus, rather than hiding a hover preview on a later
     // render.
@@ -1175,6 +1203,25 @@ class WinUIShellView final : public ShellView {
                               "Menu popup owner could not hide");
   }
 
+  bool RequestTabRenameEditor(TabId tab,
+                              TabId anchor,
+                              std::string_view title) override {
+    if (!presented_ || (!layout_.sidebar_visible && !layout_.tab_strip_visible))
+      return false;
+    const auto request = ++tab_rename_request_;
+    // Let the menu finish restoring focus before opening the text editor.
+    PostTask([this, request, tab, anchor, title = std::string(title)] {
+      if (request != tab_rename_request_ || menu_.OwnsInput() || !presented_ ||
+          (!layout_.sidebar_visible && !layout_.tab_strip_visible))
+        return;
+      tabs_.DismissHover();
+      sidebar_.DismissHoverPopups();
+      tabs_.ShowTabRenameEditor(tab, anchor, title);
+      SyncFocusSurfaces();
+    });
+    return true;
+  }
+
   Result<void> RegisterGlassBackdrop(
       const GlassBackdropResource& resource) override {
     return glass_.Register(resource);
@@ -1187,6 +1234,30 @@ class WinUIShellView final : public ShellView {
   }
 
  private:
+  void PlayDownloadArrival(Color accent) {
+    if (layout_.quick || layout_.card.empty())
+      return;
+    const auto center = [](Rect rect) {
+      return Point{rect.x + rect.width / 2, rect.y + rect.height / 2};
+    };
+    const bool vertical = layout_.tabs == TabLayout::kVertical;
+    const bool control_visible =
+        vertical ? layout_.sidebar_visible && !layout_.sidebar_icon_only
+                 : layout_.toolbar_visible;
+    const auto library = control_visible ? sidebar_.LibraryBounds() : Rect{};
+    const auto fallback =
+        vertical ? Point{layout_.sidebar_on_right ? client_.right() : client_.x,
+                         std::max(client_.y,
+                                  client_.bottom() -
+                                      kTokens.download_arrival.bottom_inset)}
+                 : Point{client_.x + client_.width / 2, client_.y};
+    if (!download_arrival_)
+      download_arrival_ = std::make_unique<DownloadArrival>(parent_);
+    download_arrival_->Play(client_, center(layout_.card),
+                            library.empty() ? fallback : center(library),
+                            scale_, root_.RequestedTheme(), brushes_, accent);
+  }
+
   bool HasOpenFlyouts() const {
     for (const auto& target : NativeInputTarget::Roots())
       if (input_.Owns(target.window))
@@ -1209,6 +1280,7 @@ class WinUIShellView final : public ShellView {
     focus_.SetSurface(FocusSurface::kSearch, command_bar_.OwnsInput());
     focus_.SetSurface(FocusSurface::kEditor,
                       (tab_switcher_ && tab_switcher_->OwnsInput()) ||
+                          tabs_.TabRenameOwnsInput() ||
                           theme_editor_.IsOpen() ||
                           (boost_editor_ && boost_editor_->OwnsInput()));
     focus_.SetSurface(FocusSurface::kLibrary, library_.OwnsInput());
@@ -1279,9 +1351,13 @@ class WinUIShellView final : public ShellView {
       // The Shell has already dismissed its transient state. Close native
       // popups now and release pointer/focus bookkeeping like a deactivation.
       menu_.Close();
+      ++tab_rename_request_;
+      tabs_.CloseTabRenameEditor();
       command_bar_.Close();
       theme_editor_.Close();
       library_.Close();
+      if (download_arrival_)
+        download_arrival_->Stop();
       if (agent_)
         agent_->Close();
       if (tab_switcher_)
@@ -1311,6 +1387,8 @@ class WinUIShellView final : public ShellView {
       return;
     }
     switcher_keys_ = false;
+    ++tab_rename_request_;
+    tabs_.CloseTabRenameEditor();
     if (tab_switcher_)
       tab_switcher_->Close();
     delegate_.OnTabSwitcherDismissed();
@@ -1845,6 +1923,39 @@ class WinUIShellView final : public ShellView {
             layout_.sidebar_hover.Contains(point) ||
             layout_.toolbar_hover.Contains(point));
   }
+  void QueueContextMenuScrollDismissal(POINT screen) {
+    if (scroll_dismiss_queued_ || !presented_)
+      return;
+    const auto generation = menu_.ContextMenuGeneration();
+    const auto folder = tabs_.OpenFolderMenu();
+    if (!generation && !folder)
+      return;
+    if (!ScreenToClient(parent_, &screen))
+      return;
+    const Point point{static_cast<float>(screen.x) / scale_,
+                      static_cast<float>(screen.y) / scale_};
+    if (generation && menu_.Contains(point))
+      return;
+    for (const auto& target : NativeInputTarget::Roots()) {
+      if (!input_.Owns(target.window))
+        continue;
+      if (const auto root = target.XamlRoot())
+        for (const auto& popup :
+             media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root))
+          if (const auto presenter = FindMenuPresenter(popup.Child());
+              presenter && context_.bounds(presenter).Contains(point))
+            return;
+    }
+    scroll_dismiss_queued_ = true;
+    PostTask([this, generation, folder] {
+      scroll_dismiss_queued_ = false;
+      if (generation)
+        menu_.DismissContextMenu(*generation);
+      if (folder && tabs_.OpenFolderMenu() == folder)
+        folder.Hide();
+    });
+  }
+
   void QueueHoverRefresh() {
     if (hover_refresh_queued_)
       return;
@@ -2164,6 +2275,7 @@ class WinUIShellView final : public ShellView {
   bool rendering_ = false, rendered_ = false;
   bool sidebar_hovered_ = false, toolbar_hovered_ = false;
   bool hover_refresh_queued_ = false;
+  bool scroll_dismiss_queued_ = false;
   bool focus_return_queued_ = false;
   bool modal_open_ = false, composing_ = false, pointer_down_ = false;
   FocusOwnership focus_;
@@ -2201,6 +2313,9 @@ class WinUIShellView final : public ShellView {
   std::unique_ptr<BoostEditor> boost_editor_;
   std::unique_ptr<SplitChooser> split_chooser_;
   std::uint32_t shown_menu_request_ = 0;
+  std::uint64_t tab_rename_request_ = 0;
+  std::unique_ptr<DownloadArrival> download_arrival_;
+  std::uint64_t download_start_serial_ = 0;
   std::optional<Anchor> pending_focus_;
   ChromeHeader header_;
   TabList tabs_;

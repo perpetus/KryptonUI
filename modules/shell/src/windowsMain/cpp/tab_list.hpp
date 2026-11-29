@@ -37,6 +37,7 @@ struct TabRowData {
   bool attention = false;
   bool essential = false;
   bool sleeping = false;
+  bool away_from_pin = false;
 };
 
 // Zen's Clear button at the end of the separator above unpinned tabs. Its
@@ -131,6 +132,10 @@ struct TabRow {
   NativeButton audio;
   winrt::hstring audio_text;
   xaml::UIElement::Tapped_revoker audio_tapped;
+  xaml::UIElement::Tapped_revoker tapped;
+  xaml::UIElement::DoubleTapped_revoker double_tapped;
+  controls::Button pinned_reset{nullptr};
+  controls::Button::Click_revoker pinned_reset_clicked;
   xaml::UIElement::RightTapped_revoker context;
   xaml::UIElement::PointerPressed_revoker pressed;
   xaml::UIElement::PointerReleased_revoker released;
@@ -184,8 +189,14 @@ class TabList {
   void ResetPointerState();
   void RefreshPointerHover();
   void SetText(UiTextView text);
+  void ShowTabRenameEditor(TabId tab, TabId anchor, std::string_view title);
+  void CloseTabRenameEditor() noexcept;
+  [[nodiscard]] bool TabRenameOwnsInput() const noexcept {
+    return rename_open_;
+  }
   [[nodiscard]] bool FocusNative(TabId target);
   [[nodiscard]] bool IsPreviewOpen() const;
+  [[nodiscard]] controls::MenuFlyout OpenFolderMenu() const;
   // A sidebar drag holds the pointer (tab_list_drag.cpp).
   [[nodiscard]] bool IsDragging() const noexcept {
     return drag_.phase == DragPhase::kDragging;
@@ -194,14 +205,15 @@ class TabList {
   // handlers' catch blocks, where a second exception would reach XAML.
   void CancelDrag() noexcept;
   void AppendAnchors(std::vector<Anchor>& anchors, const ShellLayout& layout);
-  void SetNewTabButton(xaml::FrameworkElement button) {
-    new_tab_button_ = std::move(button);
-  }
+  void SetNewTabButton(const xaml::FrameworkElement& button);
   [[nodiscard]] const controls::ListView& Root() const noexcept {
     return tabs_;
   }
 
  private:
+  [[nodiscard]] xaml::FrameworkElement TabRenameAnchor(TabId tab) const;
+  void EnsureTabRenameEditor();
+  void SubmitTabRename(std::string_view title);
   void BuildTabs();
   void SetHovered(TabRow& row, bool hovered);
   void LayoutHorizontalRows();
@@ -215,6 +227,7 @@ class TabList {
   [[nodiscard]] winrt::hstring FolderTitle(FolderId id) const;
   [[nodiscard]] TabDropSection StripSectionAt(std::size_t index) const;
   void ApplyRowContent(TabRow& row);
+  void UpdatePinnedReset(TabRow& row, bool visible);
   void UpdateSplitRow(TabRow& row);
   void CloseWithPointer(const TabRow& row);
   void SetHoverWidth(float width);
@@ -294,7 +307,6 @@ class TabList {
   void RenameFolder(TabRow& row);
   void ShowClear(TabRow& row, bool today_header);
   // Removes the sidebar's New tab button from whichever row holds it.
-  void DetachNewTabButton();
   void UpdateClear(TabRow& row);
   void UpdateClears();
   void SetListHovered(bool hovered);
@@ -325,9 +337,8 @@ class TabList {
   IInspectable favorites_header_ =
       winrt::box_value(winrt::hstring(L"Favorites"));
   IInspectable pinned_header_ = winrt::box_value(winrt::hstring(L"Pinned"));
-  xaml::FrameworkElement new_tab_button_{nullptr};
-  IInspectable new_tab_item_ =
-      winrt::box_value(winrt::hstring(L"NewTabAction"));
+  controls::ListViewItem new_tab_item_{nullptr};
+  winrt::weak_ref<controls::MenuFlyout> active_folder_menu_;
   IInspectable today_header_ = winrt::box_value(winrt::hstring(L"Today"));
   std::uint64_t generation_ = 0;
   bool images_dirty_ = false;
@@ -361,6 +372,7 @@ class TabList {
       MeasureTabPreview(kTokens.tab_hover.width);
   winrt::hstring agent_working_text_ = NativeText(UiText::kAgentWorking);
   winrt::hstring close_text_ = NativeText(UiText::kCloseTab);
+  winrt::hstring pinned_reset_text_ = NativeText(UiText::kResetPinnedTab);
   winrt::hstring mute_text_ = NativeText(UiText::kMuteTab);
   winrt::hstring unmute_text_ = NativeText(UiText::kUnmuteTab);
   std::array<winrt::hstring, 6> picker_labels_;
@@ -376,6 +388,17 @@ class TabList {
   bool drag_slots_dirty_ = true;
   std::unique_ptr<TabDragVisuals> drag_visuals_;
   std::unique_ptr<LiveFolderEditor> live_folder_editor_;
+  TabId rename_tab_, rename_anchor_;
+  bool rename_open_ = false;
+  controls::Flyout rename_editor_{nullptr};
+  controls::TextBox rename_title_{nullptr};
+  controls::TextBlock rename_error_{nullptr};
+  controls::Button rename_save_{nullptr}, rename_reset_{nullptr};
+  controls::Primitives::FlyoutBase::Opened_revoker rename_opened_;
+  controls::Primitives::FlyoutBase::Closed_revoker rename_closed_;
+  controls::Button::Click_revoker rename_saved_, rename_reset_clicked_;
+  xaml::FrameworkElement::Unloaded_revoker rename_anchor_unloaded_;
+  std::array<winrt::hstring, 4> rename_text_;
   xaml::Input::PointerEventHandler drag_pressed_{nullptr}, drag_moved_{nullptr},
       drag_released_{nullptr}, drag_lost_{nullptr};
   controls::ListViewBase::ContainerContentChanging_revoker containers_;

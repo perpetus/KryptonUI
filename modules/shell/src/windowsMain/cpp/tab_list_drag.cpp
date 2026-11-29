@@ -387,12 +387,11 @@ void TabList::MeasureDragSlots() {
   const auto panel = tabs_.ItemsPanelRoot();
   if (!panel)
     return;
-  for (const auto& [key, row] : rows_) {
-    const auto& container = row->container;
+  const auto append_slot = [&](const controls::ListViewItem& container) {
     const auto index = tabs_.IndexFromContainer(container);
     if (index < 0 || static_cast<std::size_t>(index) >= displayed_.size() ||
         container.Visibility() != xaml::Visibility::Visible)
-      continue;
+      return;
     try {
       const auto origin = OriginIn(container, panel);
       const Rect bounds{origin.x, origin.y,
@@ -406,7 +405,11 @@ void TabList::MeasureDragSlots() {
     } catch (const winrt::hresult_error&) {
       // A container leaving the tree mid-drag has no position to offer.
     }
-  }
+  };
+  for (const auto& [key, row] : rows_)
+    append_slot(row->container);
+  if (!horizontal_ && new_tab_item_)
+    append_slot(new_tab_item_);
   std::ranges::sort(drag_slots_, {}, &DragSlot::index);
   // Adjacent rows share the gap between them, so every point between two
   // rows belongs to one of them.

@@ -150,6 +150,13 @@ class ShellViewDelegate {
   [[nodiscard]] virtual bool OnSplitChooserAccepted() { return false; }
   virtual bool TryMiddleClickSleep(TabId tab) = 0;
   virtual void OnTabClosed(TabId tab) = 0;
+  [[nodiscard]] virtual bool OnTabRenameSubmitted(TabId tab,
+                                                  std::string_view title) = 0;
+  virtual void OnTabRenameRequested(TabId tab) = 0;
+  [[nodiscard]] virtual bool CanResetPinnedTabs() const noexcept = 0;
+  virtual void OnPinnedTabReset(TabId tab) = 0;
+  [[nodiscard]] virtual bool CanPromoteQuickWindow() const noexcept = 0;
+  virtual void OnQuickWindowPromoted() = 0;
   // The sidebar's Clear button: close the active space's idle unpinned tabs.
   virtual void OnClearTabs() = 0;
   virtual void OnTabMuteToggled(TabId tab) = 0;
@@ -265,6 +272,11 @@ class ShellView {
                         const ImageStore& images,
                         MenuKind kind) = 0;
   virtual void DismissMenu(std::uint32_t request_id) = 0;
+  [[nodiscard]] virtual bool RequestTabRenameEditor(TabId,
+                                                    TabId,
+                                                    std::string_view) {
+    return false;
+  }
   virtual void FocusNative(Anchor target) = 0;
   virtual void ShowNotification(std::string_view text) = 0;
 

@@ -5,11 +5,6 @@
 #include "krypton/ui/model/workspace_symbols.hpp"
 
 namespace kr::win {
-namespace {
-bool IsIcon(const winrt::hstring& text) {
-  return text.size() == 1 && text[0] >= 0xE000 && text[0] <= 0xF8FF;
-}
-}  // namespace
 WorkspaceIconPicker::WorkspaceIconPicker(ViewContext& context, bool allow_empty)
     : context_(context), allow_empty_(allow_empty) {
   const auto& t = kTokens.workspace_picker;
@@ -84,17 +79,18 @@ void WorkspaceIconPicker::SetValue(std::string_view value) {
       value_.empty() ? std::string_view{"\uE8B7"} : std::string_view{value_});
   preview_glyph_.Text(glyph);
   preview_glyph_.Foreground(context_.brushes.icon);
-  preview_glyph_.FontFamily(media::FontFamily(winrt::to_hstring(
-      IsIcon(glyph) ? kTokens.type.icon_family
-                    : kTokens.workspace_picker.emoji_family)));
-  const auto mode = IsIcon(glyph) ? 0 : 1;
+  const bool icon = IsFluentIcon(glyph);
+  preview_glyph_.FontFamily(media::FontFamily(
+      winrt::to_hstring(icon ? kTokens.type.icon_family
+                             : kTokens.workspace_picker.emoji_family)));
+  const auto mode = icon ? 0 : 1;
   if (mode_ && mode_.SelectedIndex() != mode) {
     changing_ = true;
     mode_.SelectedIndex(mode);
     changing_ = false;
     Filter();
   }
-  if (custom_ && !IsIcon(glyph) && custom_.Text() != glyph) {
+  if (custom_ && !icon && custom_.Text() != glyph) {
     changing_ = true;
     custom_.Text(glyph);
     changing_ = false;
@@ -114,7 +110,7 @@ void WorkspaceIconPicker::EnsurePopup() {
   mode_.MaxColumns(2);
   mode_.Items().Append(winrt::box_value(labels_[3]));
   mode_.Items().Append(winrt::box_value(labels_[4]));
-  mode_.SelectedIndex(IsIcon(winrt::to_hstring(value_)) ? 0 : 1);
+  mode_.SelectedIndex(IsFluentIcon(winrt::to_hstring(value_)) ? 0 : 1);
   grid_ = controls::GridView();
   grid_.MaxHeight(t.max_height);
   grid_.SelectionMode(controls::ListViewSelectionMode::None);

@@ -48,6 +48,8 @@ class ChromeHeader {
 
  private:
   bool PlaceAddress();
+  void EnsureQuickBar();
+  void RenderQuickBar(const ShellViewModel& vm);
   void PlaceAddressActions();
   // An action's icon with its badge drawn over the icon's top end. Created on
   // the first badge and kept, collapsed, if the badge later clears.
@@ -101,6 +103,11 @@ class ChromeHeader {
   std::unique_ptr<NativeButton> back_, forward_, reload_, minimize_, maximize_,
       close_, toggle_, app_menu_, security_button_, chat_;
   bool chat_visible_ = false;
+  bool quick_bar_ = false;
+  controls::Button promote_quick_{nullptr};
+  controls::Button::Click_revoker promote_quick_clicked_;
+  winrt::hstring promote_quick_text_;
+  std::string page_title_;
   std::unordered_map<ActionId, std::unique_ptr<NativeButton>> page_buttons_,
       toolbar_buttons_;
   std::unordered_map<ActionId, ActionBadge> action_badges_;

@@ -480,17 +480,6 @@ HMODULE LoadModule(const std::filesystem::path& source) {
   if (!CopyFileW(bootstrap.c_str(), (directory / bootstrap.filename()).c_str(),
                  FALSE))
     throw std::runtime_error("Cannot copy the Windows App SDK bootstrap DLL.");
-  // Settings images travel with the shadow module during the one-time
-  // bootstrap.
-  const auto assets = source.parent_path() / L"assets" / L"settings";
-  std::error_code asset_error;
-  if (std::filesystem::exists(assets, asset_error)) {
-    std::filesystem::create_directories(directory / L"assets" / L"settings");
-    std::filesystem::copy(
-        assets, directory / L"assets" / L"settings",
-        std::filesystem::copy_options::recursive |
-            std::filesystem::copy_options::overwrite_existing);
-  }
   const HMODULE module = LoadLibraryExW(
       shadow.c_str(), nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);

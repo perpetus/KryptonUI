@@ -97,6 +97,7 @@ void OnboardingStyle::Apply(const ThemeVm& theme, const Brushes& chrome) {
   neutral.Color(NativeColor(
       high_contrast_ ? card_color_
                      : Color{design::PaletteFor(theme.dark).gradient_base}));
+  layout_preview.Apply(theme, chrome, card.Color(), text.Color());
 }
 
 controls::TextBlock OnboardingText(const OnboardingStyle& style,
@@ -182,11 +183,8 @@ std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
 
   controls::StackPanel content;
   content.Spacing(OnboardingRem(t.card_gap_rem) / 2);
-  if (options.picture) {
-    choice.picture = controls::Image();
-    choice.picture.Stretch(media::Stretch::Uniform);
-    content.Children().Append(choice.picture);
-  }
+  if (options.illustration)
+    content.Children().Append(options.illustration);
   if (options.icon) {
     choice.icon_tile = controls::Border();
     choice.icon_tile.Width(t.icon_size + 2 * OnboardingRem(t.card_gap_rem) / 2);

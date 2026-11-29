@@ -2,7 +2,6 @@
 
 #include <windows.h>
 #include <winrt/Microsoft.UI.Input.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 
 #include "krypton/ui/design/sprites.generated.hpp"
@@ -61,7 +60,7 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   // The default workspace mark follows the icon pack; incognito shows an eye.
   workspace_icon_ = std::make_unique<IconView>(context_.icons, IconRole::kHome,
                                                kTokens.spacing.icon_size,
-                                               context_.brushes.icon);
+                                               context_.brushes.chrome_icon);
   Grid workspace_lead;
   workspace_lead.Children().Append(workspace_glyph_);
   workspace_lead.Children().Append(workspace_icon_->Root());
@@ -75,9 +74,10 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   AddColumn(workspace_content, 0, xaml::GridUnitType::Auto);
   dropdown_icon_ = std::make_unique<IconView>(
       context_.icons, IconRole::kChevronDown, kTokens.spacing.icon_size,
-      context_.brushes.muted);
+      context_.brushes.chrome_muted);
   Grid::SetColumn(dropdown_icon_->Root(), 2);
   workspace_content.Children().Append(dropdown_icon_->Root());
+  workspace_->label.Foreground(context_.brushes.chrome_muted);
   workspace_->label.FontWeight(kMedium);
   workspace_->control.Content().as<Grid>().ColumnSpacing(
       kTokens.spacing.workspace_gap);
@@ -96,10 +96,13 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   append(workspace_->control, 3);
   auto new_tab_icon = std::make_unique<IconView>(context_.icons, IconRole::kAdd,
                                                  kTokens.spacing.icon_size,
-                                                 context_.brushes.icon);
+                                                 context_.brushes.chrome_icon);
   new_tab_ = RowButton(context_.brushes, new_tab_icon->Root(),
                        NativeText(UiText::kNewTab), NativeText(UiText::kNewTab),
                        [this] { context_.delegate.OnNewTab(); });
+  new_tab_->control.Padding(Thickness{kTokens.spacing.tab_padding, 0,
+                                      kTokens.spacing.new_tab_padding_end, 0});
+  new_tab_->label.Foreground(context_.brushes.chrome_muted);
   new_tab_->icon.reset(new_tab_icon.release());
   // The tab list places this stable control immediately below its separator.
   append(tabs, 5);
@@ -156,19 +159,6 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   Grid::SetColumn(create_->control, 2);
   library_cell_.Children().Append(library_->control);
   footer_.Children().Append(library_cell_);
-  arrival_host_.Width(0);
-  arrival_host_.Height(0);
-  arrival_host_.HorizontalAlignment(xaml::HorizontalAlignment::Left);
-  arrival_host_.VerticalAlignment(xaml::VerticalAlignment::Center);
-  arrival_host_.IsHitTestVisible(false);
-  arrival_.Width(kTokens.download_arrival.box_size);
-  arrival_.Height(kTokens.download_arrival.box_size);
-  arrival_.CornerRadius(UniformCorners(kTokens.download_arrival.radius));
-  arrival_.Child(Glyph(L"\uE896", kTokens.download_arrival.icon_size));
-  arrival_.Opacity(0);
-  arrival_host_.Children().Append(arrival_);
-  Canvas::SetZIndex(arrival_host_, 20);
-  library_cell_.Children().Append(arrival_host_);
   footer_.Children().Append(create_->control);
   downloads_ = std::make_unique<DownloadStack>(context_, library_->control,
                                                tabs, *media_, media_->Spacer());
@@ -184,11 +174,6 @@ void SidebarChrome::RenderLibrary(const ShellViewModel& vm) {
   if (vm.changed.HasAny(Dirty::kLibrary | Dirty::kImages | Dirty::kTheme |
                         Dirty::kText | Dirty::kLayout | Dirty::kWindow))
     downloads_->Render(vm);
-  if (download_start_serial_ != vm.library.download_start_serial) {
-    download_start_serial_ = vm.library.download_start_serial;
-    if (download_start_serial_)
-      DownloadStarted(vm.library);
-  }
 }
 
 void SidebarChrome::RefreshHoverPopups() {
@@ -231,59 +216,9 @@ void SidebarChrome::SetLibraryPlacement(bool horizontal,
   horizontal_library_ = horizontal;
 }
 
-void SidebarChrome::DownloadStarted(const LibraryVm& library) {
-  if (!context_.motion.Enabled(context_.brushes.high_contrast()) ||
-      !library_->control.IsLoaded())
-    return;
-  const auto& t = kTokens.download_arrival;
-  arrival_.Background(context_.brushes.For(library.palette.accent));
-  arrival_.Child().as<TextBlock>().Foreground(
-      context_.brushes.For(library.palette.accent_text));
-  Canvas::SetLeft(arrival_, (library_->control.ActualWidth() - t.box_size) / 2);
-  Canvas::SetTop(arrival_, -t.box_size / 2);
-  xaml::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(arrival_,
-                                                                    true);
-  const auto visual =
-      xaml::Hosting::ElementCompositionPreview::GetElementVisual(arrival_);
-  const auto compositor = visual.Compositor();
-  visual.CenterPoint({t.box_size / 2, t.box_size / 2, 0});
-  auto motion = compositor.CreateVector3KeyFrameAnimation();
-  motion.InsertKeyFrame(0, {0, -t.offset, 0});
-  motion.InsertKeyFrame(1, {0, 0, 0});
-  motion.Duration(Ms(t.duration_ms));
-  visual.StartAnimation(L"Translation", motion);
-  auto scale = compositor.CreateVector3KeyFrameAnimation();
-  scale.InsertKeyFrame(0, {1, 1, 1});
-  scale.InsertKeyFrame(1, {t.landing_scale, t.landing_scale, 1});
-  scale.Duration(Ms(t.duration_ms));
-  visual.StartAnimation(L"Scale", scale);
-  auto opacity = compositor.CreateScalarKeyFrameAnimation();
-  opacity.InsertKeyFrame(0, 0);
-  opacity.InsertKeyFrame(.1f, 1);
-  opacity.InsertKeyFrame(.8f, 1);
-  opacity.InsertKeyFrame(1, 0);
-  opacity.Duration(Ms(t.duration_ms));
-  visual.StartAnimation(L"Opacity", opacity);
-  const auto target =
-      xaml::Hosting::ElementCompositionPreview::GetElementVisual(
-          library_->control);
-  target.CenterPoint({static_cast<float>(library_->control.ActualWidth()) / 2,
-                      static_cast<float>(library_->control.ActualHeight()) / 2,
-                      0});
-  auto bounce = compositor.CreateVector3KeyFrameAnimation();
-  bounce.InsertKeyFrame(0, {1, 1, 1});
-  bounce.InsertKeyFrame(.35f, {t.bounce_scale, t.bounce_scale, 1});
-  bounce.InsertKeyFrame(1, {1, 1, 1});
-  bounce.DelayTime(Ms(t.duration_ms * .65f));
-  bounce.Duration(Ms(t.bounce_ms));
-  target.StartAnimation(L"Scale", bounce);
-  library_sprite_->Play(0, design::sprites::kFrames - 1, t.duration_ms,
-                        library_hovered_);
-}
-
 void SidebarChrome::SetLibraryIcon(const ThemeVm& theme, float scale) {
   // Zen fills the button's sprite with the toolbar icon colour.
-  const auto native = context_.brushes.icon.Color();
+  const auto native = context_.brushes.chrome_icon.Color();
   const auto icon = Color::FromArgb(native.A, native.R, native.G, native.B);
   library_sprite_->SetColors(icon, icon, scale,
                              theme.dark && !context_.brushes.high_contrast());
@@ -344,9 +279,11 @@ void SidebarChrome::SetIconOnly(bool icons) {
     const auto leading =
         kTokens.spacing.tab_padding +
         (row == workspace_.get() ? kTokens.spacing.workspace_inset : 0);
-    row->control.Padding(
-        icons ? UniformThickness(0)
-              : Thickness{leading, 0, kTokens.spacing.tab_padding, 0});
+    const auto trailing = row == workspace_.get()
+                              ? kTokens.spacing.tab_padding
+                              : kTokens.spacing.new_tab_padding_end;
+    row->control.Padding(icons ? UniformThickness(0)
+                               : Thickness{leading, 0, trailing, 0});
   }
   workspace_->control.Height(icons ? kTokens.spacing.workspace_collapsed_height
                                    : kTokens.spacing.workspace_height);
@@ -499,7 +436,11 @@ void SidebarChrome::AppendLibraryAnchor(std::vector<Anchor>& anchors,
                                         bool visible) const {
   anchors.push_back({AnchorKind::kElement,
                      static_cast<std::uint64_t>(Element::kLibrary),
-                     context_.bounds(library_->control), visible});
+                     LibraryBounds(), visible});
+}
+
+Rect SidebarChrome::LibraryBounds() const {
+  return context_.bounds(library_->control);
 }
 
 void SidebarChrome::AppendAnchors(std::vector<Anchor>& anchors,

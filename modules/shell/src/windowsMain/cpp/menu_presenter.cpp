@@ -105,8 +105,10 @@ struct MenuImagesScope {
   ~MenuImagesScope() { images = nullptr; }
 };
 
+}  // namespace
+
 MenuFlyoutPresenter FindMenuPresenter(const xaml::DependencyObject& root,
-                                      unsigned depth = 0) {
+                                      unsigned depth) {
   if (!root || depth > 32)
     return nullptr;
   if (const auto presenter = root.try_as<MenuFlyoutPresenter>())
@@ -119,8 +121,6 @@ MenuFlyoutPresenter FindMenuPresenter(const xaml::DependencyObject& root,
   }
   return nullptr;
 }
-}  // namespace
-
 struct MenuPresenter::NativeItem {
   MenuItem item;
   MenuFlyoutItemBase element{nullptr};
@@ -138,6 +138,40 @@ bool MenuPresenter::IsOpen() const noexcept {
 bool MenuPresenter::OwnsInput() const noexcept {
   return menu_open_ || (app_menu_ && app_menu_->OwnsInput());
 }
+
+std::optional<std::uint64_t> MenuPresenter::ContextMenuGeneration() const {
+  switch (kind_) {
+    case MenuKind::kTab:
+    case MenuKind::kSidebar:
+    case MenuKind::kSidebarLayout:
+    case MenuKind::kSpace:
+    case MenuKind::kPage:
+    case MenuKind::kSiteData:
+    case MenuKind::kAction:
+    case MenuKind::kDownload:
+    case MenuKind::kLibraryItem:
+      if (IsOpen())
+        return menu_generation_;
+      break;
+    default:
+      break;
+  }
+  return std::nullopt;
+}
+
+void MenuPresenter::DismissContextMenu(std::uint64_t generation) {
+  if (ContextMenuGeneration() != generation)
+    return;
+  if (menu_open_)
+    menu_.Hide();
+  else if (app_menu_)
+    app_menu_->Close();
+}
+
+void MenuPresenter::RefreshImages(const ImageStore* images) {
+  if (app_menu_ && app_menu_->IsOpen())
+    app_menu_->RefreshImages(images);
+}
 bool MenuPresenter::Contains(Point point) const noexcept try {
   if (app_menu_ && app_menu_->IsOpen())
     return app_menu_->Contains(point);
@@ -145,7 +179,7 @@ bool MenuPresenter::Contains(Point point) const noexcept try {
     return false;
   for (const auto& popup : media::VisualTreeHelper::GetOpenPopupsForXamlRoot(
            menu_owner_.XamlRoot())) {
-    const auto child = popup.Child().try_as<xaml::FrameworkElement>();
+    const auto child = FindMenuPresenter(popup.Child());
     if (!child)
       continue;
     const auto bounds = child.TransformToVisual(nullptr).TransformBounds(

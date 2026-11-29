@@ -1,5 +1,6 @@
 #include "transient_surface.hpp"
 
+#include <commctrl.h>
 #include <winrt/Microsoft.UI.Content.h>
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Windows.Foundation.h>
@@ -11,6 +12,22 @@
 #include "krypton/ui/platform/platform.hpp"
 
 namespace kr::win {
+namespace {
+LRESULT CALLBACK PassThrough(HWND window,
+                             UINT message,
+                             WPARAM wparam,
+                             LPARAM lparam,
+                             UINT_PTR id,
+                             DWORD_PTR) noexcept {
+  if (message == WM_NCHITTEST)
+    return HTTRANSPARENT;
+  if (message == WM_MOUSEACTIVATE)
+    return MA_NOACTIVATE;
+  if (message == WM_NCDESTROY)
+    RemoveWindowSubclass(window, PassThrough, id);
+  return DefSubclassProc(window, message, wparam, lparam);
+}
+}  // namespace
 TransientSurface::~TransientSurface() {
   lifetime_.reset();
   input_target_.Reset();
@@ -38,11 +55,14 @@ void TransientSurface::Ensure() {
       winrt::Microsoft::UI::GetWindowIdFromWindow(*island_parent));
   source.ShouldConstrainPopupsToWorkArea(true);
   source.Content(root);
-  winrt::check_bool(input_target_
-                        .Initialize(winrt::Microsoft::UI::GetWindowFromWindowId(
-                                        source.SiteBridge().WindowId()),
-                                    root)
-                        .has_value());
+  const auto window = winrt::Microsoft::UI::GetWindowFromWindowId(
+      source.SiteBridge().WindowId());
+  if (input_ == Input::kPassThrough) {
+    root.IsHitTestVisible(false);
+    winrt::check_bool(SetWindowSubclass(window, PassThrough, 1, 0));
+    EnableWindow(window, FALSE);
+  }
+  winrt::check_bool(input_target_.Initialize(window, root).has_value());
   root_ = root;
   source_ = source;
 }
@@ -71,9 +91,11 @@ void TransientSurface::Show(Rect client,
     bounds_ = bounds;
   }
   if (!visible_) {
-    const HWND focus = GetFocus();
-    if (!input_target_.Owns(focus))
-      return_focus_ = focus;
+    if (input_ == Input::kInteractive) {
+      const HWND focus = GetFocus();
+      if (!input_target_.Owns(focus))
+        return_focus_ = focus;
+    }
     ++show_generation_;
     source_.SiteBridge().Show();
     visible_ = true;
@@ -94,8 +116,9 @@ void TransientSurface::Hide(Task on_hidden) noexcept try {
                  // after that handoff, and only if this surface still owns it.
                  if (weak.expired() || generation != show_generation_)
                    return;
-                 ReleaseFocus(Window(), std::exchange(return_focus_, nullptr),
-                              parent_);
+                 if (input_ == Input::kInteractive)
+                   ReleaseFocus(Window(), std::exchange(return_focus_, nullptr),
+                                parent_);
                  if (on_hidden)
                    on_hidden();
                });

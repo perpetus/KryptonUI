@@ -2,6 +2,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -90,8 +91,10 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
 
   // Toolbar icons follow the chosen icon pack.
   const auto button = [&](IconRole role, std::wstring_view name, Task task) {
-    return PackButton(context_.icons, context_.brushes, role, name,
-                      std::move(task));
+    auto item = PackButton(context_.icons, context_.brushes, role, name,
+                           std::move(task));
+    item->icon->SetBrush(context_.brushes.chrome_icon);
+    return item;
   };
   back_ = button(IconRole::kBack, NativeText(UiText::kBack),
                  [this] { context_.delegate.OnNavCommand(NavCommand::kBack); });
@@ -115,7 +118,8 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
       item->control.Resources().Insert(winrt::box_value(winrt::hstring(key)),
                                        context_.brushes.transparent);
     item->control.Resources().Insert(
-        winrt::box_value(L"ButtonForegroundDisabled"), context_.brushes.muted);
+        winrt::box_value(L"ButtonForegroundDisabled"),
+        context_.brushes.chrome_muted);
     navigation_.Children().Append(item->control);
   }
 
@@ -188,9 +192,9 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   address_content_.Children().Append(security_button_->control);
   address_text_ = Label(NativeText(UiText::kAddress), kTokens.type.size);
   address_text_.FontWeight(kMedium);
-  address_text_.Foreground(context_.brushes.text);
-  progress_.AttachText(address_text_, context_.brushes.text,
-                       context_.brushes.muted);
+  address_text_.Foreground(context_.brushes.chrome_text);
+  progress_.AttachText(address_text_, context_.brushes.chrome_text,
+                       context_.brushes.chrome_muted);
   Grid::SetColumn(address_, 1);
   Grid::SetColumn(page_actions_, 2);
   address_content_.Children().Append(address_);
@@ -209,7 +213,7 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   address_.BorderThickness(UniformThickness(0));
   address_.CornerRadius(UniformCorners(kTokens.radius.pill));
   address_.Background(context_.brushes.transparent);
-  address_host_.Background(context_.brushes.pill);
+  address_host_.Background(context_.brushes.chrome_pill);
   address_host_.CornerRadius(UniformCorners(kTokens.radius.pill));
   Accessible(address_, NativeText(UiText::kAddress));
   address_click_ = address_.Click(winrt::auto_revoke, [this](auto&&, auto&&) {
@@ -319,6 +323,8 @@ void ChromeHeader::SetSingleToolbar(bool single) {
 
 void ChromeHeader::SetLayout(const ShellLayout& layout) {
   SetSingleToolbar(layout.toolbar_layout == ToolbarLayout::kSingle);
+  if (layout.quick)
+    EnsureQuickBar();
   chrome_visible_ = single_ ? layout.sidebar_visible : layout.toolbar_visible;
   row_height_ = layout.chrome_row_height;
   if (sidebar_top_.Height() != row_height_)
@@ -342,6 +348,57 @@ void ChromeHeader::SetLayout(const ShellLayout& layout) {
       {compact_tabs_ ? 1.0 : 0.0,
        compact_tabs_ ? xaml::GridUnitType::Star : xaml::GridUnitType::Auto});
   PlaceAddress();
+}
+
+void ChromeHeader::EnsureQuickBar() {
+  if (quick_bar_)
+    return;
+  quick_bar_ = true;
+  for (const xaml::UIElement& element : std::array<xaml::UIElement, 8>{
+           navigation_, toolbar_, media_slot_, library_slot_,
+           app_menu_->control, chat_->control, minimize_->control,
+           maximize_->control})
+    element.Visibility(Visibility::Collapsed);
+  window_controls_.Visibility(Visibility::Visible);
+  anchors_dirty_ = true;
+  if (!context_.delegate.CanPromoteQuickWindow())
+    return;
+  promote_quick_ = Button();
+  promote_quick_.Content(winrt::box_value(promote_quick_text_));
+  promote_quick_.MinHeight(0);
+  promote_quick_.MinWidth(0);
+  promote_quick_.Height(kTokens.spacing.field_height);
+  promote_quick_.Margin(Thickness{0, 0, kTokens.spacing.button_margin, 0});
+  promote_quick_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  promote_quick_clicked_ = promote_quick_.Click(
+      winrt::auto_revoke,
+      [this](auto&&, auto&&) { context_.delegate.OnQuickWindowPromoted(); });
+  std::uint32_t caption_index = 0;
+  if (end_group_.Children().IndexOf(window_controls_, caption_index))
+    end_group_.Children().InsertAt(caption_index, promote_quick_);
+}
+
+void ChromeHeader::RenderQuickBar(const ShellViewModel& vm) {
+  if (!rendered_ || address_value_ != vm.header.address_text ||
+      page_title_ != vm.header.page_title || vm.changed.Has(Dirty::kText)) {
+    address_value_ = vm.header.address_text;
+    page_title_ = vm.header.page_title;
+    auto text = address_value_;
+    if (!page_title_.empty() && page_title_ != address_value_) {
+      if (!text.empty())
+        text += " · ";
+      text += page_title_;
+    }
+    const auto summary =
+        text.empty() ? address_placeholder_ : winrt::to_hstring(text);
+    address_text_.Text(summary);
+    SetToolTip(address_, summary);
+  }
+  security_button_->icon->SetRole(
+      vm.header.security == SecurityLevel::kNone     ? IconRole::kSearch
+      : vm.header.security == SecurityLevel::kSecure ? IconRole::kLock
+                                                     : IconRole::kInfo);
+  rendered_ = true;
 }
 
 bool ChromeHeader::PlaceAddress() {
@@ -414,7 +471,7 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
   window_active_ = vm.header.window_active;
   address_host_.Background(
       context_.glass.For(address_host_, GlassRole::kAddress,
-                         context_.brushes.pill, kTokens.radius.pill));
+                         context_.brushes.chrome_pill, kTokens.radius.pill));
   if (show_site_security_ != vm.header.show_site_security) {
     show_site_security_ = vm.header.show_site_security;
     security_button_->control.Visibility(
@@ -424,6 +481,10 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
   progress_.Render(vm.loading_progress, vm.text.right_to_left,
                    context_.brushes.high_contrast(),
                    vm.changed.Has(Dirty::kTheme));
+  if (vm.layout.quick) {
+    RenderQuickBar(vm);
+    return;
+  }
   toggle_->control.Visibility(vm.header.show_compact_toggle
                                   ? Visibility::Visible
                                   : Visibility::Collapsed);
@@ -448,8 +509,8 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
               ? 1.0
               : kTokens.address_controls.navigation_disabled_opacity);
       button.icon->SetBrush(!available && high_contrast
-                                ? context_.brushes.muted
-                                : context_.brushes.icon);
+                                ? context_.brushes.chrome_muted
+                                : context_.brushes.chrome_icon);
     };
     render_nav(*back_, vm.header.can_go_back);
     render_nav(*forward_, vm.header.can_go_forward);
@@ -502,6 +563,9 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
 }
 
 void ChromeHeader::SetText(UiTextView text) {
+  promote_quick_text_ = NativeText(UiText::kPromoteQuickWindow, text);
+  if (promote_quick_)
+    promote_quick_.Content(winrt::box_value(promote_quick_text_));
   const auto set = [&](NativeButton& button, UiText id) {
     SetButtonText(button, NativeText(id, text));
   };
@@ -536,6 +600,8 @@ void ChromeHeader::AppendAnchors(std::vector<Anchor>& anchors,
   };
   add(Element::kAddress, address_host_);
   add(Element::kSecurityChip, security_button_->control);
+  if (quick_bar_)
+    return;
   add(Element::kBack, back_->control);
   add(Element::kForward, forward_->control);
   add(Element::kReload, reload_->control);
@@ -564,7 +630,12 @@ void ChromeHeader::AppendDragExclusions(std::vector<Rect>& controls,
     add(address_host_);
     if (layout.sidebar_visible)
       add(leading_);
-    add(end_group_);
+    if (quick_bar_) {
+      if (promote_quick_)
+        add(promote_quick_);
+    } else {
+      add(end_group_);
+    }
     add(window_controls_);
   }
   if (layout.sidebar_visible && !single_)
@@ -692,7 +763,7 @@ void ChromeHeader::ReconcileActions(
     ShowActionIcon(*button, action, icon);
     button->control.IsEnabled(action.enabled);
     button->control.Background(
-        action.kind == ActionKind::kZoomReset ? context_.brushes.pill
+        action.kind == ActionKind::kZoomReset ? context_.brushes.chrome_pill
         : action.active && action.kind != ActionKind::kSiteTools &&
                 action.kind != ActionKind::kTranslate
             ? context_.brushes.active
@@ -732,7 +803,7 @@ void ChromeHeader::RefreshToolsVisuals() {
     }
     if (!visual.indicator)
       continue;
-    const auto native_color = context_.brushes.text.Color();
+    const auto native_color = context_.brushes.chrome_text.Color();
     const auto color = Color::FromArgb(native_color.A, native_color.R,
                                        native_color.G, native_color.B);
     const auto root = visual.root.XamlRoot();

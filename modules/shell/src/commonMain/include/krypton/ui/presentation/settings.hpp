@@ -47,7 +47,6 @@ struct SettingsSectionItem {
 struct LayoutChoiceItem {
   LayoutChoice choice;
   UiText label;
-  std::string_view image;
   bool horizontal;
 };
 struct SettingsLayoutOption {

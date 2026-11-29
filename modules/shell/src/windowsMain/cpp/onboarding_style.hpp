@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "krypton/ui/presentation/onboarding_icons.hpp"
-#include "view_context.hpp"
+#include "layout_preview.hpp"
 
 namespace kr::win {
 // Onboarding brushes. Controls keep these instances, so a theme change only
@@ -20,6 +20,7 @@ struct OnboardingStyle {
 
   media::SolidColorBrush card, field, tile, border, text, secondary, radio,
       accent, on_accent, transparent, neutral;
+  LayoutPreviewPalette layout_preview;
 
  private:
   Color card_color_, border_color_, accent_color_;
@@ -49,11 +50,10 @@ struct OnboardingButton {
     Task action);
 
 // A selectable card: a radio button filling Zen's option card, with an
-// optional icon or picture and a secondary line.
+// optional icon or illustration and a secondary line.
 struct OnboardingChoice {
   controls::Border frame;
   controls::RadioButton radio;
-  controls::Image picture{nullptr};
   controls::Border icon_tile{nullptr};
   controls::Image icon{nullptr};
   controls::Viewbox brand_view{nullptr};
@@ -71,7 +71,8 @@ struct OnboardingChoice {
   xaml::FrameworkElement::SizeChanged_revoker sized;
 };
 struct OnboardingChoiceOptions {
-  bool icon = false, picture = false, detail = false, compact = false;
+  bool icon = false, detail = false, compact = false;
+  xaml::UIElement illustration{nullptr};
 };
 [[nodiscard]] std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
     const OnboardingStyle& style,

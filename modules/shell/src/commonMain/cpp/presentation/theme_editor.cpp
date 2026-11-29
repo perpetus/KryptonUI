@@ -270,9 +270,8 @@ Color SampleWorkspaceTheme(const WorkspaceTheme& t,
   std::array<Color, kMaxThemePoints> colors;
   for (std::size_t i = 0; i < t.point_count; ++i)
     colors[i] = t.points[i].color;
-  const auto gradient =
-      MakeThemeGradient(Color{design::PaletteFor(dark).gradient_base},
-                        std::span{colors}.first(t.point_count), t.opacity);
+  const auto gradient = MakeWorkspaceGradient(
+      std::span{colors}.first(t.point_count), t.opacity, dark);
   return SampleThemeGradient(gradient, {0, 0, 1, 1}, p);
 }
 

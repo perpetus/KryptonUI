@@ -46,6 +46,7 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   }
   const bool animate = row.folder == record.id;
   row.data.essential = false;
+  row.data.away_from_pin = false;
   row.background.BorderBrush(context_.brushes.transparent);
   row.background.BorderThickness(UniformThickness(0));
   if (row.folder != record.id)
@@ -79,7 +80,7 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
     row.image.Visibility(Visibility::Collapsed);
     row.title.Text(row.data.native_title);
     row.title.FontSize(kTokens.type.size);
-    row.title.Foreground(context_.brushes.text);
+    row.title.Foreground(context_.brushes.chrome_text);
     row.title.Visibility(Visibility::Visible);
     row.status.Text(
         winrt::hstring(value->collapsed ? kCollapsedGlyph : kExpandedGlyph));
@@ -121,7 +122,7 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
                      ? row.data.native_title
                      : row.data.native_title + L" · " + status);
   row.title.FontSize(kTokens.type.size);
-  row.title.Foreground(context_.brushes.text);
+  row.title.Foreground(context_.brushes.chrome_text);
   row.title.Visibility(icon_only_ ? Visibility::Collapsed
                                   : Visibility::Visible);
   row.status.Text(feedback.warning ? L"\uE7BA" : L"");
@@ -354,6 +355,12 @@ void TabList::ShowFolderMenu(TabRow& row) {
     live.Items().Append(filters);
   }
   row.folder_menu.ShowAt(row.background);
+  active_folder_menu_ = winrt::make_weak(row.folder_menu);
+}
+
+controls::MenuFlyout TabList::OpenFolderMenu() const {
+  const auto menu = active_folder_menu_.get();
+  return menu && menu.IsOpen() ? menu : nullptr;
 }
 }  // namespace kr::win
 

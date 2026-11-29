@@ -32,7 +32,6 @@ KR_TEST(SettingsLayoutChoicesRoundTripAndPreserveIndependentPreferences) {
     KR_EXPECT(selected.flags.Has(LayoutFlag::kSidebarRight));
     KR_EXPECT(selected.flags.Has(LayoutFlag::kMinimalAddress));
     KR_EXPECT_EQ(selected.sidebar_width, saved.sidebar_width);
-    KR_EXPECT(!choice.image.empty());
   }
 }
 KR_TEST(SettingsAppearanceEditsValidateValuesAndRetainOtherPreferences) {

@@ -241,6 +241,12 @@ class MockBrowser {
     float load_progress = 0;
     bool transient = false;
     KrFolderId folder = 0;
+    std::string custom_title{};
+    std::string pinned_home{};
+
+    [[nodiscard]] std::string_view DisplayTitle() const {
+      return custom_title.empty() ? title : custom_title;
+    }
   };
   struct MockSpace {
     KrSpaceId id = 0;

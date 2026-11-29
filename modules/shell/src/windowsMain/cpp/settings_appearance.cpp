@@ -1,7 +1,7 @@
 #include "settings_appearance.hpp"
 
-#include <windows.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 
 #include <algorithm>
@@ -12,24 +12,6 @@
 #include "krypton/ui/layout/horizontal_layout.hpp"
 
 namespace kr::win {
-winrt::Windows::Foundation::Uri LayoutImage(std::string_view file) {
-  HMODULE module = nullptr;
-  winrt::check_bool(
-      GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCWSTR>(&LayoutImage), &module));
-  std::wstring path(32768, L'\0');
-  const auto length =
-      GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
-  winrt::check_bool(length != 0 && length < path.size());
-  path.resize(length);
-  path.resize(path.find_last_of(L"\\/") + 1);
-  path.append(L"assets/settings/");
-  path.append(winrt::to_hstring(file));
-  std::replace(path.begin(), path.end(), L'\\', L'/');
-  return winrt::Windows::Foundation::Uri(L"file:///" + path);
-}
-
 controls::TextBlock AppearanceSettings::Text(UiText key, bool heading) {
   auto label = Label(L"", heading ? kTokens.settings.heading_size
                                   : kTokens.settings.body_size);
@@ -239,10 +221,11 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
   tiles_.reserve(SettingsLayouts().size());
   BuildLayouts(true, horizontal_);
   BuildLayouts(false, vertical_);
-  horizontal_sized_ = horizontal_.SizeChanged(
-      winrt::auto_revoke, [this](auto&&, auto&&) { Reflow(); });
-  vertical_sized_ = vertical_.SizeChanged(winrt::auto_revoke,
-                                          [this](auto&&, auto&&) { Reflow(); });
+  layouts_sized_ = groups_[1].SizeChanged(
+      winrt::auto_revoke,
+      [this](auto&&, const xaml::SizeChangedEventArgs& args) {
+        ReflowLayouts(args.NewSize().Width);
+      });
   groups_[2].Children().Append(Text(UiText::kSettingsCompactHelp));
   groups_[2].Children().Append(Text(UiText::kSettingsPinHelp));
   for (const auto& option : SettingsLayoutOptions()) {
@@ -307,22 +290,23 @@ void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
     tile.choice = choice.choice;
     tile.control = controls::RadioButton();
     tile.control.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
+    tile.control.VerticalAlignment(xaml::VerticalAlignment::Top);
     tile.control.GroupName(L"krypton-browser-layout");
     tile.control.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
     tile.frame = controls::Border();
+    const auto& preview_style = kTokens.settings_layout_preview;
+    tile.frame.Width(preview_style.card_width);
+    tile.frame.Height(preview_style.card_height);
     tile.frame.CornerRadius(UniformCorners(kTokens.radius.tab));
     tile.frame.Padding(UniformThickness(kTokens.spacing.tab_padding));
     tile.frame.BorderThickness(UniformThickness(kTokens.menu.border_width));
     controls::StackPanel content;
     content.Spacing(kTokens.spacing.tab_icon_gap);
-    tile.image = controls::Image();
-    tile.image.Stretch(media::Stretch::Uniform);
-    tile.image.Width(0);
-    tile.bitmap = media::Imaging::BitmapImage();
-    // URI decoding and file loading are asynchronous WinUI services.
-    tile.bitmap.UriSource(LayoutImage(choice.image));
-    tile.image.Source(tile.bitmap);
-    content.Children().Append(tile.image);
+    const auto diagram =
+        MakeLayoutPreview(choice.choice, style_.layout_preview);
+    diagram.Width(preview_style.diagram_width);
+    diagram.Height(preview_style.diagram_height);
+    content.Children().Append(diagram);
     tile.label = Text(choice.label);
     content.Children().Append(tile.label);
     tile.frame.Child(content);
@@ -339,59 +323,36 @@ void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
   }
 }
 
-void AppearanceSettings::Reflow() {
-  if (reflowing_)
+void AppearanceSettings::ReflowLayouts(float available) {
+  if (available <= 0)
     return;
-  reflowing_ = true;
-  struct Reset {
-    bool& value;
-    ~Reset() { value = false; }
-  } reset{reflowing_};
+  const auto gap = kTokens.spacing.tab_padding;
+  if (layout_slot_width_ <= 0) {
+    // Measure the native radio gutter once. Every tile has the same frame and
+    // the same radio template, including when a translated caption wraps.
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    const auto& radio = tiles_.front().control;
+    radio.Measure({infinity, infinity});
+    layout_slot_width_ = radio.DesiredSize().Width;
+  }
+  const auto columns = SettingsCardColumns(
+      available + gap, layout_slot_width_ + gap, horizontal_.Children().Size());
+  if (layout_columns_ == columns)
+    return;
+  layout_columns_ = columns;
   for (const auto& group : {horizontal_, vertical_}) {
-    const float available = static_cast<float>(group.ActualWidth());
-    if (available <= 0)
-      continue;
-    float minimum = 0;
-    for (auto& tile : tiles_) {
-      if (tile.control.Parent() != group)
-        continue;
-      tile.image.Width(0);
-      tile.label.MaxWidth(std::numeric_limits<double>::infinity());
-      tile.control.Measure({std::numeric_limits<float>::infinity(),
-                            std::numeric_limits<float>::infinity()});
-      minimum = std::max(minimum, tile.control.DesiredSize().Width);
-    }
-    const auto columns = SettingsCardColumns(
-        available + kTokens.spacing.tab_padding,
-        minimum + kTokens.spacing.tab_padding, group.Children().Size());
-    const auto row_count = (group.Children().Size() + columns - 1) / columns;
-    if (group.ColumnDefinitions().Size() != columns) {
-      group.ColumnDefinitions().Clear();
-      for (std::size_t index = 0; index < columns; ++index)
-        AddColumn(group, 1, xaml::GridUnitType::Star);
-    }
-    if (group.RowDefinitions().Size() != row_count) {
-      group.RowDefinitions().Clear();
-      for (std::size_t index = 0; index < row_count; ++index)
-        AddRow(group, 0, xaml::GridUnitType::Auto);
-    }
-    const auto width =
-        SettingsCardWidth(available, kTokens.spacing.tab_padding, columns);
-    std::size_t index = 0;
-    for (auto& tile : tiles_) {
-      if (tile.control.Parent() != group)
-        continue;
-      tile.label.Measure({std::numeric_limits<float>::infinity(),
-                          std::numeric_limits<float>::infinity()});
-      const float native_overhead =
-          tile.control.DesiredSize().Width - tile.label.DesiredSize().Width;
-      const auto image_width = std::max(0.0f, width - native_overhead);
-      tile.image.Width(image_width);
-      tile.label.MaxWidth(image_width);
-      controls::Grid::SetColumn(tile.control,
-                                static_cast<int>(index % columns));
-      controls::Grid::SetRow(tile.control, static_cast<int>(index / columns));
-      ++index;
+    group.ColumnDefinitions().Clear();
+    for (std::size_t index = 0; index < columns; ++index)
+      AddColumn(group, layout_slot_width_, xaml::GridUnitType::Pixel);
+    const auto children = group.Children();
+    const auto row_count = (children.Size() + columns - 1) / columns;
+    group.RowDefinitions().Clear();
+    for (std::size_t index = 0; index < row_count; ++index)
+      AddRow(group, 0, xaml::GridUnitType::Auto);
+    for (std::uint32_t i = 0; i < children.Size(); ++i) {
+      const auto radio = children.GetAt(i).as<controls::RadioButton>();
+      controls::Grid::SetColumn(radio, static_cast<int>(i % columns));
+      controls::Grid::SetRow(radio, static_cast<int>(i / columns));
     }
   }
 }
@@ -555,8 +516,12 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
     const auto checked = tile.control.IsChecked();
     if (!checked || checked.Value() != selected)
       tile.control.IsChecked(selected);
-    tile.frame.BorderBrush(selected ? context_.brushes.For(theme.accent)
-                                    : context_.brushes.menu_border);
+    auto& brushes = context_.brushes;
+    const auto border = !selected                 ? brushes.menu_border
+                        : brushes.high_contrast() ? brushes.active
+                                                  : brushes.For(theme.accent);
+    if (tile.frame.BorderBrush() != border)
+      tile.frame.BorderBrush(border);
     Accessible(tile.control, tile.label.Text());
   }
   const bool vertical = TabLayoutOf(vm.layout.flags) == TabLayout::kVertical;
@@ -613,10 +578,8 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
       }
     }
   }
-  if (text_changed) {
-    Reflow();
+  if (text_changed)
     ReflowRows();
-  }
 }
 bool AppearanceSettings::Focus(UiText key) {
   if (key == UiText::kSettingsLayout && !tiles_.empty()) {

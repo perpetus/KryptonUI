@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -34,6 +35,9 @@ class MenuPresenter {
               xaml::ElementTheme theme,
               xaml::FlowDirection direction);
   void Reanchor(Rect anchor);
+  void RefreshImages(const ImageStore* images);
+  [[nodiscard]] std::optional<std::uint64_t> ContextMenuGeneration() const;
+  void DismissContextMenu(std::uint64_t generation);
   void Raise() noexcept;
   [[nodiscard]] bool IsOpen() const noexcept;
   [[nodiscard]] bool OwnsInput() const noexcept;
@@ -104,5 +108,9 @@ class MenuPresenter {
   std::unique_ptr<AppMenuPresenter> app_menu_;
   winrt::hstring back_text_ = NativeText(UiText::kBack);
 };
+
+[[nodiscard]] controls::MenuFlyoutPresenter FindMenuPresenter(
+    const xaml::DependencyObject& root,
+    unsigned depth = 0);
 
 }  // namespace kr::win
