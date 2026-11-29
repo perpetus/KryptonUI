@@ -40,7 +40,7 @@ struct TabRowData {
   bool away_from_pin = false;
 };
 
-// Zen's Clear button at the end of the separator above unpinned tabs. Its
+// Clear button at the end of the separator above unpinned tabs. Its
 // row draws the separator itself, under the button until the list is hovered.
 struct ClearTabsButton {
   controls::Grid root{nullptr};
@@ -93,6 +93,8 @@ struct TabRow {
   std::string folder_live_status;
   std::size_t depth = 0;
   controls::MenuFlyout folder_menu{nullptr};
+  controls::Primitives::FlyoutBase::Opened_revoker folder_menu_opened;
+  controls::Primitives::FlyoutBase::Closed_revoker folder_menu_closed;
   std::vector<controls::MenuFlyoutItem::Click_revoker> folder_clicks;
   controls::Flyout rename_flyout{nullptr};
   controls::TextBox rename_input{nullptr};
@@ -206,6 +208,10 @@ class TabList {
   void CancelDrag() noexcept;
   void AppendAnchors(std::vector<Anchor>& anchors, const ShellLayout& layout);
   void SetNewTabButton(const xaml::FrameworkElement& button);
+  void CancelRenameGesture() noexcept {
+    primary_rename_tap_ = {};
+    double_rename_ready_ = false;
+  }
   [[nodiscard]] const controls::ListView& Root() const noexcept {
     return tabs_;
   }
@@ -338,7 +344,10 @@ class TabList {
       winrt::box_value(winrt::hstring(L"Favorites"));
   IInspectable pinned_header_ = winrt::box_value(winrt::hstring(L"Pinned"));
   controls::ListViewItem new_tab_item_{nullptr};
+  xaml::UIElement::RightTapped_revoker new_tab_context_;
   winrt::weak_ref<controls::MenuFlyout> active_folder_menu_;
+  TabId primary_rename_tap_;
+  bool double_rename_ready_ = false;
   IInspectable today_header_ = winrt::box_value(winrt::hstring(L"Today"));
   std::uint64_t generation_ = 0;
   bool images_dirty_ = false;

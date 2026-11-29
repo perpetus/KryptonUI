@@ -153,6 +153,7 @@ class ShellViewDelegate {
   [[nodiscard]] virtual bool OnTabRenameSubmitted(TabId tab,
                                                   std::string_view title) = 0;
   virtual void OnTabRenameRequested(TabId tab) = 0;
+  virtual void OnTabRenameInteractionChanged() {}
   [[nodiscard]] virtual bool CanResetPinnedTabs() const noexcept = 0;
   virtual void OnPinnedTabReset(TabId tab) = 0;
   [[nodiscard]] virtual bool CanPromoteQuickWindow() const noexcept = 0;
@@ -272,6 +273,7 @@ class ShellView {
                         const ImageStore& images,
                         MenuKind kind) = 0;
   virtual void DismissMenu(std::uint32_t request_id) = 0;
+  virtual void CancelPendingTabRename() {}
   [[nodiscard]] virtual bool RequestTabRenameEditor(TabId,
                                                     TabId,
                                                     std::string_view) {

@@ -325,6 +325,16 @@ void TabList::SetNewTabButton(const xaml::FrameworkElement& button) {
   new_tab_item_.Height(spacing.tab_height);
   new_tab_item_.IsTabStop(false);
   new_tab_item_.Content(button);
+  new_tab_context_ = button.RightTapped(
+      winrt::auto_revoke,
+      [this](auto&&, const xaml::Input::RightTappedRoutedEventArgs& args) {
+        const auto point = args.GetPosition(tabs_);
+        const auto bounds = context_.bounds(tabs_);
+        args.Handled(true);
+        context_.request_menu(MenuKind::kSidebar,
+                              std::to_underlying(SidebarZone::kTabs),
+                              {bounds.x + point.X, bounds.y + point.Y, 0, 0});
+      });
 }
 
 void TabList::SetHovered(TabRow& row, bool hovered) {
@@ -443,7 +453,7 @@ void TabList::UpdateClear(TabRow& row) {
   row.container.IsEnabled(shown);
   if (!shown)
     return;
-  // Zen runs the separator under the label until the sidebar is hovered, then
+  // Run the separator under the label until the sidebar is hovered, then
   // ends it at the button and shows the label at half strength.
   const bool revealed = list_hovered_ || clear.has_focus;
   Grid::SetColumnSpan(clear.line, revealed ? 1 : 2);
@@ -501,6 +511,7 @@ void TabList::SetListHovered(bool hovered) {
 }
 
 void TabList::CancelPointerInteraction() {
+  CancelRenameGesture();
   for (const auto& [key, row] : rows_)
     row->middle_target = {};
 }
@@ -1270,10 +1281,12 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
       winrt::auto_revoke,
       [this, native = &row](
           auto&&, const xaml::Input::DoubleTappedRoutedEventArgs& args) {
-        if (!native->id || native->data.essential || IsDragging() ||
+        if (!double_rename_ready_ || primary_rename_tap_ != native->id ||
+            !native->id || native->data.essential || IsDragging() ||
             args.PointerDeviceType() != PointerDeviceType::Mouse ||
             OnRowButton(args.OriginalSource(), native->hit_target))
           return;
+        CancelRenameGesture();
         CancelDrag();
         args.Handled(true);
         context_.delegate.OnTabRenameRequested(native->id);
@@ -1288,6 +1301,17 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
           return;
         const auto buttons =
             args.GetCurrentPoint(native->background).Properties();
+        using winrt::Microsoft::UI::Input::PointerUpdateKind;
+        if (buttons.PointerUpdateKind() ==
+                PointerUpdateKind::LeftButtonPressed &&
+            !buttons.IsRightButtonPressed() &&
+            !buttons.IsMiddleButtonPressed() &&
+            !OnRowButton(args.OriginalSource(), native->hit_target)) {
+          double_rename_ready_ = primary_rename_tap_ == native->id;
+          primary_rename_tap_ = native->id;
+        } else {
+          CancelRenameGesture();
+        }
         if (buttons.PointerUpdateKind() ==
             winrt::Microsoft::UI::Input::PointerUpdateKind::
                 MiddleButtonPressed) {

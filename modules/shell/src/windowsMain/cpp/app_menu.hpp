@@ -31,6 +31,7 @@ class AppMenuPresenter {
   void RefreshImages(const ImageStore* images);
   void Raise() noexcept { island_.Raise(); }
   [[nodiscard]] bool IsOpen() const noexcept { return open_; }
+  [[nodiscard]] bool HasOpened() const noexcept { return open_ && opened_; }
   [[nodiscard]] bool OwnsInput() const noexcept {
     return open_ || closing_ || island_.IsClosing();
   }

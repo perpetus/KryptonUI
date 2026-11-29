@@ -214,7 +214,7 @@ void Shell::SetPresented(bool presented) {
 
 void Shell::InsertTab(std::size_t index, Tab tab) {
   Check(store_.InsertTab(index, std::move(tab)), "tab_inserted");
-  // Zen's library steps aside for a new tab, e.g. one opened from history.
+  // A new tab dismisses Library, including tabs opened from its history.
   OnLibraryDismissed();
 }
 
@@ -241,6 +241,7 @@ void Shell::MoveTab(TabId id, std::size_t to_index) {
 }
 
 void Shell::RemoveTab(TabId id) {
+  gesture_tab_renames_.erase(id);
   // A removal changes both ordering and capture identity. Close rather than
   // allowing a delayed key release to activate a recycled/missing candidate.
   if (store_.ui().tab_switcher.open)
@@ -320,7 +321,7 @@ void Shell::FocusAddress(bool select_all) {
     return;
   if (!select_all && SelectedNewTabBehavior(store_.appearance_prefs()) !=
                          NewTabBehavior::kSearchBar) {
-    // Chromium focuses the location bar by itself (`select_all` is its
+    // The host focuses the location bar by itself (`select_all` is its
     // user_initiated), as when a New Tab Page opens. With the New Tab Page
     // chosen, that page stays in view and keeps focus; the search bar opens
     // only when asked for.
@@ -392,7 +393,7 @@ void Shell::OnClearTabs() {
   const auto tabs = TabsToClear(store_);
   if (tabs.empty())
     return;
-  // Like Zen, keep the window: closing its last tab would close it. The host
+  // Closing the last tab would close the window. The host
   // runs the new tab before the closes that follow.
   if (tabs.size() == store_.tabs().size())
     browser_.NewTab();
@@ -545,6 +546,7 @@ void Shell::OnMenuRequested(MenuKind kind, std::uint64_t target, Rect anchor) {
   }
   if (OnboardingActive())
     return;
+  OnTabRenameInteractionChanged();
   if (EnvFlag("KR_UI_MENU_TRACE"))
     Log(LogLevel::kWarning, "menu trace: request kind {} target {}",
         std::to_underlying(kind), target);

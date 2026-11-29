@@ -306,6 +306,9 @@ class WinUIShellView final : public ShellView {
             },
             [](void* self, HWND target, HWND previous) {
               auto& view = *static_cast<WinUIShellView*>(self);
+              ++view.input_interaction_;
+              if (!view.menu_.OwnsInput() && !view.menu_source_closing_)
+                view.delegate_.OnTabRenameInteractionChanged();
               view.command_bar_.NativeFocusChanged(target, previous);
               if (!NativeInputTarget::Contains(target) ||
                   !view.input_.Owns(target))
@@ -761,24 +764,30 @@ class WinUIShellView final : public ShellView {
     }
   }
 
-  void PostTask(Task task) override {
+  void PostTask(Task task) override { PostNativeTask(std::move(task)); }
+
+  void PostNativeTask(
+      Task task,
+      winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority priority =
+          winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Normal) {
     const std::weak_ptr<int> weak = lifetime_;
-    root_.DispatcherQueue().TryEnqueue([weak,
-                                        task = std::move(task)]() mutable {
-      if (weak.expired())
-        return;
-      try {
-        task();
-      } catch (const winrt::hresult_error& error) {
-        platform::WriteDefaultLog(
-            LogLevel::kError,
-            std::format("Native UI task failed (0x{:08X}): {}",
-                        static_cast<std::uint32_t>(error.code().value),
-                        winrt::to_string(error.message())));
-      } catch (...) {
-        platform::WriteDefaultLog(LogLevel::kError, "Native UI task failed");
-      }
-    });
+    root_.DispatcherQueue().TryEnqueue(
+        priority, [weak, task = std::move(task)]() mutable {
+          if (weak.expired())
+            return;
+          try {
+            task();
+          } catch (const winrt::hresult_error& error) {
+            platform::WriteDefaultLog(
+                LogLevel::kError,
+                std::format("Native UI task failed (0x{:08X}): {}",
+                            static_cast<std::uint32_t>(error.code().value),
+                            winrt::to_string(error.message())));
+          } catch (...) {
+            platform::WriteDefaultLog(LogLevel::kError,
+                                      "Native UI task failed");
+          }
+        });
   }
 
   void ShowNotification(std::string_view text) override {
@@ -868,6 +877,16 @@ class WinUIShellView final : public ShellView {
   bool OwnsWindowFrame() const noexcept override { return true; }
 
   bool ProcessNativeMessage(const MSG& native) {
+    if (native.message == WM_KEYDOWN || native.message == WM_SYSKEYDOWN ||
+        native.message == WM_NCLBUTTONDOWN ||
+        native.message == WM_NCRBUTTONDOWN ||
+        native.message == WM_NCMBUTTONDOWN ||
+        native.message == WM_NCXBUTTONDOWN ||
+        native.message == WM_NCPOINTERDOWN ||
+        native.message == WM_IME_STARTCOMPOSITION) {
+      ++input_interaction_;
+      delegate_.OnTabRenameInteractionChanged();
+    }
     if (native.message == WM_MOUSEWHEEL || native.message == WM_MOUSEHWHEEL ||
         native.message == WM_POINTERWHEEL || native.message == WM_POINTERHWHEEL)
       QueueContextMenuScrollDismissal(native.pt);
@@ -1091,25 +1110,25 @@ class WinUIShellView final : public ShellView {
                 Rect anchor,
                 const ImageStore& images,
                 MenuKind kind) override {
-    ++tab_rename_request_;
-    tabs_.CloseTabRenameEditor();
-    // Native flyout closure may restore XAML focus. Finish it before the new
-    // menu acquires focus, rather than hiding a hover preview on a later
-    // render.
-    sidebar_.DismissHoverPopups();
-    // Finish the editor's native popup handoff before a menu borrows focus.
-    if (command_bar_.IsOpen())
-      command_bar_.Close();
-    // A menu over the page, as from a right click there, hands keys back to
-    // the page when it closes.
-    if (const HWND focus = HostFocus(GetFocus()))
-      return_focus_ = focus;
-    shown_menu_request_ = request;
-    focus_.SetSurface(FocusSurface::kMenu, true);
-    tabs_.DismissHover();
-    trace_.Record(InputTraceEvent::kSurface, GetFocus(), focus_.generation(),
-                  request);
-    if (tree.panel || layout_.sidebar_visible || layout_.toolbar_visible) {
+    const bool refresh = shown_menu_request_ == request;
+    if (!refresh) {
+      CancelPendingTabRename();
+      tabs_.CancelRenameGesture();
+      tabs_.CloseTabRenameEditor();
+      sidebar_.DismissHoverPopups();
+      if (command_bar_.IsOpen())
+        command_bar_.Close();
+      if (const HWND focus = HostFocus(GetFocus()))
+        return_focus_ = focus;
+      shown_menu_request_ = request;
+      focus_.SetSurface(FocusSurface::kMenu, true);
+      tabs_.DismissHover();
+      trace_.Record(InputTraceEvent::kSurface, GetFocus(), focus_.generation(),
+                    request);
+    }
+    if (refresh ? menu_source_request_ != request
+                : tree.panel || layout_.sidebar_visible ||
+                      layout_.toolbar_visible) {
       menu_.Show(request, tree, anchor, images, kind, layout_, root_,
                  toolbar_root_, client_, scale_);
       return;
@@ -1134,12 +1153,16 @@ class WinUIShellView final : public ShellView {
                           menu_root_)
               .has_value());
     }
-    menu_root_.RequestedTheme(root_.RequestedTheme());
-    menu_root_.FlowDirection(root_.FlowDirection());
-    island_hide_[2].BeforeShow();
-    menu_source_.SiteBridge().MoveAndResize(
-        {static_cast<std::int32_t>(std::lround(client_.x * scale_)),
-         static_cast<std::int32_t>(std::lround(client_.y * scale_)), 1, 1});
+    if (!refresh) {
+      menu_source_request_ = request;
+      menu_source_closing_ = false;
+      menu_root_.RequestedTheme(root_.RequestedTheme());
+      menu_root_.FlowDirection(root_.FlowDirection());
+      island_hide_[2].BeforeShow();
+      menu_source_.SiteBridge().MoveAndResize(
+          {static_cast<std::int32_t>(std::lround(client_.x * scale_)),
+           static_cast<std::int32_t>(std::lround(client_.y * scale_)), 1, 1});
+    }
     ShellLayout popup_layout;
     popup_layout.sidebar = {client_.x, client_.y, 1 / scale_, 1 / scale_};
     popup_layout.sidebar_visible = true;
@@ -1149,21 +1172,26 @@ class WinUIShellView final : public ShellView {
           winrt::auto_revoke,
           [this, weak, request, owned_tree = tree, anchor, kind,
            images = &images, popup_layout](auto&&, auto&&) {
-            if (weak.expired())
+            if (weak.expired() || shown_menu_request_ != request || !presented_)
               return;
             menu_loaded_.revoke();
             menu_.Show(request, owned_tree, anchor, *images, kind, popup_layout,
                        menu_root_, menu_root_, client_, scale_);
           });
-      menu_source_.SiteBridge().Show();
+      if (!refresh)
+        menu_source_.SiteBridge().Show();
       return;
     }
-    menu_source_.SiteBridge().Show();
+    if (!refresh)
+      menu_source_.SiteBridge().Show();
     menu_.Show(request, tree, anchor, images, kind, popup_layout, menu_root_,
                menu_root_, client_, scale_);
   }
 
+  void CancelPendingTabRename() override { ++tab_rename_request_; }
+
   void FocusNative(Anchor target) override {
+    delegate_.OnTabRenameInteractionChanged();
     // The host moves keyboard focus into chrome on purpose; keep it there.
     focus_.Enter(FocusOwner::kKeyboardChrome);
     return_focus_ = nullptr;
@@ -1210,15 +1238,19 @@ class WinUIShellView final : public ShellView {
       return false;
     const auto request = ++tab_rename_request_;
     // Let the menu finish restoring focus before opening the text editor.
-    PostTask([this, request, tab, anchor, title = std::string(title)] {
-      if (request != tab_rename_request_ || menu_.OwnsInput() || !presented_ ||
-          (!layout_.sidebar_visible && !layout_.tab_strip_visible))
-        return;
-      tabs_.DismissHover();
-      sidebar_.DismissHoverPopups();
-      tabs_.ShowTabRenameEditor(tab, anchor, title);
-      SyncFocusSurfaces();
-    });
+    PostNativeTask(
+        [this, request, tab, anchor, title = std::string(title)] {
+          if (request != tab_rename_request_ || shown_menu_request_ ||
+              menu_.OwnsInput() || menu_source_closing_ ||
+              !CanHandleDeferredMenuInput() ||
+              (!layout_.sidebar_visible && !layout_.tab_strip_visible))
+            return;
+          tabs_.DismissHover();
+          sidebar_.DismissHoverPopups();
+          tabs_.ShowTabRenameEditor(tab, anchor, title);
+          SyncFocusSurfaces();
+        },
+        winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low);
     return true;
   }
 
@@ -1276,7 +1308,9 @@ class WinUIShellView final : public ShellView {
            (task_manager_ && task_manager_->OwnsInput());
   }
   void SyncFocusSurfaces(bool inspect_popups = true) {
-    focus_.SetSurface(FocusSurface::kMenu, menu_.OwnsInput());
+    focus_.SetSurface(FocusSurface::kMenu,
+                      shown_menu_request_ || menu_.OwnsInput() ||
+                          menu_source_request_ || menu_source_closing_);
     focus_.SetSurface(FocusSurface::kSearch, command_bar_.OwnsInput());
     focus_.SetSurface(FocusSurface::kEditor,
                       (tab_switcher_ && tab_switcher_->OwnsInput()) ||
@@ -1346,6 +1380,8 @@ class WinUIShellView final : public ShellView {
     if (presented_ == presented)
       return;
     presented_ = presented;
+    ++input_interaction_;
+    delegate_.OnTabRenameInteractionChanged();
     input_.SetEnabled(presented);
     if (!presented) {
       // The Shell has already dismissed its transient state. Close native
@@ -1378,6 +1414,8 @@ class WinUIShellView final : public ShellView {
   }
 
   void OnActivationChanged(bool active) {
+    ++input_interaction_;
+    delegate_.OnTabRenameInteractionChanged();
     focus_.SetActive(active);
     trace_.Record(InputTraceEvent::kActivation, GetFocus(), focus_.generation(),
                   active);
@@ -1503,7 +1541,7 @@ class WinUIShellView final : public ShellView {
         winrt::auto_revoke, [this](auto&&, auto&&) { QueueFocusReturn(); });
     events.depart =
         source.TakeFocusRequested(winrt::auto_revoke, [this](auto&&, auto&&) {
-          // Let Chromium retain its page traversal/edit-model policy.
+          // Keep page traversal and text focus under host control.
           trace_.Record(InputTraceEvent::kNavigationExit, GetFocus(),
                         focus_.generation());
           focus_.Enter(FocusOwner::kPage);
@@ -1530,8 +1568,11 @@ class WinUIShellView final : public ShellView {
               xaml_root
                   ? xaml::Input::FocusManager::GetFocusedElement(xaml_root)
                   : nullptr;
-          if (AcceptsText(focused))
+          if (AcceptsText(focused)) {
+            if (!menu_.OwnsInput() && !menu_source_closing_)
+              delegate_.OnTabRenameInteractionChanged();
             focus_.Enter(FocusOwner::kText);
+          }
           QueueFocusReturn();
         });
     events.key = root.KeyDown(
@@ -1674,12 +1715,18 @@ class WinUIShellView final : public ShellView {
   }
 
   void HideMenuSource() {
-    if (!menu_source_)
+    if (!menu_source_ || !std::exchange(menu_source_request_, 0u))
       return;
-    ReleaseFocus(WindowOf(menu_source_), return_focus_, parent_);
+    menu_source_closing_ = true;
     const auto bridge = menu_source_.SiteBridge();
     island_hide_[2].Hide(WindowOf(menu_source_), menu_root_.DispatcherQueue(),
-                         [bridge] { bridge.Hide(); });
+                         [this, weak = std::weak_ptr<int>(lifetime_), bridge] {
+                           if (weak.expired())
+                             return;
+                           bridge.Hide();
+                           menu_source_closing_ = false;
+                           QueueFocusReturn();
+                         });
   }
 
   void DismissCommandBarAt(POINT screen_point) {
@@ -1698,6 +1745,8 @@ class WinUIShellView final : public ShellView {
   // unless the user is typing in a chrome field or using a flyout. A press on
   // host content takes it back at once, before the host handles the press.
   void OnPointerPress(HWND target, std::optional<POINT> point = std::nullopt) {
+    ++input_interaction_;
+    delegate_.OnTabRenameInteractionChanged();
     if (settings_)
       settings_->OnPointerPress(target);
     if (command_bar_.IsOpen()) {
@@ -1722,10 +1771,13 @@ class WinUIShellView final : public ShellView {
         return_focus_ = parent_;
     } else if (target == parent_ || IsChild(parent_, target)) {
       focus_.Enter(FocusOwner::kPage);
-      return_focus_ = HostFocus(target) ? target : parent_;
+      if (const auto page = HostFocus(focus))
+        return_focus_ = page;
+      else if (!HostFocus(return_focus_) || !IsWindowVisible(return_focus_))
+        return_focus_ = HostFocus(target) ? target : parent_;
       if (focus && NativeInputTarget::Contains(focus) && input_.Owns(focus) &&
           !GetCapture())
-        SetFocus(parent_);
+        SetFocus(return_focus_);
     }
   }
 
@@ -1924,19 +1976,61 @@ class WinUIShellView final : public ShellView {
             layout_.toolbar_hover.Contains(point));
   }
   void QueueContextMenuScrollDismissal(POINT screen) {
-    if (scroll_dismiss_queued_ || !presented_)
+    if (scroll_dismiss_queued_ || !CanHandleDeferredMenuInput())
       return;
     const auto generation = menu_.ContextMenuGeneration();
     const auto folder = tabs_.OpenFolderMenu();
     if (!generation && !folder)
       return;
-    if (!ScreenToClient(parent_, &screen))
+    if (WheelInsideMenu(screen))
       return;
+    scroll_dismiss_queued_ = true;
+    const auto interaction = input_interaction_;
+    const auto focus_generation = focus_.generation();
+    PostTask([this, generation, folder, interaction, focus_generation, screen] {
+      scroll_dismiss_queued_ = false;
+      if (interaction != input_interaction_ ||
+          focus_generation != focus_.generation() ||
+          !CanHandleDeferredMenuInput() || WheelInsideMenu(screen))
+        return;
+      if (generation)
+        menu_.DismissContextMenu(*generation);
+      if (interaction == input_interaction_ &&
+          focus_generation == focus_.generation() &&
+          CanHandleDeferredMenuInput() && folder &&
+          tabs_.OpenFolderMenu() == folder)
+        folder.Hide();
+    });
+  }
+
+  bool CanHandleDeferredMenuInput() const noexcept {
+    return presented_ && input_.Owns(GetForegroundWindow()) && !composing_ &&
+           !url_drag_active_ && !pointer_down_ && !GetCapture() &&
+           GetKeyState(VK_LBUTTON) >= 0 && GetKeyState(VK_RBUTTON) >= 0 &&
+           GetKeyState(VK_MBUTTON) >= 0 && GetKeyState(VK_XBUTTON1) >= 0 &&
+           GetKeyState(VK_XBUTTON2) >= 0;
+  }
+
+  bool WheelInsideMenu(POINT screen) {
+    const auto roots = NativeInputTarget::Roots();
+    const HWND hit = WindowFromPoint(screen);
+    const HWND hit_root = GetAncestor(hit, GA_ROOT);
+    // A windowed menu can sit above its XAML owner before it has usable
+    // presenter bounds. Protect its native target without exempting the
+    // whole steady island or another registered window.
+    if (hit_root && hit_root != parent_ && input_.Owns(hit_root) &&
+        GetWindow(hit_root, GW_OWNER) &&
+        std::ranges::none_of(roots, [hit_root](const auto& target) {
+          return GetAncestor(target.window, GA_ROOT) == hit_root;
+        }))
+      return true;
+    if (!ScreenToClient(parent_, &screen))
+      return true;
     const Point point{static_cast<float>(screen.x) / scale_,
                       static_cast<float>(screen.y) / scale_};
-    if (generation && menu_.Contains(point))
-      return;
-    for (const auto& target : NativeInputTarget::Roots()) {
+    if (menu_.Contains(point))
+      return true;
+    for (const auto& target : roots) {
       if (!input_.Owns(target.window))
         continue;
       if (const auto root = target.XamlRoot())
@@ -1944,16 +2038,9 @@ class WinUIShellView final : public ShellView {
              media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root))
           if (const auto presenter = FindMenuPresenter(popup.Child());
               presenter && context_.bounds(presenter).Contains(point))
-            return;
+            return true;
     }
-    scroll_dismiss_queued_ = true;
-    PostTask([this, generation, folder] {
-      scroll_dismiss_queued_ = false;
-      if (generation)
-        menu_.DismissContextMenu(*generation);
-      if (folder && tabs_.OpenFolderMenu() == folder)
-        folder.Hide();
-    });
+    return false;
   }
 
   void QueueHoverRefresh() {
@@ -2276,6 +2363,7 @@ class WinUIShellView final : public ShellView {
   bool sidebar_hovered_ = false, toolbar_hovered_ = false;
   bool hover_refresh_queued_ = false;
   bool scroll_dismiss_queued_ = false;
+  std::uint64_t input_interaction_ = 0;
   bool focus_return_queued_ = false;
   bool modal_open_ = false, composing_ = false, pointer_down_ = false;
   FocusOwnership focus_;
@@ -2313,6 +2401,8 @@ class WinUIShellView final : public ShellView {
   std::unique_ptr<BoostEditor> boost_editor_;
   std::unique_ptr<SplitChooser> split_chooser_;
   std::uint32_t shown_menu_request_ = 0;
+  std::uint32_t menu_source_request_ = 0;
+  bool menu_source_closing_ = false;
   std::uint64_t tab_rename_request_ = 0;
   std::unique_ptr<DownloadArrival> download_arrival_;
   std::uint64_t download_start_serial_ = 0;

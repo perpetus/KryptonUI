@@ -53,7 +53,7 @@ NativeRow RowFor(const MenuItem& item) {
 bool SameItem(const MenuItem& previous, const MenuItem& next) {
   if (RowFor(previous) != RowFor(next))
     return false;
-  // A Chromium republication can renumber transport commands. Source command
+  // A menu refresh can renumber transport commands. Source command
   // ids identify the surviving native row, while its handler uses the newest
   // transport id. Separators have no command and are matched in order.
   if (RowFor(next) == NativeRow::kSeparator)
@@ -150,7 +150,8 @@ std::optional<std::uint64_t> MenuPresenter::ContextMenuGeneration() const {
     case MenuKind::kAction:
     case MenuKind::kDownload:
     case MenuKind::kLibraryItem:
-      if (IsOpen())
+      if ((menu_open_ && menu_opened_for_input_) ||
+          (app_menu_ && app_menu_->HasOpened()))
         return menu_generation_;
       break;
     default:
@@ -182,12 +183,7 @@ bool MenuPresenter::Contains(Point point) const noexcept try {
     const auto child = FindMenuPresenter(popup.Child());
     if (!child)
       continue;
-    const auto bounds = child.TransformToVisual(nullptr).TransformBounds(
-        {0, 0, static_cast<float>(child.ActualWidth()),
-         static_cast<float>(child.ActualHeight())});
-    if (Rect{bounds.X + owner_bounds_.x, bounds.Y + owner_bounds_.y,
-             bounds.Width, bounds.Height}
-            .Contains(point))
+    if (context_.bounds(child).Contains(point))
       return true;
   }
   return false;
@@ -213,6 +209,7 @@ void MenuPresenter::Close(bool release) noexcept {
   if (app_menu_)
     app_menu_->Close(release);
   const bool notify = std::exchange(menu_open_, false);
+  menu_opened_for_input_ = false;
   menu_opened_.revoke();
   menu_closed_.revoke();
   try {
@@ -433,14 +430,20 @@ void MenuPresenter::ShowMenu(std::uint32_t request_id,
   menu_open_ = true;
   menu_glass_layout_ = menu_owner_.LayoutUpdated(
       winrt::auto_revoke, [this](auto&&, auto&&) { RefreshGlassMenus(); });
-  menu_opened_ = menu_.Opened(winrt::auto_revoke,
-                              [this](auto&&, auto&&) { RefreshGlassMenus(); });
   const auto generation = ++menu_generation_;
+  menu_opened_ =
+      menu_.Opened(winrt::auto_revoke, [this, generation](auto&&, auto&&) {
+        if (generation != menu_generation_)
+          return;
+        menu_opened_for_input_ = true;
+        RefreshGlassMenus();
+      });
   menu_closed_ = menu_.Closed(
       winrt::auto_revoke, [this, request_id, generation](auto&&, auto&&) {
         if (generation != menu_generation_ || request_id != menu_request_)
           return;
         menu_open_ = false;
+        menu_opened_for_input_ = false;
         ClearGlassMenus();
         context_.delegate.OnMenuClosed(request_id);
         if (generation == menu_generation_ && request_id == menu_request_)

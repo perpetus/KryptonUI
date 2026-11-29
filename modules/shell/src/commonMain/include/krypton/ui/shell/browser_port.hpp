@@ -133,6 +133,7 @@ class BrowserPort {
   [[nodiscard]] bool CanEditWorkspaces() const noexcept;
   [[nodiscard]] bool CanSetTabIcon() const noexcept;
   [[nodiscard]] bool CanRenameTabs() const noexcept;
+  [[nodiscard]] bool CanRequestTabRename() const noexcept;
   [[nodiscard]] bool RenameTab(TabId tab, std::string_view title) const;
   void RequestTabRename(TabId tab) const;
   [[nodiscard]] bool CanResetPinnedTabs() const noexcept;

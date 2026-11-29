@@ -304,6 +304,7 @@ class Shell final : public ShellViewDelegate {
                                                  std::string_view title);
   bool OnTabRenameSubmitted(TabId tab, std::string_view title) override;
   void OnTabRenameRequested(TabId tab) override;
+  void OnTabRenameInteractionChanged() override;
   [[nodiscard]] bool CanResetPinnedTabs() const noexcept override;
   void OnPinnedTabReset(TabId tab) override;
   [[nodiscard]] bool CanPromoteQuickWindow() const noexcept override;
@@ -444,6 +445,8 @@ class Shell final : public ShellViewDelegate {
     MenuKind kind;
   };
   std::unordered_map<std::uint32_t, MenuAnchor> menu_anchors_;
+  std::unordered_map<TabId, std::uint64_t> gesture_tab_renames_;
+  std::uint64_t tab_rename_interaction_ = 0;
   std::uint32_t next_menu_request_ = 1;
   std::uint32_t dictation_request_ = 0, next_dictation_request_ = 0;
   std::uint32_t dictation_edit_request_ = 0;

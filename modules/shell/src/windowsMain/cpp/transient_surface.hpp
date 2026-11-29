@@ -13,7 +13,7 @@ namespace kr::win {
 // the child site affects only siblings in this browser window.
 class TransientSurface {
  public:
-  enum class Input { kInteractive, kPassThrough };
+  enum class Input { kInteractive, kShellManaged, kPassThrough };
   explicit TransientSurface(HWND parent, Input input = Input::kInteractive)
       : parent_(parent), input_(input) {}
   ~TransientSurface();

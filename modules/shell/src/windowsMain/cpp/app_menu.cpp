@@ -22,7 +22,7 @@ using namespace controls;
 
 namespace {
 // Translation panel controls keep the menu's backdrop in every state. The
-// outline alone shows Zen's dropdown, button and message-box layout.
+// The outline defines the dropdown, button and message-box boundaries.
 void Outline(const Button& button, const Brushes& brushes) {
   button.BorderThickness(UniformThickness(kTokens.translation.border_width));
   const auto resources = button.Resources();
@@ -45,7 +45,9 @@ std::string_view SubviewTitle(const MenuItem& item, bool translation) {
 AppMenuPresenter::AppMenuPresenter(HWND parent,
                                    ViewContext& context,
                                    Task on_closed)
-    : context_(context), on_closed_(std::move(on_closed)), island_(parent) {
+    : context_(context),
+      on_closed_(std::move(on_closed)),
+      island_(parent, TransientSurface::Input::kShellManaged) {
   context_.brushes.Install(content_);
   // Disabled rows and status lines stay on the menu's own backdrop. Without
   // this, WinUI's default disabled fill draws a lighter box behind them.
@@ -74,10 +76,12 @@ AppMenuPresenter::AppMenuPresenter(HWND parent,
   // Use the native windowed-popup target for system materials. Reposition()
   // still constrains the panel to the browser's client viewport.
   popup_.ShouldConstrainToRootBounds(false);
-  closed_ = popup_.Closed(winrt::auto_revoke, [this](auto&&, auto&&) {
-    if (open_ && opened_ && !popup_.IsOpen())
-      Close();
-  });
+  closed_ = popup_.Closed(
+      winrt::auto_revoke,
+      [this, weak = std::weak_ptr(lifetime_)](auto&&, auto&&) {
+        if (!weak.expired() && open_ && opened_ && !popup_.IsOpen())
+          Close();
+      });
   popup_opened_ = popup_.Opened(winrt::auto_revoke, [this](auto&&, auto&&) {
     if (open_ && popup_.IsOpen()) {
       opened_ = true;
@@ -331,8 +335,8 @@ Button AppMenuPresenter::Command(const MenuItem& item,
     Grid row;
     const bool status = item.type != MenuItemType::kTitle && item.metadata &&
                         !item.metadata->secondary_label.empty();
-    // Translation notices are titled rows with a glyph: Zen's bordered
-    // message box. Its other rows have no icon column, as in Zen's panel.
+    // Translation notices are bordered title rows with a glyph. The other
+    // translation rows omit the icon column.
     const bool callout =
         translation_ && item.type == MenuItemType::kTitle && icon;
     const bool flush = translation_ && !icon;
@@ -432,7 +436,7 @@ Button AppMenuPresenter::Command(const MenuItem& item,
 
 void AppMenuPresenter::Row(const MenuItem& item) {
   if (translation_ && item.type == MenuItemType::kTitle && item.glyph.empty()) {
-    // Zen labels each dropdown above it. The dropdown's accessible name
+    // Each dropdown has a label above it. Its accessible name
     // already includes this caption, so assistive technology skips it.
     const auto& tr = kTokens.translation;
     auto caption =
@@ -711,7 +715,7 @@ void AppMenuPresenter::Footer(const MenuItem& item) {
   const auto& t = kTokens.site_data_menu;
   const auto& children = tree_.menus[item.submenu];
   if (translation_) {
-    // Zen's panel footer: no rule, buttons grouped at the end and the default
+    // Group footer buttons at the end without a divider, with the default
     // action last. The default is marked by weight, not a different fill.
     StackPanel group;
     group.Orientation(Orientation::Horizontal);

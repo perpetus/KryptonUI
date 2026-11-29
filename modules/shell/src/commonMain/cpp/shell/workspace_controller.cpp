@@ -51,6 +51,13 @@ Result<void> Shell::ShowTabIconEditor(TabId tab, std::string_view glyph) {
   return {};
 }
 Result<void> Shell::ShowTabRenameEditor(TabId tab, std::string_view title) {
+  if (const auto pending = gesture_tab_renames_.find(tab);
+      pending != gesture_tab_renames_.end()) {
+    const auto generation = pending->second;
+    gesture_tab_renames_.erase(pending);
+    if (generation != tab_rename_interaction_)
+      return {};
+  }
   if (!browser_.CanRenameTabs())
     return Fail(ErrorCode::kUnsupported, "Host cannot rename tabs");
   if (OnboardingActive() || !store_.FindTab(tab) || title.contains('\0'))
@@ -77,8 +84,14 @@ bool Shell::OnTabRenameSubmitted(TabId tab, std::string_view title) {
 void Shell::OnTabRenameRequested(TabId tab) {
   if (const auto* split = store_.SplitForTab(tab))
     tab = split->active;
-  if (store_.FindTab(tab))
+  if (store_.FindTab(tab) && browser_.CanRequestTabRename() &&
+      gesture_tab_renames_.try_emplace(tab, tab_rename_interaction_).second)
     browser_.RequestTabRename(tab);
+}
+
+void Shell::OnTabRenameInteractionChanged() {
+  ++tab_rename_interaction_;
+  view_->CancelPendingTabRename();
 }
 
 bool Shell::CanResetPinnedTabs() const noexcept {

@@ -179,6 +179,9 @@ void TabList::ShowFolderMenu(TabRow& row) {
   const auto folder = context_.delegate.OnFolderRequested(row.folder);
   if (!folder)
     return;
+  context_.delegate.OnTabRenameInteractionChanged();
+  CancelRenameGesture();
+  CloseTabRenameEditor();
   const auto folder_id = row.folder;
   row.folder_clicks.clear();
   row.folder_menu = controls::MenuFlyout();
@@ -354,8 +357,22 @@ void TabList::ShowFolderMenu(TabRow& row) {
     live.Items().Append(controls::MenuFlyoutSeparator());
     live.Items().Append(filters);
   }
+  const auto lifetime = std::weak_ptr(lifetime_);
+  const auto flyout = winrt::make_weak(row.folder_menu);
+  row.folder_menu_opened = row.folder_menu.Opened(
+      winrt::auto_revoke, [this, lifetime, flyout](auto&&, auto&&) {
+        if (!lifetime.expired())
+          active_folder_menu_ = flyout;
+      });
+  row.folder_menu_closed = row.folder_menu.Closed(
+      winrt::auto_revoke, [this, lifetime, flyout](auto&&, auto&&) {
+        if (lifetime.expired())
+          return;
+        if (active_folder_menu_.get() == flyout.get())
+          active_folder_menu_ = {};
+        context_.hover_changed();
+      });
   row.folder_menu.ShowAt(row.background);
-  active_folder_menu_ = winrt::make_weak(row.folder_menu);
 }
 
 controls::MenuFlyout TabList::OpenFolderMenu() const {

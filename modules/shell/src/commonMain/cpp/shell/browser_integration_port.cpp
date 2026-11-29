@@ -97,9 +97,13 @@ bool BrowserPort::RenameTab(TabId tab, std::string_view title) const {
          table_.rename_tab(table_.self, tab.value,
                            {title.data(), title.size()}) == KR_OK;
 }
+bool BrowserPort::CanRequestTabRename() const noexcept {
+  return CanRenameTabs() &&
+         KR_HAS_SLOT(&table_, KrBrowser, request_tab_rename) &&
+         table_.request_tab_rename;
+}
 void BrowserPort::RequestTabRename(TabId tab) const {
-  if (KR_HAS_SLOT(&table_, KrBrowser, request_tab_rename) &&
-      table_.request_tab_rename)
+  if (CanRequestTabRename())
     table_.request_tab_rename(table_.self, tab.value);
 }
 bool BrowserPort::CanResetPinnedTabs() const noexcept {

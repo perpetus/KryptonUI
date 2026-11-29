@@ -97,6 +97,7 @@ class MenuPresenter {
   std::vector<controls::MenuFlyoutPresenter> glass_menus_, seen_glass_menus_;
   bool refreshing_glass_ = false;
   bool menu_open_ = false;
+  bool menu_opened_for_input_ = false;
   std::uint32_t menu_request_ = 0;
   std::uint64_t menu_generation_ = 0;
   MenuKind kind_ = MenuKind::kApp;
