@@ -1,9 +1,14 @@
 #include "library_visuals.hpp"
 
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
+#include <winrt/Windows.Graphics.Imaging.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Storage.h>
 
+#include <cmath>
 #include <format>
 #include <limits>
 #include <numbers>
@@ -12,6 +17,13 @@
 namespace kr::win {
 namespace {
 constexpr auto& kStack = design::kTokens.download_stack;
+using winrt::Windows::ApplicationModel::DataTransfer::DataPackageOperation;
+
+bool DownloadPrimaryHeld() noexcept {
+  const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+  return GetAsyncKeyState(swapped ? VK_RBUTTON : VK_LBUTTON) < 0 &&
+         GetAsyncKeyState(swapped ? VK_LBUTTON : VK_RBUTTON) >= 0;
+}
 
 shapes::Path LoadPath(const design::icons::Icon& icon) {
   const auto markup = std::format(
@@ -98,8 +110,18 @@ DownloadBadge::DownloadBadge(ViewContext& context) : context_(context) {
   picture_.Height(picture_size);
   picture_.CornerRadius(
       UniformCorners(kStack.badge_radius * kStack.badge_scale));
-  picture_brush_.Stretch(media::Stretch::UniformToFill);
+  picture_brush_.Stretch(media::Stretch::Uniform);
   picture_.Background(picture_brush_);
+  picture_.UseLayoutRounding(true);
+  picture_loaded_ = root_.Loaded(winrt::auto_revoke, [this](auto&&, auto&&) {
+    if (const auto root = root_.XamlRoot())
+      picture_scale_changed_ = root.Changed(
+          winrt::auto_revoke, [this](auto&&, auto&&) { SizePicture(); });
+    SizePicture();
+  });
+  picture_unloaded_ = root_.Unloaded(
+      winrt::auto_revoke,
+      [this](auto&&, auto&&) { picture_scale_changed_.revoke(); });
   placeholder_.Width(picture_size);
   placeholder_.Height(picture_size);
   placeholder_.CornerRadius(picture_.CornerRadius());
@@ -163,6 +185,30 @@ void DownloadBadge::SetCompact(bool compact) {
                                     : xaml::HorizontalAlignment::Left);
 }
 
+void DownloadBadge::SizePicture() {
+  const auto bitmap =
+      picture_brush_.ImageSource().try_as<media::Imaging::WriteableBitmap>();
+  const auto root = root_.XamlRoot();
+  if (!bitmap || !root || root.RasterizationScale() <= 0)
+    return;
+  const auto scale = root.RasterizationScale();
+  const auto max_pixels =
+      std::floor(kStack.badge_size * kStack.badge_scale * scale);
+  const auto size =
+      std::min(max_pixels, static_cast<double>(std::min(
+                               bitmap.PixelWidth(), bitmap.PixelHeight()))) /
+      scale;
+  if (picture_.Width() != size) {
+    picture_.Width(size);
+    picture_.Height(size);
+    const auto margin = picture_.Margin();
+    picture_.Margin(
+        {compact_ ? 0
+                  : kStack.badge_margin_start + (kStack.badge_size - size) / 2,
+         margin.Top, margin.Right, margin.Bottom});
+  }
+}
+
 void DownloadBadge::Update(const DownloadVm& download,
                            const LibraryPaletteVm& palette,
                            const media::ImageSource& picture) {
@@ -178,8 +224,10 @@ void DownloadBadge::Update(const DownloadVm& download,
   show(picture_, !is_pending_ && has_picture_);
   show(placeholder_, !is_pending_ && !has_picture_);
   if (!is_pending_) {
-    if (has_picture_ && picture_brush_.ImageSource() != picture)
+    if (has_picture_ && picture_brush_.ImageSource() != picture) {
       picture_brush_.ImageSource(picture);
+      SizePicture();
+    }
     return;
   }
   const auto badge = context_.brushes.For(palette.badge);
@@ -254,29 +302,93 @@ DownloadEntry::DownloadEntry(
     root_.Background(context_.brushes.transparent);
     Refresh();
   });
-  const auto cancel_press = [this](auto&&, auto&&) {
+  canceled_ = xaml::Input::PointerEventHandler(
+      [this](auto&&, auto&&) { CancelPress(); });
+  // Implicit release after a completed click must leave Tapped eligible.
+  capture_lost_ = xaml::Input::PointerEventHandler([this](auto&&, auto&&) {
     pressed_ = {};
-    released_ = {};
-  };
-  canceled_ = root_.PointerCanceled(winrt::auto_revoke, cancel_press);
-  // Implicit capture can end between PointerReleased and Tapped. A completed
-  // press/release remains eligible; a lost in-progress press does not.
-  capture_lost_ = root_.PointerCaptureLost(
-      winrt::auto_revoke, [this](auto&&, auto&&) { pressed_ = {}; });
-  unloaded_ = root_.Unloaded(winrt::auto_revoke, cancel_press);
-  pressed_event_ = root_.PointerPressed(
+    if (context_.download_press == this)
+      context_.download_press = nullptr;
+    if (std::exchange(drag_pointer_, nullptr))
+      ++drag_generation_;
+  });
+  unloaded_ = root_.Unloaded(winrt::auto_revoke, [this](auto&&, auto&&) {
+    CancelPress();
+    CancelFileDrag();
+  });
+  file_drag_starting_ = root_.DragStarting(
       winrt::auto_revoke,
-      [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
-        pressed_ = {};
-        released_ = {};
-        if (id_ && can_open_ &&
-            !IsWithin(args.OriginalSource(), action_->control)) {
-          pressed_ = id_;
-          pressed_pointer_ = args.Pointer().PointerId();
+      [this](auto&&, const xaml::DragStartingEventArgs& args) {
+        if (!starting_file_drag_ || drag_path_.empty()) {
+          args.Cancel(true);
+          return;
         }
+        args.AllowedOperations(DataPackageOperation::Copy);
+        args.Data().RequestedOperation(DataPackageOperation::Copy);
+        const auto path = winrt::to_hstring(drag_path_);
+        const auto deferral = args.GetDeferral();
+        PrepareFileDrag(this, lifetime_, id_, path, args, deferral);
       });
-  released_event_ = root_.PointerReleased(
+  file_drop_completed_ = root_.DropCompleted(
       winrt::auto_revoke,
+      [this](auto&&, const xaml::DropCompletedEventArgs& args) {
+        context_.download_drag_trace(args.DropResult() ==
+                                             DataPackageOperation::None
+                                         ? DownloadDragTrace::kDropCanceled
+                                         : DownloadDragTrace::kDropAccepted);
+      });
+  pressed_event_ = xaml::Input::PointerEventHandler(
+      [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
+        CancelPress();
+        if (!id_ || !can_open_ ||
+            IsWithin(args.OriginalSource(), action_->control))
+          return;
+        const auto point = args.GetCurrentPoint(root_);
+        using winrt::Microsoft::UI::Input::PointerDeviceType;
+        using winrt::Microsoft::UI::Input::PointerUpdateKind;
+        const auto device = args.Pointer().PointerDeviceType();
+        const bool mouse = device == PointerDeviceType::Mouse ||
+                           device == PointerDeviceType::Touchpad;
+        const auto update = point.Properties().PointerUpdateKind();
+        if (mouse && update != PointerUpdateKind::LeftButtonPressed &&
+            (update != PointerUpdateKind::RightButtonPressed ||
+             !GetSystemMetrics(SM_SWAPBUTTON) || !DownloadPrimaryHeld()))
+          return;
+        if (auto* previous = context_.download_press)
+          previous->CancelPress();
+        context_.download_press = this;
+        pressed_ = id_;
+        pressed_pointer_ = args.Pointer().PointerId();
+        if (!mouse)
+          return;
+        if (drag_path_.empty()) {
+          context_.download_drag_trace(DownloadDragTrace::kIneligible);
+          return;
+        }
+        if (!DownloadPrimaryHeld()) {
+          context_.download_drag_trace(DownloadDragTrace::kButtonChanged);
+          return;
+        }
+        const auto generation = context_.download_drag_generation();
+        if (!generation) {
+          context_.download_drag_trace(DownloadDragTrace::kSurfaceChanged);
+          return;
+        }
+        if (!root_.CapturePointer(args.Pointer())) {
+          context_.download_drag_trace(DownloadDragTrace::kCaptureFailed);
+          return;
+        }
+        drag_pointer_ = args.Pointer();
+        drag_origin_ = point.Position();
+        drag_press_generation_ = generation->first;
+        context_.download_drag_trace(DownloadDragTrace::kArmed);
+      });
+  moved_ = xaml::Input::PointerEventHandler(
+      [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
+        DragMoved(args);
+      });
+
+  released_event_ = xaml::Input::PointerEventHandler(
       [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
         const auto pressed = std::exchange(pressed_, DownloadId{});
         const auto at = args.GetCurrentPoint(root_).Position();
@@ -286,7 +398,21 @@ DownloadEntry::DownloadEntry(
             at.Y >= 0 && at.X < root_.ActualWidth() &&
             at.Y < root_.ActualHeight())
           released_ = pressed;
+        if (args.Pointer().PointerId() == pressed_pointer_)
+          CancelDrag();
       });
+  // Stay on the row's routed input path even when a container handles
+  // the event. The row only consumes movement after crossing the threshold.
+  root_.AddHandler(xaml::UIElement::PointerPressedEvent(),
+                   winrt::box_value(pressed_event_), true);
+  root_.AddHandler(xaml::UIElement::PointerMovedEvent(),
+                   winrt::box_value(moved_), true);
+  root_.AddHandler(xaml::UIElement::PointerReleasedEvent(),
+                   winrt::box_value(released_event_), true);
+  root_.AddHandler(xaml::UIElement::PointerCanceledEvent(),
+                   winrt::box_value(canceled_), true);
+  root_.AddHandler(xaml::UIElement::PointerCaptureLostEvent(),
+                   winrt::box_value(capture_lost_), true);
   tapped_ = root_.Tapped(
       winrt::auto_revoke,
       [this](auto&&, const xaml::Input::TappedRoutedEventArgs& args) {
@@ -298,8 +424,7 @@ DownloadEntry::DownloadEntry(
   context_menu_ = root_.RightTapped(
       winrt::auto_revoke,
       [this](auto&&, const xaml::Input::RightTappedRoutedEventArgs& args) {
-        pressed_ = {};
-        released_ = {};
+        CancelPress();
         if (!id_)
           return;
         context_.request_menu(
@@ -310,6 +435,24 @@ DownloadEntry::DownloadEntry(
   if (library_row)
     root_.Margin({0, 0, 0, kStack.entry_gap});
   SetText({});
+}
+
+DownloadEntry::~DownloadEntry() {
+  file_drag_starting_.revoke();
+  file_drop_completed_.revoke();
+  lifetime_.reset();
+  CancelFileDrag();
+  root_.RemoveHandler(xaml::UIElement::PointerPressedEvent(),
+                      winrt::box_value(pressed_event_));
+  root_.RemoveHandler(xaml::UIElement::PointerMovedEvent(),
+                      winrt::box_value(moved_));
+  root_.RemoveHandler(xaml::UIElement::PointerReleasedEvent(),
+                      winrt::box_value(released_event_));
+  root_.RemoveHandler(xaml::UIElement::PointerCanceledEvent(),
+                      winrt::box_value(canceled_));
+  root_.RemoveHandler(xaml::UIElement::PointerCaptureLostEvent(),
+                      winrt::box_value(capture_lost_));
+  CancelDrag();
 }
 
 void DownloadEntry::SetText(UiTextView text) {
@@ -341,11 +484,13 @@ void DownloadEntry::SetActionSpaceReserved(bool reserved) {
 void DownloadEntry::Update(const DownloadVm& download,
                            const LibraryPaletteVm& palette,
                            const media::ImageSource& picture) {
-  if (id_ != download.id) {
-    pressed_ = {};
-    released_ = {};
+  if (id_ != download.id || drag_path_ != download.drag_path) {
+    CancelPress();
+    CancelFileDrag();
+    drag_path_ = download.drag_path;
   }
   id_ = download.id;
+  drag_picture_ = picture.try_as<media::Imaging::WriteableBitmap>();
   can_open_ = download.can_open;
   can_cancel_ = download.can_cancel;
   can_show_ = download.can_show;
@@ -360,6 +505,210 @@ void DownloadEntry::Update(const DownloadVm& download,
   if (subtitle_.Text() != status)
     subtitle_.Text(status);
   Refresh();
+}
+
+void DownloadEntry::CancelPress() {
+  pressed_ = {};
+  released_ = {};
+  CancelDrag();
+}
+
+void DownloadEntry::CancelDrag() {
+  if (context_.download_press == this)
+    context_.download_press = nullptr;
+  ++drag_generation_;
+  if (const auto pointer = std::exchange(drag_pointer_, nullptr))
+    root_.ReleasePointerCapture(pointer);
+}
+
+void DownloadEntry::CancelFileDrag() noexcept try {
+  if (file_drag_ && file_drag_.Status() == foundation::AsyncStatus::Started) {
+    context_.download_drag_trace(DownloadDragTrace::kSourceCanceled);
+    file_drag_.Cancel();
+  }
+} catch (...) {
+}
+
+winrt::fire_and_forget DownloadEntry::PrepareFileDrag(
+    DownloadEntry* row,
+    std::weak_ptr<int> alive,
+    DownloadId id,
+    winrt::hstring path,
+    xaml::DragStartingEventArgs args,
+    xaml::DragOperationDeferral deferral) {
+  using namespace winrt::Windows::Storage;
+  using namespace winrt::Windows::Graphics::Imaging;
+  auto trace = DownloadDragTrace::kStorageUnavailable;
+  try {
+    const auto interaction = row->context_.download_drag_generation();
+    const auto root = row->root_.XamlRoot();
+    const auto file = co_await StorageFile::GetFileFromPathAsync(path);
+    if (!alive.expired() && interaction &&
+        interaction == row->context_.download_drag_generation() &&
+        (row->starting_file_drag_ ||
+         (row->file_drag_ &&
+          row->file_drag_.Status() == foundation::AsyncStatus::Started)) &&
+        row->id_ == id && row->root_.XamlRoot() == root &&
+        !row->drag_path_.empty() && DownloadPrimaryHeld() &&
+        row->context_.download_drag_owns_input(row->root_)) {
+      auto files = winrt::single_threaded_vector<IStorageItem>();
+      files.Append(file.as<IStorageItem>());
+      args.Data().SetStorageItems(files, true);
+      trace = DownloadDragTrace::kStorageReady;
+      if (const auto& icon = row->drag_picture_) {
+        try {
+          args.DragUI().SetContentFromSoftwareBitmap(
+              SoftwareBitmap::CreateCopyFromBuffer(
+                  icon.PixelBuffer(), BitmapPixelFormat::Bgra8,
+                  icon.PixelWidth(), icon.PixelHeight(),
+                  BitmapAlphaMode::Premultiplied));
+        } catch (...) {
+          // The system's file preview remains available.
+        }
+      }
+    }
+  } catch (...) {
+  }
+  if (!alive.expired())
+    row->context_.download_drag_trace(trace);
+  if (trace != DownloadDragTrace::kStorageReady) {
+    try {
+      args.Cancel(true);
+    } catch (...) {
+    }
+  }
+  try {
+    deferral.Complete();
+  } catch (...) {
+    // The source may have been torn down while the file was resolving.
+  }
+}
+
+winrt::fire_and_forget DownloadEntry::WatchFileDrag(
+    DownloadEntry* row,
+    std::weak_ptr<int> alive,
+    DragOperation operation,
+    std::move_only_function<void()> finish) {
+  try {
+    (void)co_await operation;
+  } catch (...) {
+    if (!alive.expired())
+      row->context_.download_drag_trace(DownloadDragTrace::kDropCanceled);
+  }
+  if (!alive.expired() && row->file_drag_ == operation)
+    row->file_drag_ = nullptr;
+  if (finish)
+    finish();
+}
+
+void DownloadEntry::DragMoved(const xaml::Input::PointerRoutedEventArgs& args) {
+  if (!drag_pointer_ || drag_pointer_.PointerId() != args.Pointer().PointerId())
+    return;
+  const auto point = args.GetCurrentPoint(root_);
+  const auto before_release = context_.download_drag_generation();
+  const bool held = DownloadPrimaryHeld();
+  if (!held || !before_release ||
+      before_release->first != drag_press_generation_) {
+    context_.download_drag_trace(!held ? DownloadDragTrace::kButtonChanged
+                                 : !before_release
+                                     ? DownloadDragTrace::kSurfaceChanged
+                                     : DownloadDragTrace::kInputChanged);
+    pressed_ = {};
+    released_ = {};
+    CancelDrag();
+    return;
+  }
+  const auto root = root_.XamlRoot();
+  if (!root) {
+    context_.download_drag_trace(DownloadDragTrace::kRowChanged);
+    CancelDrag();
+    return;
+  }
+  const auto scale = root.RasterizationScale();
+  const auto dpi =
+      static_cast<UINT>(std::lround(scale * USER_DEFAULT_SCREEN_DPI));
+  const auto position = point.Position();
+  if (std::abs(position.X - drag_origin_.X) * scale <
+          GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
+      std::abs(position.Y - drag_origin_.Y) * scale <
+          GetSystemMetricsForDpi(SM_CYDRAG, dpi))
+    return;
+
+  pressed_ = {};
+  released_ = {};
+  CancelDrag();
+  hovered_ = false;
+  root_.Background(context_.brushes.transparent);
+  Refresh();
+  args.Handled(true);
+
+  const auto interaction = context_.download_drag_generation();
+  if (interaction != before_release) {
+    context_.download_drag_trace(interaction && interaction->first !=
+                                                    before_release->first
+                                     ? DownloadDragTrace::kInputChanged
+                                     : DownloadDragTrace::kSurfaceChanged);
+    return;
+  }
+  const auto generation = drag_generation_;
+  const auto id = id_;
+  const std::weak_ptr<int> weak = lifetime_;
+  const auto queued = root_.DispatcherQueue().TryEnqueue(
+      [this, weak, root, generation, interaction, id, point] {
+        if (weak.expired())
+          return;
+        if (generation != drag_generation_ || id != id_ || !root_.IsLoaded() ||
+            root_.XamlRoot() != root) {
+          context_.download_drag_trace(DownloadDragTrace::kRowChanged);
+          return;
+        }
+        if (drag_path_.empty()) {
+          context_.download_drag_trace(DownloadDragTrace::kIneligible);
+          return;
+        }
+        if (const auto current = context_.download_drag_generation();
+            current != interaction) {
+          context_.download_drag_trace(
+              current && current->first != interaction->first
+                  ? DownloadDragTrace::kInputChanged
+                  : DownloadDragTrace::kSurfaceChanged);
+          return;
+        }
+        if ((bounds_ ? bounds_(root_) : context_.bounds(root_)).empty()) {
+          context_.download_drag_trace(DownloadDragTrace::kBoundsEmpty);
+          return;
+        }
+        if (!DownloadPrimaryHeld()) {
+          context_.download_drag_trace(DownloadDragTrace::kButtonChanged);
+          return;
+        }
+        if (!context_.download_drag_owns_input(root_)) {
+          context_.download_drag_trace(DownloadDragTrace::kInputOwnedElsewhere);
+          return;
+        }
+        auto finish = context_.begin_file_drag(root_, [this, weak] {
+          if (!weak.expired())
+            CancelFileDrag();
+        });
+        if (!finish)
+          return;
+        try {
+          starting_file_drag_ = true;
+          file_drag_ = root_.StartDragAsync(point);
+          starting_file_drag_ = false;
+          context_.download_drag_trace(DownloadDragTrace::kStarted);
+          WatchFileDrag(this, weak, file_drag_, std::move(finish));
+        } catch (...) {
+          starting_file_drag_ = false;
+          CancelFileDrag();
+          file_drag_ = nullptr;
+          context_.download_drag_trace(DownloadDragTrace::kDropCanceled);
+          if (finish)
+            finish();
+        }
+      });
+  if (!queued)
+    context_.download_drag_trace(DownloadDragTrace::kQueueFailed);
 }
 
 void DownloadEntry::Refresh() {

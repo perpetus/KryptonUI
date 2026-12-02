@@ -38,7 +38,8 @@ HitThemePoint(const WorkspaceTheme& theme, Point position, float side) noexcept;
                                     ThemeColorMode mode,
                                     float lightness) noexcept;
 [[nodiscard]] bool EditWorkspaceTheme(WorkspaceTheme& theme,
-                                      const ThemeEdit& edit) noexcept;
+                                      const ThemeEdit& edit,
+                                      bool primary_only = false) noexcept;
 [[nodiscard]] Color SampleWorkspaceTheme(const WorkspaceTheme& theme,
                                          bool dark,
                                          Point position) noexcept;

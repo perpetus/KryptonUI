@@ -11,6 +11,9 @@
 
 namespace kr::win {
 
+// SDK caption children are top-level frame siblings of the island host.
+[[nodiscard]] HWND FindSdkCaptionControls(HWND parent) noexcept;
+
 class IslandInputHost;
 
 // Each retained island has its own coordinate space and popup collection.
@@ -24,6 +27,8 @@ struct NativeInputRoot {
       root_ = element.XamlRoot();
     return root_;
   }
+  [[nodiscard]] bool Owns(HWND candidate) const noexcept;
+
   HWND window = nullptr;
   winrt::Microsoft::UI::Xaml::FrameworkElement element{nullptr};
 
@@ -48,7 +53,7 @@ class NativeInputTarget {
   // borderless child parent so browser caption input cannot seed their replay
   // caches, including while an island is hidden. Coordinates stay client-local.
   [[nodiscard]] Result<HWND> IslandParent(HWND browser);
-  void Raise() const noexcept;
+  HWND Raise() const noexcept;
   void Reset() noexcept;
   [[nodiscard]] HWND Window() const noexcept { return window_; }
   [[nodiscard]] bool Owns(HWND window) const noexcept;

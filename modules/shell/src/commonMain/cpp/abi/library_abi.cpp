@@ -62,10 +62,15 @@ void FillLibraryUi(KrShellUI& ui) noexcept {
       if (!item || !KR_HAS_FIELD(item, KrDownload, icon) ||
           !Valid(item->file_name) || !Valid(item->status))
         return Fail(ErrorCode::kInvalidArgument, "Incomplete download");
+      const auto path =
+          KR_HAS_FIELD(item, KrDownload, file_path) ? item->file_path : KrStr{};
+      if (!Valid(path))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid download path");
       return From(self).UpsertDownload(
           {DownloadId{item->id}, static_cast<DownloadState>(item->state),
            Flags<DownloadFlag>::FromBits(item->flags), item->progress,
-           Copy(item->file_name), Copy(item->status), ImageId{item->icon}});
+           Copy(item->file_name), Copy(item->status), ImageId{item->icon},
+           Copy(path)});
     });
   };
   ui.remove_download = [](void* self, KrDownloadId id) noexcept {

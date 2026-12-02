@@ -89,8 +89,10 @@ void Brushes::Apply(const ThemeVm& theme) {
   auto chrome_secondary = subdued;
   auto chrome_symbol = contrast ? foreground : Color{palette.icon};
   auto chrome_field = field;
-  if (!theme.dark && !contrast && theme.workspace_theme &&
-      theme.workspace_theme->point_count) {
+  if (IsNativeWindowMaterial(theme.window_material)) {
+    chrome_secondary = chrome_symbol = chrome_foreground;
+  } else if (!theme.dark && !contrast && theme.workspace_theme &&
+             theme.workspace_theme->point_count) {
     const auto& light = kTokens.light_chrome;
     const auto ink =
         LightChromeInk(*theme.workspace_theme, theme.accent.WithAlpha(255));

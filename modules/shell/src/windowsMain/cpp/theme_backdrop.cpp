@@ -76,23 +76,33 @@ void ThemeBackdrop::Radial(std::size_t index, const ThemeGradientLayer& value) {
   layer.element.Background(layer.radial);
 }
 
+namespace {
+ThemeGradient GradientOf(const ThemeVm& theme, Rect client) noexcept {
+  if (!theme.workspace_theme)
+    return MakeLinearThemeGradient(theme.gradient_start, theme.gradient_end,
+                                   client);
+  const auto& value = *theme.workspace_theme;
+  std::array<Color, kMaxThemePoints> colors;
+  for (std::size_t i = 0; i < value.point_count; ++i)
+    colors[i] = value.points[i].color;
+  return MakeWorkspaceGradient(std::span{colors}.first(value.point_count),
+                               value.opacity, theme.dark);
+}
+}  // namespace
+
+Color ThemeBackdrop::ColorAt(const ThemeVm& theme,
+                             Rect client,
+                             Point point) noexcept {
+  return SampleThemeGradient(GradientOf(theme, client), client, point);
+}
+
 void ThemeBackdrop::Render(const ThemeVm& theme,
                            Rect client,
                            Rect region,
                            bool high_contrast) {
-  auto gradient =
-      MakeLinearThemeGradient(theme.gradient_start, theme.gradient_end, client);
-  float texture = 0;
-  if (theme.workspace_theme) {
-    const auto& value = *theme.workspace_theme;
-    std::array<Color, kMaxThemePoints> colors;
-    for (std::size_t i = 0; i < value.point_count; ++i)
-      colors[i] = value.points[i].color;
-    gradient = MakeWorkspaceGradient(std::span{colors}.first(value.point_count),
-                                     value.opacity, theme.dark);
-    texture = value.texture;
-  }
-  Render(gradient, texture, client, region, high_contrast);
+  Render(GradientOf(theme, client),
+         theme.workspace_theme ? theme.workspace_theme->texture : 0.0f, client,
+         region, high_contrast);
 }
 
 void ThemeBackdrop::Render(const ThemeGradient& gradient,

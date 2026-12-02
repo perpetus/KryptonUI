@@ -1,5 +1,6 @@
 #include "native_motion.hpp"
 
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
@@ -91,6 +92,58 @@ void NativeMotion::PrepareBackground(const controls::Border& target,
   const auto transition = animate ? hover_ : nullptr;
   if (target.BackgroundTransition() != transition)
     target.BackgroundTransition(transition);
+}
+
+HoverHandle::HoverHandle(bool vertical) : vertical_(vertical) {
+  root_.IsHitTestVisible(false);
+  xaml::Automation::AutomationProperties::SetAccessibilityView(
+      root_, xaml::Automation::Peers::AccessibilityView::Raw);
+  root_.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+  root_.VerticalAlignment(xaml::VerticalAlignment::Top);
+  root_.CornerRadius(UniformCorners(kTokens.window_handles.thickness / 2));
+  root_.Opacity(0);
+}
+
+void HoverHandle::Place(Rect zone) {
+  const auto& style = kTokens.window_handles;
+  const float thickness =
+      std::min(style.thickness, vertical_ ? zone.width : zone.height);
+  const float length =
+      std::max(0.0f, (vertical_ ? zone.height : zone.width) - 2 * style.inset);
+  const float width =
+      vertical_ ? thickness : std::min(length, style.top_max_width);
+  const float height = vertical_ ? length : thickness;
+  const Rect bounds{zone.x + (zone.width - width) / 2,
+                    zone.y + (zone.height - height) / 2, width, height};
+  if (bounds == bounds_)
+    return;
+  bounds_ = bounds;
+  root_.Width(bounds.width);
+  root_.Height(bounds.height);
+  root_.Margin({bounds.x, bounds.y, 0, 0});
+}
+
+void HoverHandle::SetBrush(const xaml::Media::SolidColorBrush& brush) {
+  if (root_.Background() != brush)
+    root_.Background(brush);
+}
+
+void HoverHandle::Show(bool shown, bool animate) {
+  shown = shown && !bounds_.empty();
+  if (shown == shown_ && (!fade_ || animate == animated_))
+    return;
+  if (animate && !fade_) {
+    fade_ = xaml::ScalarTransition();
+    fade_.Duration(Ms(kTokens.motion.fast_ms));
+  }
+  if (animate != animated_) {
+    root_.OpacityTransition(animate ? fade_ : nullptr);
+    animated_ = animate;
+  }
+  if (shown != shown_) {
+    root_.Opacity(shown ? 1.0 : 0.0);
+    shown_ = shown;
+  }
 }
 
 void ContentFade::Play(const xaml::UIElement& target,

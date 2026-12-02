@@ -13,6 +13,7 @@
 #include "krypton/ui/core/env.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/shell/render_stats.hpp"
+#include "native_input.hpp"
 #include "xaml_factory.hpp"
 
 namespace kr::win {
@@ -81,7 +82,8 @@ Result<void> NativeTitleBar::Initialize(HWND parent,
           if (args.DidPresenterChange())
             AllowHostFullscreen();
           PublishMetrics();
-          if (args.DidSizeChange() || args.DidPresenterChange())
+          if (args.DidSizeChange() || args.DidPresenterChange() ||
+              args.DidVisibilityChange())
             PassInputThrough();
         });
     AllowHostFullscreen();
@@ -118,8 +120,9 @@ void NativeTitleBar::Listen(HWND parent,
 }
 
 void NativeTitleBar::Unlisten(void* context) noexcept {
-  std::erase_if(metrics_listeners,
-                [context](const auto& entry) { return entry.context == context; });
+  std::erase_if(metrics_listeners, [context](const auto& entry) {
+    return entry.context == context;
+  });
 }
 
 std::optional<NativeTitleBarMetrics> NativeTitleBar::Current(
@@ -139,10 +142,14 @@ void NativeTitleBar::Reset() noexcept {
                 [this](const auto& entry) { return entry.first == parent_; });
   lifetime_.reset();
   metrics_changed_.Reset();
+  RevokeCaptionInput();
   delegate_ = nullptr;
   try {
-    if (input_ && IsWindow(parent_))
+    if (input_ && IsWindow(parent_)) {
       input_.ClearRegionRects(NonClientRegionKind::Passthrough);
+      if (!applied_caption_.empty())
+        input_.ClearRegionRects(NonClientRegionKind::Caption);
+    }
     if (bar_ && IsWindow(parent_)) {
       bar_.PreferredHeightOption(previous_height_);
       bar_.ExtendsContentIntoTitleBar(previous_extended_);
@@ -164,6 +171,11 @@ void NativeTitleBar::Reset() noexcept {
   bar_ = nullptr;
   input_ = nullptr;
   standard_metrics_ = {};
+  measured_ = false;
+  caption_regions_.clear();
+  passthrough_regions_.clear();
+  applied_caption_.clear();
+  applied_passthrough_.clear();
   caption_visible_ = true;
   window_ = nullptr;
   previous_dark_.reset();
@@ -189,16 +201,23 @@ void NativeTitleBar::SetScale(float scale) {
   if (scale_ != scale) {
     scale_ = scale;
     PublishMetrics();
+    PassInputThrough();
   }
 }
 
 Result<void> NativeTitleBar::SetCaptionVisible(bool visible) noexcept {
-  if (!bar_ || caption_visible_ == visible)
+  if (!bar_)
     return {};
   try {
-    bar_.PreferredHeightOption(
-        visible ? windowing::TitleBarHeightOption::Standard
-                : windowing::TitleBarHeightOption::Collapsed);
+    const auto height = visible ? windowing::TitleBarHeightOption::Standard
+                                : windowing::TitleBarHeightOption::Collapsed;
+    if (bar_.PreferredHeightOption() == height && caption_visible_ == visible &&
+        bar_.ExtendsContentIntoTitleBar())
+      return {};
+    if (!bar_.ExtendsContentIntoTitleBar())
+      bar_.ExtendsContentIntoTitleBar(true);
+    if (bar_.PreferredHeightOption() != height)
+      bar_.PreferredHeightOption(height);
     AllowHostFullscreen();
     caption_visible_ = visible;
     PublishMetrics();
@@ -210,21 +229,53 @@ Result<void> NativeTitleBar::SetCaptionVisible(bool visible) noexcept {
   }
 }
 
+void NativeTitleBar::RefreshMetrics() {
+  PublishMetrics();
+  PassInputThrough();
+}
+
 void NativeTitleBar::PublishMetrics() {
   if (!bar_ || !delegate_)
     return;
   // Collapsed captions report zero extents. Retain their measured standard
   // bounds so the shared reveal region does not shrink while they are hidden.
+  const auto previous = standard_metrics_;
   if (bar_.PreferredHeightOption() !=
-          windowing::TitleBarHeightOption::Collapsed &&
-      bar_.Height() > 0) {
-    standard_metrics_ = {
-        .enabled = true,
-        .height = static_cast<float>(bar_.Height()) / scale_,
-        .left_inset = static_cast<float>(bar_.LeftInset()) / scale_,
-        .right_inset = static_cast<float>(bar_.RightInset()) / scale_};
+      windowing::TitleBarHeightOption::Collapsed) {
+    const auto height = bar_.Height();
+    const auto left = bar_.LeftInset(), right = bar_.RightInset();
+    if (height > 0 && (left > 0 || right > 0)) {
+      standard_metrics_ = {.enabled = true,
+                           .height = static_cast<float>(height) / scale_,
+                           .left_inset = static_cast<float>(left) / scale_,
+                           .right_inset = static_cast<float>(right) / scale_};
+      measured_ = true;
+    } else if (!measured_) {
+      const auto style = GetWindowLongPtrW(parent_, GWL_STYLE);
+      const bool can_show = (style & WS_SYSMENU) != 0;
+      const int button_count =
+          can_show ? (style & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX) ? 3 : 1) : 0;
+      const bool reversed =
+          (GetWindowLongPtrW(parent_, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+      const auto controls = FindSdkCaptionControls(parent_);
+      RECT bounds{};
+      const bool have_bounds = controls && GetWindowRect(controls, &bounds) &&
+                               bounds.right > bounds.left &&
+                               bounds.bottom > bounds.top;
+      const float width = have_bounds
+                              ? (bounds.right - bounds.left) / scale_
+                              : button_count * kTokens.caption.button_width;
+      standard_metrics_ = {.enabled = true,
+                           .height = height > 0
+                                         ? height / scale_
+                                         : kTokens.spacing.toolbar_height,
+                           .left_inset = reversed ? width : 0,
+                           .right_inset = reversed ? 0 : width};
+    }
   }
   standard_metrics_.enabled = true;
+  if (previous == standard_metrics_)
+    return;
   delegate_->OnNativeTitleBarChanged(standard_metrics_);
   const auto parent = parent_;
   const auto metrics = standard_metrics_;
@@ -244,33 +295,133 @@ void NativeTitleBar::PublishMetrics() {
       entry.listener(entry.context, metrics);
 }
 
-void NativeTitleBar::PassInputThrough() noexcept try {
-  if (!input_ || !bar_)
+void NativeTitleBar::ObserveCaptionInput(
+    void* context,
+    PointerChanged pointer_changed,
+    MoveSizeChanged move_size_changed) try {
+  RevokeCaptionInput();
+  if (!input_)
     return;
-  // NativeFrame hit-tests the caption, resize edges and controls itself. The
-  // SDK's non-client input window would otherwise make its whole title bar
-  // band a caption, over the controls drawn there. Keep only the system
-  // caption buttons. The region also sizes that window, so it stays within
-  // the band and off the page and its drop targets.
-  const auto height = bar_.Height();
-  if (height <= 0) {
-    input_.ClearRegionRects(NonClientRegionKind::Passthrough);
-    return;
+  const std::weak_ptr<int> weak = lifetime_;
+  const auto pointer = [weak, context, pointer_changed](auto&&, auto&&) {
+    if (!weak.expired())
+      pointer_changed(context);
+  };
+  caption_input_ = input_;
+  pointer_entered_ = caption_input_.PointerEntered(pointer);
+  pointer_exited_ = caption_input_.PointerExited(pointer);
+  pointer_moved_ = caption_input_.PointerMoved(pointer);
+  if (caption_input_.try_as<
+          winrt::Microsoft::UI::Input::IInputNonClientPointerSource2>()) {
+    entered_move_size_ = caption_input_.EnteredMoveSize(
+        [weak, context, move_size_changed](auto&&, auto&&) {
+          if (!weak.expired())
+            move_size_changed(context, true);
+        });
+    exited_move_size_ = caption_input_.ExitedMoveSize(
+        [weak, context, move_size_changed](auto&&, auto&&) {
+          if (!weak.expired())
+            move_size_changed(context, false);
+        });
   }
-  const auto width = window_.ClientSize().Width;
-  const auto left = bar_.LeftInset();
-  const auto right = std::max(left, width - bar_.RightInset());
-  const winrt::Windows::Graphics::RectInt32 band{left, 0, right - left, height};
-  input_.SetRegionRects(NonClientRegionKind::Passthrough, {band});
-} catch (...) {
-  platform::WriteDefaultLog(LogLevel::kWarning,
-                            "Title bar input could not pass through");
+} catch (const winrt::hresult_error&) {
+  // The frame's native move and mouse messages still drive hover if the
+  // runtime cannot provide a revocable notification.
+  RevokeCaptionInput();
 }
 
-void NativeTitleBar::ApplyTheme(const ThemeVm& theme, bool contrast) {
+void NativeTitleBar::RevokeCaptionInput() noexcept {
+  if (!caption_input_)
+    return;
+  const auto source = std::exchange(caption_input_, nullptr);
+  try {
+    if (pointer_entered_)
+      source.PointerEntered(pointer_entered_);
+    if (pointer_exited_)
+      source.PointerExited(pointer_exited_);
+    if (pointer_moved_)
+      source.PointerMoved(pointer_moved_);
+    if (entered_move_size_)
+      source.EnteredMoveSize(entered_move_size_);
+    if (exited_move_size_)
+      source.ExitedMoveSize(exited_move_size_);
+  } catch (...) {
+    // A destroyed frame has already released its non-client input source.
+  }
+  pointer_entered_ = pointer_exited_ = pointer_moved_ = entered_move_size_ =
+      exited_move_size_ = {};
+}
+
+NativeTitleBar::RegionUpdate NativeTitleBar::SetCaptionRegions(
+    std::span<const Rect> caption,
+    std::span<const Rect> passthrough) noexcept try {
+  if (!input_)
+    return RegionUpdate::kUnchanged;
+  if (!std::ranges::equal(caption, caption_regions_))
+    caption_regions_.assign(caption.begin(), caption.end());
+  if (!std::ranges::equal(passthrough, passthrough_regions_))
+    passthrough_regions_.assign(passthrough.begin(), passthrough.end());
+  return ApplyInputRegions();
+} catch (...) {
+  return RegionUpdate::kUnchanged;
+}
+
+void NativeTitleBar::PassInputThrough() noexcept {
+  ApplyInputRegions();
+}
+
+NativeTitleBar::RegionUpdate NativeTitleBar::ApplyInputRegions() noexcept try {
+  if (!input_ || !bar_)
+    return RegionUpdate::kUnchanged;
+  const auto px = [this](float dip) {
+    return static_cast<int>(std::lround(dip * scale_));
+  };
+  const auto apply = [&](NonClientRegionKind kind, std::span<const Rect> dips,
+                         std::vector<NativeRect>& applied) {
+    region_pixels_.clear();
+    for (const auto& rect : dips) {
+      const int left = px(rect.x), top = px(rect.y);
+      const int width = px(rect.right()) - left;
+      const int height = px(rect.bottom()) - top;
+      if (width > 0 && height > 0)
+        region_pixels_.push_back({left, top, width, height});
+    }
+    if (applied == region_pixels_)
+      return false;
+    if (region_pixels_.empty())
+      input_.ClearRegionRects(kind);
+    else
+      input_.SetRegionRects(kind, region_pixels_);
+    applied.swap(region_pixels_);
+    return true;
+  };
+  passthrough_bounds_ = passthrough_regions_;
+  if (const auto height = bar_.Height(); caption_visible_ && height > 0) {
+    const auto left = bar_.LeftInset();
+    const auto right = window_.ClientSize().Width - bar_.RightInset();
+    if (right > left)
+      passthrough_bounds_.push_back(
+          {left / scale_, 0, (right - left) / scale_, height / scale_});
+  }
+  // Use disjoint regions so the SDK never interprets an interactive control
+  // as a caption because of overlap precedence.
+  const auto pass =
+      passthrough_partition_.Update(passthrough_bounds_, caption_regions_);
+  apply(NonClientRegionKind::Passthrough, pass, applied_passthrough_);
+  if (!apply(NonClientRegionKind::Caption, caption_regions_, applied_caption_))
+    return RegionUpdate::kUnchanged;
+  return applied_caption_.empty() ? RegionUpdate::kCleared : RegionUpdate::kSet;
+} catch (...) {
+  return RegionUpdate::kUnchanged;
+}
+
+void NativeTitleBar::ApplyTheme(bool dark_scheme,
+                                bool contrast,
+                                winrt::Windows::UI::Color chrome_text,
+                                std::optional<Color> floor) {
   if (!bar_)
     return;
-  const BOOL dark = theme.dark && !contrast;
+  const BOOL dark = dark_scheme && !contrast;
   const auto started = profile_ ? std::chrono::steady_clock::now()
                                 : std::chrono::steady_clock::time_point{};
   if (!applied_dark_ || *applied_dark_ != dark) {
@@ -285,53 +436,65 @@ void NativeTitleBar::ApplyTheme(const ThemeVm& theme, bool contrast) {
                                         sizeof(border))))
       applied_border_ = border;
   }
-  const auto palette = std::pair{theme.dark && !contrast, contrast};
+  const auto& theme = dark_scheme ? kTokens.dark : kTokens.light;
+  if (floor)
+    floor = floor->WithAlpha(255);
+  const auto palette = contrast ? Palette{.high_contrast = true}
+                                : Palette{.ink = chrome_text,
+                                          .hover = theme.button_hover,
+                                          .pressed = theme.button_pressed,
+                                          .floor = floor};
   const auto after_border =
       profile_ ? std::chrono::steady_clock::now() : started;
   if (applied_palette_ && *applied_palette_ == palette)
     return;
   if (contrast) {
-    bar_.ButtonBackgroundColor(nullptr);
-    bar_.ButtonInactiveBackgroundColor(nullptr);
-    bar_.ButtonForegroundColor(nullptr);
-    bar_.ButtonInactiveForegroundColor(nullptr);
-    bar_.ButtonHoverBackgroundColor(nullptr);
-    bar_.ButtonHoverForegroundColor(nullptr);
-    bar_.ButtonPressedBackgroundColor(nullptr);
-    bar_.ButtonPressedForegroundColor(nullptr);
+    if (applied_palette_) {
+      bar_.ButtonBackgroundColor(nullptr);
+      bar_.ButtonInactiveBackgroundColor(nullptr);
+      bar_.ButtonForegroundColor(nullptr);
+      bar_.ButtonInactiveForegroundColor(nullptr);
+      bar_.ButtonHoverBackgroundColor(nullptr);
+      bar_.ButtonHoverForegroundColor(nullptr);
+      bar_.ButtonPressedBackgroundColor(nullptr);
+      bar_.ButtonPressedForegroundColor(nullptr);
+    }
     applied_palette_ = palette;
     return;
   }
-  const auto& colors =
-      theme.dark ? kTokens.native_caption_dark : kTokens.native_caption_light;
-  const auto* previous =
-      applied_palette_ && !applied_palette_->second
-          ? (applied_palette_->first ? &kTokens.native_caption_dark
-                                     : &kTokens.native_caption_light)
-          : nullptr;
-  const auto color = [](Color value) {
-    return winrt::box_value(NativeColor(value))
+  const auto* previous = applied_palette_ && !applied_palette_->high_contrast
+                             ? &*applied_palette_
+                             : nullptr;
+  const auto color = [](winrt::Windows::UI::Color value) {
+    return winrt::box_value(value)
         .as<winrt::Windows::Foundation::IReference<
             winrt::Windows::UI::Color>>();
   };
-  if (!previous) {
-    const auto transparent = color(Color{0});
-    bar_.ButtonBackgroundColor(transparent);
-    bar_.ButtonInactiveBackgroundColor(transparent);
+  const bool floor_changed = !previous || previous->floor != palette.floor;
+  if (floor_changed) {
+    const auto background = color(NativeColor(palette.floor.value_or(Color{})));
+    bar_.ButtonBackgroundColor(background);
+    bar_.ButtonInactiveBackgroundColor(background);
   }
-  if (!previous || previous->foreground != colors.foreground) {
-    const auto foreground = color(Color{colors.foreground});
+  // Translucent states blend with whatever lies under the buttons: through the
+  // chrome's caption cutout that is the page. Over a floor, blend them here.
+  const auto state = [&palette](std::uint32_t value) {
+    const Color top{value};
+    return NativeColor(palette.floor ? Mix(*palette.floor, top.WithAlpha(255),
+                                           top.a() / 255.0f)
+                                     : top);
+  };
+  if (!previous || previous->ink != palette.ink) {
+    const auto foreground = color(palette.ink);
     bar_.ButtonForegroundColor(foreground);
+    bar_.ButtonInactiveForegroundColor(foreground);
     bar_.ButtonHoverForegroundColor(foreground);
     bar_.ButtonPressedForegroundColor(foreground);
   }
-  if (!previous || previous->inactive_foreground != colors.inactive_foreground)
-    bar_.ButtonInactiveForegroundColor(
-        color(Color{colors.inactive_foreground}));
-  if (!previous || previous->hover != colors.hover)
-    bar_.ButtonHoverBackgroundColor(color(Color{colors.hover}));
-  if (!previous || previous->pressed != colors.pressed)
-    bar_.ButtonPressedBackgroundColor(color(Color{colors.pressed}));
+  if (floor_changed || previous->hover != palette.hover)
+    bar_.ButtonHoverBackgroundColor(color(state(palette.hover)));
+  if (floor_changed || previous->pressed != palette.pressed)
+    bar_.ButtonPressedBackgroundColor(color(state(palette.pressed)));
   applied_palette_ = palette;
   if (profile_) {
     const auto ended = std::chrono::steady_clock::now();

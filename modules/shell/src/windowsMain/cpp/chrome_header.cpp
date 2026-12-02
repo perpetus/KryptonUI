@@ -1,6 +1,8 @@
 #include "chrome_header.hpp"
 
+#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Windows.Foundation.Collections.h>
 
 #include <array>
 #include <cmath>
@@ -14,6 +16,33 @@ namespace kr::win {
 using namespace controls;
 using xaml::Thickness;
 using xaml::Visibility;
+
+namespace {
+constexpr auto& kQuick = kTokens.quick_window;
+
+void QuickButtonStyle(const Button& button,
+                      double height,
+                      Thickness padding,
+                      double radius) {
+  button.MinHeight(0);
+  button.MinWidth(0);
+  button.Height(height);
+  button.Padding(padding);
+  button.BorderThickness(UniformThickness(0));
+  button.CornerRadius(UniformCorners(radius));
+  button.VerticalAlignment(xaml::VerticalAlignment::Center);
+}
+
+void ButtonPalette(const Button& button,
+                   const Brushes& brushes,
+                   const media::Brush& hover,
+                   const media::Brush& pressed) {
+  button.Background(brushes.transparent);
+  const auto resources = button.Resources();
+  resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"), hover);
+  resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"), pressed);
+}
+}  // namespace
 
 bool ChromeHeader::FocusNative(Anchor target) {
   const auto focus = [](const controls::Control& control) {
@@ -35,8 +64,10 @@ bool ChromeHeader::FocusNative(Anchor target) {
   if (element == Element::kAddress)
     return focus(address_);
   if (element == Element::kToolbar)
-    return focus(back_->control) || focus(forward_->control) ||
-           focus(reload_->control) || focus(address_);
+    return (quick_spaces_ && focus(quick_spaces_->control)) ||
+           focus(promote_quick_) || focus(back_->control) ||
+           focus(forward_->control) || focus(reload_->control) ||
+           focus(address_);
   const NativeButton* button = nullptr;
   switch (element) {
     case Element::kBack:
@@ -82,8 +113,13 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   Grid::SetColumn(tab_slot_, 2);
   toolbar_root_.Children().Append(tab_slot_);
   address_slot_.Children().Append(address_host_);
-  toolbar_sized_ = toolbar_root_.SizeChanged(
-      winrt::auto_revoke, [this](auto&&, auto&&) { PlaceAddress(); });
+  toolbar_sized_ =
+      toolbar_root_.SizeChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (quick_bar_)
+          PlaceQuickAddress();
+        else
+          PlaceAddress();
+      });
   slot_sized_ = address_slot_.SizeChanged(
       winrt::auto_revoke, [this](auto&&, auto&&) { PlaceAddress(); });
   end_sized_ = end_group_.SizeChanged(
@@ -155,7 +191,7 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   toggle_->control.Background(context_.brushes.transparent);
   leading_.Children().Append(toggle_->control);
   ContextFor(*toggle_, MenuKind::kSidebarLayout);
-  // The agent's chat button: beside the compact toggle without a top bar,
+  // The agent's chat button: in the actions row without a top bar,
   // otherwise the top bar's last button before the caption buttons.
   chat_ = IconButton(context_.brushes, glyphs::kChat,
                      NativeText(UiText::kAgentTitle), [this] {
@@ -222,8 +258,13 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
     else
       context_.delegate.OnAddressPointerRequested();
   });
-  address_sized_ = address_host_.SizeChanged(
-      winrt::auto_revoke, [this](auto&&, auto&&) { PlaceAddressActions(); });
+  address_sized_ =
+      address_host_.SizeChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (quick_bar_)
+          PlaceQuickAddress();
+        else
+          PlaceAddressActions();
+      });
   address_focused_ =
       address_host_.GotFocus(winrt::auto_revoke, [this](auto&&, auto&&) {
         context_.delegate.OnAddressFocusChanged(true);
@@ -288,8 +329,7 @@ void ChromeHeader::SetSingleToolbar(bool single) {
     if (panel.Children().IndexOf(chat_->control, chat_index))
       panel.Children().RemoveAt(chat_index);
   if (single) {
-    (void)leading_.Children().IndexOf(toggle_->control, chat_index);
-    leading_.Children().InsertAt(chat_index + 1, chat_->control);
+    end_group_.Children().Append(chat_->control);
   } else {
     (void)end_group_.Children().IndexOf(app_menu_->control, chat_index);
     end_group_.Children().InsertAt(chat_index + 1, chat_->control);
@@ -314,6 +354,18 @@ void ChromeHeader::SetSingleToolbar(bool single) {
   const auto height = single ? kTokens.spacing.single_header_height
                              : kTokens.spacing.header_height;
   sidebar_top_.Height(height);
+  const double margin = single ? kTokens.spacing.sidebar_padding / 2 : 0;
+  sidebar_top_.Margin({0, margin, 0, margin});
+  sidebar_top_.Padding(
+      {0, 0, 0, single ? kTokens.spacing.separator_thickness : 0});
+  const double outer = single ? kTokens.single_sidebar.address_outer_padding
+                              : kTokens.spacing.field_padding;
+  address_content_.Padding(
+      {outer, single ? outer : 0, outer, single ? outer : 0});
+  const auto radius = UniformCorners(
+      single ? kTokens.single_sidebar.address_radius : kTokens.radius.pill);
+  address_.CornerRadius(radius);
+  address_host_.CornerRadius(radius);
   address_.Height(single ? kTokens.spacing.pill_height
                          : kTokens.spacing.field_height);
   address_host_.Height(address_.Height());
@@ -332,9 +384,12 @@ void ChromeHeader::SetLayout(const ShellLayout& layout) {
   const double address_row_height = single_ ? row_height_ : 0;
   if (address_row_.Height() != address_row_height)
     address_row_.Height(address_row_height);
-  const double field_height = std::min<double>(
-      single_ ? kTokens.spacing.pill_height : kTokens.spacing.field_height,
-      row_height_);
+  const double field_height =
+      std::min<double>(layout.address_only ? kQuick.launcher_field_height
+                       : layout.quick      ? kQuick.field_height
+                       : single_           ? kTokens.spacing.pill_height
+                                           : kTokens.spacing.field_height,
+                       row_height_);
   if (address_.Height() != field_height)
     address_.Height(field_height);
   if (address_host_.Height() != field_height)
@@ -354,46 +409,369 @@ void ChromeHeader::EnsureQuickBar() {
   if (quick_bar_)
     return;
   quick_bar_ = true;
-  for (const xaml::UIElement& element : std::array<xaml::UIElement, 8>{
-           navigation_, toolbar_, media_slot_, library_slot_,
-           app_menu_->control, chat_->control, minimize_->control,
-           maximize_->control})
+  for (const xaml::UIElement& element : std::array<xaml::UIElement, 7>{
+           toolbar_, media_slot_, library_slot_, app_menu_->control,
+           chat_->control, forward_->control, reload_->control})
     element.Visibility(Visibility::Collapsed);
+  quick_actions_sized_ = page_actions_.SizeChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) { PlaceQuickAddress(); });
+  navigation_.Spacing(kQuick.gap);
+  navigation_.Margin({0, 0, kQuick.gap, 0});
+  for (const auto* button : {minimize_.get(), maximize_.get(), close_.get()})
+    button->control.Height(kQuick.bar_height);
+  back_->control.Visibility(Visibility::Collapsed);
   window_controls_.Visibility(Visibility::Visible);
+  address_host_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  address_host_.CornerRadius(UniformCorners(kQuick.radius));
+  address_content_.Padding(UniformThickness(0));
+  address_.CornerRadius(UniformCorners(kQuick.radius));
+  address_text_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
+  address_text_.TextAlignment(xaml::TextAlignment::Center);
+  address_text_.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+  address_content_.Children().RemoveAt(1);
+  Grid::SetColumn(address_, 0);
+  Grid::SetColumnSpan(address_, 3);
+  address_content_.Children().RemoveAt(0);
+  address_content_.Children().InsertAt(0, address_);
+  quick_leading_ = StackPanel();
+  quick_leading_.Orientation(Orientation::Horizontal);
+  quick_leading_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  quick_leading_.Children().Append(security_button_->control);
+  quick_leading_sized_ = quick_leading_.SizeChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) { PlaceQuickAddress(); });
+  quick_profile_ = Button();
+  QuickButtonStyle(
+      quick_profile_, kQuick.field_height - 2 * kQuick.profile_inset,
+      {kQuick.profile_padding_inline, 0, kQuick.profile_padding_inline, 0},
+      kQuick.profile_radius);
+  quick_profile_.MaxWidth(kQuick.profile_maximum_width);
+  quick_profile_.Visibility(Visibility::Collapsed);
+  Grid profile;
+  AddColumn(profile, 0, xaml::GridUnitType::Auto);
+  AddColumn(profile, 1, xaml::GridUnitType::Star);
+  quick_profile_glyph_ = Glyph(L"", kQuick.profile_glyph_size);
+  quick_profile_glyph_.Margin({0, 0, kQuick.profile_gap, 0});
+  quick_profile_name_ =
+      Label(L"", kTokens.type.size * kQuick.profile_text_scale);
+  quick_profile_name_.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+  Grid::SetColumn(quick_profile_name_, 1);
+  profile.Children().Append(quick_profile_glyph_);
+  profile.Children().Append(quick_profile_name_);
+  quick_profile_.Content(profile);
+  quick_profile_clicked_ =
+      quick_profile_.Click(winrt::auto_revoke, [this](auto&&, auto&&) {
+        context_.request_menu(MenuKind::kQuickWindowProfiles, 0,
+                              context_.bounds(quick_profile_));
+      });
+  quick_leading_.Children().Append(quick_profile_);
+  address_content_.Children().InsertAt(1, quick_leading_);
+  progress_layer_.Children().Clear();
+  quick_progress_ = ProgressBar();
+  quick_progress_.Height(kQuick.progress_height);
+  quick_progress_.MinHeight(0);
+  quick_progress_.Margin(
+      {kQuick.radius, 0, kQuick.radius, kQuick.progress_inset});
+  quick_progress_.VerticalAlignment(xaml::VerticalAlignment::Bottom);
+  quick_progress_.IsHitTestVisible(false);
+  quick_progress_.Maximum(1);
+  quick_progress_.Visibility(Visibility::Collapsed);
+  progress_layer_.Visibility(Visibility::Visible);
+  progress_layer_.Children().Append(quick_progress_);
+  address_host_.Children().RemoveAt(0);
+  address_host_.Children().Append(progress_layer_);
+  xaml::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(
+      address_text_, true);
+  quick_address_visual_ =
+      xaml::Hosting::ElementCompositionPreview::GetElementVisual(address_text_);
+
   anchors_dirty_ = true;
   if (!context_.delegate.CanPromoteQuickWindow())
     return;
+  const auto split_height = kQuick.field_height + kQuick.open_extra_height;
+  quick_split_ = Border();
+  quick_split_.Height(split_height);
+  quick_split_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  quick_split_.BorderThickness(UniformThickness(kQuick.open_stroke));
+  quick_split_.CornerRadius(UniformCorners(kQuick.radius));
+  Grid split;
+  AddColumn(split, 0, xaml::GridUnitType::Auto);
+  AddColumn(split, 0, xaml::GridUnitType::Auto);
+  AddColumn(split, 1, xaml::GridUnitType::Star);
+  quick_split_.Child(split);
+  navigation_.Children().InsertAt(0, quick_split_);
+
+  quick_spaces_ = IconButton(
+      context_.brushes, L"\uE70D", NativeText(UiText::kQuickWindowChooseSpace),
+      [this] {
+        context_.request_menu(MenuKind::kQuickWindowSpaces, 0,
+                              context_.bounds(quick_spaces_->control));
+      });
+  QuickButtonStyle(
+      quick_spaces_->control, split_height - 2 * kQuick.open_stroke,
+      {kQuick.chevron_padding, 0, kQuick.chevron_padding, 0}, kQuick.radius);
+  quick_spaces_->control.Width(2 * kQuick.chevron_padding +
+                               kQuick.chevron_size);
+  quick_spaces_->glyph.FontSize(kQuick.chevron_size);
+  quick_spaces_->control.Visibility(Visibility::Collapsed);
+  split.Children().Append(quick_spaces_->control);
+  quick_divider_ = Border();
+  quick_divider_.Width(kQuick.open_stroke);
+  quick_divider_.Visibility(Visibility::Collapsed);
+  Grid::SetColumn(quick_divider_, 1);
+  split.Children().Append(quick_divider_);
+
   promote_quick_ = Button();
-  promote_quick_.Content(winrt::box_value(promote_quick_text_));
-  promote_quick_.MinHeight(0);
-  promote_quick_.MinWidth(0);
-  promote_quick_.Height(kTokens.spacing.field_height);
-  promote_quick_.Margin(Thickness{0, 0, kTokens.spacing.button_margin, 0});
-  promote_quick_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  QuickButtonStyle(promote_quick_, split_height - 2 * kQuick.open_stroke,
+                   {kQuick.gap, 0, kQuick.open_outer_padding, 0},
+                   kQuick.radius);
+  Grid label;
+  AddColumn(label, 1, xaml::GridUnitType::Star);
+  AddColumn(label, 0, xaml::GridUnitType::Auto);
+  label.ColumnSpacing(kQuick.gap);
+  promote_quick_.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
+  quick_open_label_ = Label(L"", kTokens.type.size);
+  quick_open_label_.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+  quick_space_prefix_ = xaml::Documents::Run();
+  quick_space_ = xaml::Documents::Run();
+  quick_space_.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
+  quick_space_suffix_ = xaml::Documents::Run();
+  quick_open_label_.Inlines().Append(quick_space_prefix_);
+  quick_open_label_.Inlines().Append(quick_space_);
+  quick_open_label_.Inlines().Append(quick_space_suffix_);
+  label.Children().Append(quick_open_label_);
+  quick_chip_ = Border();
+  quick_chip_.Padding(
+      {kQuick.shortcut_padding_inline, kQuick.shortcut_padding_block,
+       kQuick.shortcut_padding_inline, kQuick.shortcut_padding_block});
+  quick_chip_.CornerRadius(UniformCorners(kQuick.shortcut_radius));
+  quick_chip_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  quick_shortcut_ = Label(L"", kTokens.type.size * kQuick.shortcut_scale);
+  quick_chip_.Child(quick_shortcut_);
+  quick_chip_.Visibility(Visibility::Collapsed);
+  Grid::SetColumn(quick_chip_, 1);
+  label.Children().Append(quick_chip_);
+  promote_quick_.Content(label);
   promote_quick_clicked_ = promote_quick_.Click(
       winrt::auto_revoke,
       [this](auto&&, auto&&) { context_.delegate.OnQuickWindowPromoted(); });
-  std::uint32_t caption_index = 0;
-  if (end_group_.Children().IndexOf(window_controls_, caption_index))
-    end_group_.Children().InsertAt(caption_index, promote_quick_);
+  Grid::SetColumn(promote_quick_, 2);
+  split.Children().Append(promote_quick_);
+}
+
+void ChromeHeader::PlaceQuickAddress() {
+  if (quick_split_ && toolbar_root_.ActualWidth() > 0) {
+    const double reserved_back =
+        back_->control.Visibility() == Visibility::Visible
+            ? back_->control.Width() + kQuick.gap
+            : 0;
+    const double max_width = std::max<double>(
+        kQuick.open_minimum_width,
+        toolbar_root_.ActualWidth() - 3 * kTokens.caption.button_width -
+            kQuick.gap - reserved_back - kQuick.address_minimum_width);
+    if (quick_split_.MaxWidth() != max_width)
+      quick_split_.MaxWidth(max_width);
+  }
+  const auto width = address_host_.ActualWidth();
+  const auto gutter =
+      std::max({width * kQuick.address_inset, quick_leading_.ActualWidth(),
+                page_actions_.Visibility() == Visibility::Visible
+                    ? page_actions_.ActualWidth()
+                    : 0});
+  const auto pad = std::min(gutter, width / 2);
+  const Thickness padding{pad, 0, pad, 0};
+  if (address_.Padding() != padding)
+    address_.Padding(padding);
+}
+
+void ChromeHeader::SetQuickBarPalette() {
+  auto& brushes = context_.brushes;
+  const auto foreground = brushes.chrome_text.Color();
+  // Chrome resolves tinted text near black or white against the Space theme.
+  const bool light_foreground =
+      2 * (foreground.R + foreground.G + foreground.B) >
+      3 * std::numeric_limits<std::uint8_t>::max();
+  const auto& palette = light_foreground ? kQuick.dark : kQuick.light;
+  const bool contrast = brushes.high_contrast();
+  const auto surface =
+      contrast ? brushes.menu_background : brushes.For(Color{palette.surface});
+  const auto ink = contrast ? brushes.text : brushes.For(Color{palette.ink});
+  const auto line =
+      contrast ? brushes.separator : brushes.For(Color{palette.line});
+  const auto hover =
+      contrast ? brushes.hover : brushes.For(Color{palette.hover});
+  const auto pressed =
+      contrast ? brushes.pressed : brushes.For(Color{palette.pressed});
+  ButtonPalette(quick_profile_, brushes, hover, pressed);
+  quick_profile_.Background(
+      contrast ? brushes.pill : brushes.For(Color{palette.shortcut_surface}));
+  quick_profile_name_.Foreground(ink);
+  quick_profile_glyph_.Foreground(ink);
+  if (!promote_quick_)
+    return;
+  quick_split_.Background(surface);
+  quick_split_.BorderBrush(line);
+  quick_divider_.Background(line);
+  quick_spaces_->glyph.Foreground(ink);
+  quick_spaces_->glyph.Opacity(contrast ? 1 : kQuick.chevron_opacity);
+  quick_open_label_.Foreground(contrast ? ink
+                                        : brushes.For(Color{palette.muted}));
+  quick_space_.Foreground(contrast ? ink : brushes.For(Color{palette.space}));
+  quick_chip_.Background(
+      contrast ? brushes.pill : brushes.For(Color{palette.shortcut_surface}));
+  quick_shortcut_.Foreground(
+      contrast ? ink : brushes.For(Color{palette.shortcut_ink}));
+  ButtonPalette(quick_spaces_->control, brushes, hover, pressed);
+  ButtonPalette(promote_quick_, brushes, hover, pressed);
+}
+
+void ChromeHeader::SetQuickLoading(bool loading) {
+  const bool animated =
+      context_.motion.Enabled(context_.brushes.high_contrast());
+  if (loading == quick_loading_ && animated == quick_motion_)
+    return;
+  using winrt::Windows::Foundation::Numerics::float3;
+  const float3 target{0, loading ? -kQuick.loading_lift : 0, 0};
+  if (loading != quick_loading_ && animated) {
+    const auto compositor = quick_address_visual_.Compositor();
+    const auto& curve = kQuick.loading_easing;
+    const auto easing = compositor.CreateCubicBezierEasingFunction(
+        {curve[0], curve[1]}, {curve[2], curve[3]});
+    const auto slide = compositor.CreateVector3KeyFrameAnimation();
+    slide.Duration(Ms(kQuick.loading_motion_ms));
+    slide.InsertKeyFrame(1, target, easing);
+    quick_address_visual_.StartAnimation(L"Translation", slide);
+  } else {
+    quick_address_visual_.StopAnimation(L"Translation");
+    quick_address_visual_.Properties().InsertVector3(L"Translation", target);
+  }
+  quick_loading_ = loading;
+  quick_motion_ = animated;
 }
 
 void ChromeHeader::RenderQuickBar(const ShellViewModel& vm) {
   if (!rendered_ || address_value_ != vm.header.address_text ||
-      page_title_ != vm.header.page_title || vm.changed.Has(Dirty::kText)) {
+      vm.changed.Has(Dirty::kText)) {
     address_value_ = vm.header.address_text;
-    page_title_ = vm.header.page_title;
-    auto text = address_value_;
-    if (!page_title_.empty() && page_title_ != address_value_) {
-      if (!text.empty())
-        text += " · ";
-      text += page_title_;
-    }
-    const auto summary =
-        text.empty() ? address_placeholder_ : winrt::to_hstring(text);
-    address_text_.Text(summary);
-    SetToolTip(address_, summary);
+    const auto text = address_value_.empty()
+                          ? address_placeholder_
+                          : winrt::to_hstring(address_value_);
+    address_text_.Text(text);
+    SetToolTip(address_, text);
   }
+  const auto* info = vm.quick_window.info;
+  const bool launcher = vm.layout.address_only;
+  const auto set_visible = [](const xaml::UIElement& element, bool shown) {
+    const auto visible = shown ? Visibility::Visible : Visibility::Collapsed;
+    if (element.Visibility() != visible)
+      element.Visibility(visible);
+  };
+  const auto profile =
+      info ? std::string_view(info->profile_name) : std::string_view{};
+  const auto glyph =
+      info ? std::string_view(info->profile_glyph) : std::string_view{};
+  if (quick_profile_value_ != profile || quick_profile_icon_ != glyph) {
+    quick_profile_value_ = profile;
+    quick_profile_icon_ = glyph;
+    const auto label = winrt::to_hstring(profile);
+    quick_profile_name_.Text(label);
+    quick_profile_glyph_.Text(winrt::to_hstring(glyph));
+    set_visible(quick_profile_glyph_, !glyph.empty());
+    Accessible(quick_profile_, label);
+    SetToolTip(quick_profile_, label);
+  }
+  set_visible(quick_profile_, !launcher && !profile.empty());
+  set_visible(security_button_->control,
+              !launcher && profile.empty() && vm.header.show_site_security);
+  set_visible(window_controls_, !launcher);
+  set_visible(page_actions_, !launcher);
+  const auto back = !launcher && vm.header.can_go_back ? Visibility::Visible
+                                                       : Visibility::Collapsed;
+  if (back_->control.Visibility() != back) {
+    back_->control.Visibility(back);
+    PlaceQuickAddress();
+    anchors_dirty_ = true;
+  }
+  if (!rendered_ || maximized_ != vm.header.maximized) {
+    maximized_ = vm.header.maximized;
+    SetButtonText(*maximize_, maximized_ ? restore_text_ : maximize_text_);
+    maximize_->glyph.Text(
+        winrt::hstring(maximized_ ? glyphs::kRestore : glyphs::kMaximize));
+  }
+  if (promote_quick_) {
+    const auto shortened =
+        info ? std::string_view(info->space_short_name) : std::string_view{};
+    const auto name = vm.quick_window.space_name.empty()
+                          ? shortened
+                          : vm.quick_window.space_name;
+    const auto binding =
+        info ? std::string_view(info->promote_shortcut) : std::string_view{};
+    if (!rendered_ || vm.changed.Has(Dirty::kText) ||
+        quick_space_name_ != name || quick_space_short_ != shortened ||
+        quick_binding_ != binding) {
+      quick_space_name_ = name;
+      quick_space_short_ = shortened;
+      quick_binding_ = binding;
+      std::wstring prefix{quick_open_pattern_.c_str()}, suffix;
+      const auto marker = prefix.find(L"{0}");
+      if (marker != std::wstring::npos) {
+        suffix = prefix.substr(marker + 3);
+        prefix.resize(marker);
+      } else if (!prefix.empty()) {
+        prefix += L" ";
+      }
+      const auto full =
+          name.empty() ? quick_open_fallback_
+                       : winrt::hstring(
+                             prefix + winrt::to_hstring(name).c_str() + suffix);
+      quick_space_prefix_.Text(name.empty() ? quick_open_fallback_
+                                            : winrt::hstring(prefix));
+      quick_space_.Text(
+          name.empty()
+              ? winrt::hstring{}
+              : winrt::to_hstring(shortened.empty() ? name : shortened));
+      quick_space_suffix_.Text(name.empty() ? winrt::hstring{}
+                                            : winrt::hstring(suffix));
+      quick_shortcut_.Text(winrt::to_hstring(binding));
+      quick_chip_.Visibility(binding.empty() ? Visibility::Collapsed
+                                             : Visibility::Visible);
+      SetToolTip(promote_quick_, full);
+      Accessible(promote_quick_, full);
+      anchors_dirty_ = true;
+    }
+    const auto chooser = info ? Visibility::Visible : Visibility::Collapsed;
+    if (quick_spaces_->control.Visibility() != chooser) {
+      quick_spaces_->control.Visibility(chooser);
+      quick_divider_.Visibility(chooser);
+      anchors_dirty_ = true;
+    }
+  }
+  const auto nav_visibility =
+      !launcher && (promote_quick_ || vm.header.can_go_back)
+          ? Visibility::Visible
+          : Visibility::Collapsed;
+  if (navigation_.Visibility() != nav_visibility)
+    navigation_.Visibility(nav_visibility);
+  if (!rendered_ || vm.changed.Has(Dirty::kTheme))
+    SetQuickBarPalette();
+  if (!rendered_ ||
+      vm.changed.HasAny(Dirty::kActions | Dirty::kImages | Dirty::kLayout)) {
+    images_ = vm.images;
+    struct BorrowScope {
+      const ImageStore*& images;
+      ~BorrowScope() { images = nullptr; }
+    } scope{images_};
+    ReconcileActions(vm.page_actions, page_actions_, page_buttons_);
+    PlaceQuickAddress();
+  }
+  const bool loading = !launcher && vm.loading_progress.visible &&
+                       !vm.header.fullscreen && vm.header.is_loading;
+  const auto progress_visibility =
+      loading ? Visibility::Visible : Visibility::Collapsed;
+  if (quick_progress_.Visibility() != progress_visibility)
+    quick_progress_.Visibility(progress_visibility);
+  if (loading && quick_progress_.Value() != vm.loading_progress.state.progress)
+    quick_progress_.Value(vm.loading_progress.state.progress);
+  SetQuickLoading(loading);
   security_button_->icon->SetRole(
       vm.header.security == SecurityLevel::kNone     ? IconRole::kSearch
       : vm.header.security == SecurityLevel::kSecure ? IconRole::kLock
@@ -431,7 +809,8 @@ bool ChromeHeader::PlaceAddress() {
     column.Width(address_column);
     changed = true;
   }
-  const float inset = kTokens.spacing.urlbar_margin;
+  const float inset =
+      quick_bar_ ? kQuick.field_margin : kTokens.spacing.urlbar_margin;
   double desired_width = std::numeric_limits<double>::quiet_NaN();
   auto alignment = xaml::HorizontalAlignment::Stretch;
   xaml::Thickness margin{inset, 0, inset, 0};
@@ -467,24 +846,26 @@ bool ChromeHeader::PlaceAddress() {
   return changed;
 }
 
-void ChromeHeader::Render(const ShellViewModel& vm) {
+void ChromeHeader::Render(const ShellViewModel& vm, bool native_captions) {
   window_active_ = vm.header.window_active;
-  address_host_.Background(
-      context_.glass.For(address_host_, GlassRole::kAddress,
-                         context_.brushes.chrome_pill, kTokens.radius.pill));
+  address_host_.Background(context_.glass.For(
+      address_host_, GlassRole::kAddress, context_.brushes.chrome_pill,
+      vm.layout.quick ? kQuick.radius
+      : single_       ? kTokens.single_sidebar.address_radius
+                      : kTokens.radius.pill));
   if (show_site_security_ != vm.header.show_site_security) {
     show_site_security_ = vm.header.show_site_security;
     security_button_->control.Visibility(
         show_site_security_ ? Visibility::Visible : Visibility::Collapsed);
     anchors_dirty_ = true;
   }
-  progress_.Render(vm.loading_progress, vm.text.right_to_left,
-                   context_.brushes.high_contrast(),
-                   vm.changed.Has(Dirty::kTheme));
   if (vm.layout.quick) {
     RenderQuickBar(vm);
     return;
   }
+  progress_.Render(vm.loading_progress, vm.text.right_to_left,
+                   context_.brushes.high_contrast(),
+                   vm.changed.Has(Dirty::kTheme));
   toggle_->control.Visibility(vm.header.show_compact_toggle
                                   ? Visibility::Visible
                                   : Visibility::Collapsed);
@@ -494,8 +875,9 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
                                             : Visibility::Collapsed);
     anchors_dirty_ = true;
   }
-  if (window_controls_visible_ != vm.header.show_window_controls) {
-    window_controls_visible_ = vm.header.show_window_controls;
+  const bool show_captions = vm.header.show_window_controls && !native_captions;
+  if (window_controls_visible_ != show_captions) {
+    window_controls_visible_ = show_captions;
     window_controls_.Visibility(
         window_controls_visible_ ? Visibility::Visible : Visibility::Collapsed);
   }
@@ -530,6 +912,12 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
         : vm.header.security == SecurityLevel::kSecure ? IconRole::kLock
                                                        : IconRole::kInfo);
   }
+  const float text_inset = single_ && !vm.header.address_text.empty()
+                               ? kTokens.single_sidebar.address_input_padding
+                               : 0;
+  const Thickness text_margin{text_inset, 0, text_inset, 0};
+  if (address_text_.Margin() != text_margin)
+    address_text_.Margin(text_margin);
   if (address_value_ != vm.header.address_text) {
     address_value_ = vm.header.address_text;
     address_text_.Text(address_value_.empty()
@@ -555,7 +943,8 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
     PlaceAddressActions();
   }
   const double actions_height =
-      single_ && !vm.toolbar_actions.empty() ? row_height_ : 0;
+      single_ && (!vm.toolbar_actions.empty() || chat_visible_) ? row_height_
+                                                                : 0;
   if (actions_row_.Height() != actions_height)
     actions_row_.Height(actions_height);
   RefreshToolsVisuals();
@@ -563,9 +952,11 @@ void ChromeHeader::Render(const ShellViewModel& vm) {
 }
 
 void ChromeHeader::SetText(UiTextView text) {
-  promote_quick_text_ = NativeText(UiText::kPromoteQuickWindow, text);
-  if (promote_quick_)
-    promote_quick_.Content(winrt::box_value(promote_quick_text_));
+  quick_open_pattern_ = NativeText(UiText::kQuickWindowOpenIn, text);
+  quick_open_fallback_ = NativeText(UiText::kQuickWindowOpenInKrypton, text);
+  if (quick_spaces_)
+    SetButtonText(*quick_spaces_,
+                  NativeText(UiText::kQuickWindowChooseSpace, text));
   const auto set = [&](NativeButton& button, UiText id) {
     SetButtonText(button, NativeText(id, text));
   };
@@ -600,9 +991,14 @@ void ChromeHeader::AppendAnchors(std::vector<Anchor>& anchors,
   };
   add(Element::kAddress, address_host_);
   add(Element::kSecurityChip, security_button_->control);
+  add(Element::kBack, back_->control);
+  for (const auto& [id, button] : page_buttons_)
+    anchors.push_back(
+        {AnchorKind::kAction, id.value, context_.bounds(button->control),
+         visible && page_actions_.Visibility() == Visibility::Visible &&
+             button->control.Visibility() == Visibility::Visible});
   if (quick_bar_)
     return;
-  add(Element::kBack, back_->control);
   add(Element::kForward, forward_->control);
   add(Element::kReload, reload_->control);
   add(Element::kAppMenu, app_menu_->control);
@@ -612,11 +1008,10 @@ void ChromeHeader::AppendAnchors(std::vector<Anchor>& anchors,
                      sidebar_visible &&
                          toggle_->control.Visibility() == Visibility::Visible});
   // The sidebar toggle remains in the sidebar when a top toolbar is present.
-  for (const auto* buttons : {&page_buttons_, &toolbar_buttons_})
-    for (const auto& [id, button] : *buttons)
-      anchors.push_back(
-          {AnchorKind::kAction, id.value, context_.bounds(button->control),
-           visible && button->control.Visibility() == Visibility::Visible});
+  for (const auto& [id, button] : toolbar_buttons_)
+    anchors.push_back(
+        {AnchorKind::kAction, id.value, context_.bounds(button->control),
+         visible && button->control.Visibility() == Visibility::Visible});
 }
 
 void ChromeHeader::AppendDragExclusions(std::vector<Rect>& controls,
@@ -630,12 +1025,8 @@ void ChromeHeader::AppendDragExclusions(std::vector<Rect>& controls,
     add(address_host_);
     if (layout.sidebar_visible)
       add(leading_);
-    if (quick_bar_) {
-      if (promote_quick_)
-        add(promote_quick_);
-    } else {
+    if (!quick_bar_)
       add(end_group_);
-    }
     add(window_controls_);
   }
   if (layout.sidebar_visible && !single_)
@@ -645,8 +1036,9 @@ void ChromeHeader::AppendDragExclusions(std::vector<Rect>& controls,
 void ChromeHeader::PlaceAddressActions() {
   kr::PlaceAddressActions(
       page_action_kinds_,
-      AddressActionCapacity(static_cast<float>(address_host_.ActualWidth())),
-      page_action_visibility_);
+      AddressActionCapacity(static_cast<float>(address_host_.ActualWidth()),
+                            single_),
+      page_action_visibility_, single_);
   for (std::size_t i = 0; i < page_action_order_.size(); ++i) {
     const auto found = page_buttons_.find(page_action_order_[i]);
     if (found == page_buttons_.end())

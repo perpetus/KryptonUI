@@ -140,6 +140,10 @@ class BrowserPort {
   void ResetPinnedTab(TabId tab) const;
   [[nodiscard]] bool CanPromoteQuickWindow() const noexcept;
   void PromoteQuickWindow() const;
+  [[nodiscard]] bool CanDismissQuickWindowNotice() const noexcept;
+  [[nodiscard]] bool CanAnswerGlancePrompt() const noexcept;
+  void AnswerGlancePrompt(bool keep) const;
+  void DismissQuickWindowNotice(DownloadId download) const;
   [[nodiscard]] bool EditBoost(BoostEdit kind, const BoostDraft& value) const;
   void RefreshDownloads() const;
   [[nodiscard]] bool SaveRoutingRule(const RoutingDraft& value) const;

@@ -109,6 +109,7 @@ struct SplitChooserState {
 };
 
 struct UiState {
+  bool window_transparency = false;
   SplitChooserState split_chooser;
   BoostEditorState boost_editor;
   WorkspaceEditorState workspace_editor;
@@ -190,7 +191,7 @@ class Store {
   [[nodiscard]] const WorkspaceTheme* WorkspaceThemeFor(
       SpaceId space) const noexcept;
   void SetWindow(const WindowState& window);
-  void SetLayoutPrefs(const LayoutPrefs& prefs);
+  bool SetLayoutPrefs(const LayoutPrefs& prefs);
   [[nodiscard]] Result<void> SetAppearancePrefs(
       const AppearancePrefs& prefs,
       bool icon_pack_editable = false);
@@ -219,6 +220,7 @@ class Store {
   [[nodiscard]] Result<void> SetUiText(std::string_view key,
                                        std::string_view text);
   void SetTextDirection(bool right_to_left);
+  void SetWindowTransparency(bool enabled);
   void SetNativeTitleBar(const NativeTitleBarMetrics& metrics);
 
   bool PutImage(ImageId id,
@@ -270,6 +272,10 @@ class Store {
   [[nodiscard]] std::optional<std::size_t> IndexOf(TabId id) const;
   [[nodiscard]] TabId active_tab() const { return active_tab_; }
   [[nodiscard]] std::span<const Space> spaces() const { return spaces_; }
+  const QuickWindowInfo* quick_window_info() const noexcept {
+    return quick_window_info_ ? &*quick_window_info_ : nullptr;
+  }
+  void SetQuickWindowInfo(QuickWindowInfo info);
   [[nodiscard]] SpaceId active_space() const { return active_space_; }
   [[nodiscard]] const Space* FindSpace(SpaceId id) const;
   [[nodiscard]] std::span<const ProfileChoice> profile_choices() const {
@@ -377,6 +383,7 @@ class Store {
   std::vector<Space> spaces_;
   std::vector<ProfileChoice> profile_choices_;
   std::vector<SpaceProfile> space_profiles_;
+  std::optional<QuickWindowInfo> quick_window_info_;
   SpaceId active_space_;
   NavState nav_;
   LoadingProgress loading_;

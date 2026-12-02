@@ -3,7 +3,11 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.Foundation.Collections.h>
 
+#include <optional>
+#include <utility>
+
 #include "glass_material.hpp"
+#include "input_trace.hpp"
 #include "native_images.hpp"
 #include "native_motion.hpp"
 #include "native_theme.hpp"
@@ -14,6 +18,7 @@ namespace kr::win {
 class TabPreviewSurface;
 class NativeInput;
 class IconSet;
+class DownloadEntry;
 
 namespace media = xaml::Media;
 namespace foundation = winrt::Windows::Foundation;
@@ -47,6 +52,22 @@ struct ViewContext {
   std::move_only_function<void(const xaml::FrameworkElement&)>
       dismiss_hover_popups;
   std::move_only_function<void(Point, bool)> url_drag_changed;
+  std::move_only_function<
+      std::optional<std::pair<std::uint64_t, std::uint64_t>>()>
+      download_drag_generation;
+  std::move_only_function<bool(const xaml::FrameworkElement&)>
+      download_drag_owns_input;
+  std::move_only_function<void(DownloadDragTrace)> download_drag_trace;
+  std::move_only_function<void(ShellView::TabRenameTrace)> tab_rename_trace;
+  std::move_only_function<void()> inline_tab_rename_ended;
+  std::move_only_function<std::move_only_function<void()>(
+      const xaml::FrameworkElement&,
+      std::move_only_function<void()>)>
+      begin_file_drag;
+  std::move_only_function<bool(const xaml::FrameworkElement&)>
+      owns_download_drag;
+  // The pressed row unregisters on release, capture loss and teardown.
+  DownloadEntry* download_press = nullptr;
 };
 
 }  // namespace kr::win

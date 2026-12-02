@@ -16,6 +16,10 @@ class ThemeBackdrop {
               Rect client,
               Rect region,
               bool high_contrast);
+  // The theme's colour at `point` in client coordinates, without texture.
+  [[nodiscard]] static Color ColorAt(const ThemeVm& theme,
+                                     Rect client,
+                                     Point point) noexcept;
   void Render(const ThemeGradient& gradient,
               float texture,
               Rect client,

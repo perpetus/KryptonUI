@@ -1,5 +1,7 @@
 #pragma once
 
+#include <winrt/Microsoft.UI.Xaml.Documents.h>
+
 #include <unordered_map>
 
 #include "address_progress.hpp"
@@ -17,7 +19,7 @@ class ChromeHeader {
   [[nodiscard]] const controls::Grid& TabSlot() const noexcept {
     return tab_slot_;
   }
-  void Render(const ShellViewModel& vm);
+  void Render(const ShellViewModel& vm, bool native_captions);
   void SetText(UiTextView text);
   [[nodiscard]] bool FocusNative(Anchor target);
   void AppendAnchors(std::vector<Anchor>& anchors,
@@ -50,6 +52,9 @@ class ChromeHeader {
   bool PlaceAddress();
   void EnsureQuickBar();
   void RenderQuickBar(const ShellViewModel& vm);
+  void PlaceQuickAddress();
+  void SetQuickBarPalette();
+  void SetQuickLoading(bool loading);
   void PlaceAddressActions();
   // An action's icon with its badge drawn over the icon's top end. Created on
   // the first badge and kept, collapsed, if the badge later clears.
@@ -86,7 +91,7 @@ class ChromeHeader {
   bool compact_tabs_ = false, centered_address_ = false,
        placing_address_ = false;
   xaml::FrameworkElement::SizeChanged_revoker toolbar_sized_, slot_sized_,
-      end_sized_;
+      end_sized_, quick_actions_sized_;
   bool& anchors_dirty_;
   std::vector<ActionId> page_action_order_;
   std::vector<ActionKind> page_action_kinds_;
@@ -104,10 +109,25 @@ class ChromeHeader {
       close_, toggle_, app_menu_, security_button_, chat_;
   bool chat_visible_ = false;
   bool quick_bar_ = false;
-  controls::Button promote_quick_{nullptr};
+  controls::Button promote_quick_{nullptr}, quick_profile_{nullptr};
+  controls::StackPanel quick_leading_{nullptr};
+  controls::TextBlock quick_profile_name_{nullptr},
+      quick_profile_glyph_{nullptr};
+  controls::Button::Click_revoker quick_profile_clicked_;
+  xaml::FrameworkElement::SizeChanged_revoker quick_leading_sized_;
+  std::string quick_profile_value_, quick_profile_icon_;
   controls::Button::Click_revoker promote_quick_clicked_;
-  winrt::hstring promote_quick_text_;
-  std::string page_title_;
+  controls::Border quick_split_{nullptr}, quick_divider_{nullptr},
+      quick_chip_{nullptr};
+  controls::TextBlock quick_open_label_{nullptr}, quick_shortcut_{nullptr};
+  xaml::Documents::Run quick_space_prefix_{nullptr}, quick_space_{nullptr},
+      quick_space_suffix_{nullptr};
+  std::unique_ptr<NativeButton> quick_spaces_;
+  controls::ProgressBar quick_progress_{nullptr};
+  composition::Visual quick_address_visual_{nullptr};
+  std::string quick_space_name_, quick_space_short_, quick_binding_;
+  winrt::hstring quick_open_pattern_, quick_open_fallback_;
+  bool quick_loading_ = false, quick_motion_ = false;
   std::unordered_map<ActionId, std::unique_ptr<NativeButton>> page_buttons_,
       toolbar_buttons_;
   std::unordered_map<ActionId, ActionBadge> action_badges_;

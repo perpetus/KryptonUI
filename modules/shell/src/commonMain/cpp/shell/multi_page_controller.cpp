@@ -139,6 +139,17 @@ Result<void> Shell::RemoveSplitGroup(SplitGroupId id, std::uint64_t revision) {
     ScheduleRender();
   return result;
 }
+bool Shell::CanAnswerGlancePrompt() const noexcept {
+  return browser_.CanAnswerGlancePrompt();
+}
+
+void Shell::OnGlancePromptAnswered(GlanceIdentity identity, bool keep) {
+  if (const auto* multi = store_.multi_page();
+      multi && multi->glance.phase == GlancePhase::kOpen &&
+      multi->glance.prompt_due && multi->glance.identity == identity)
+    browser_.AnswerGlancePrompt(keep);
+}
+
 Result<void> Shell::SetGlance(const GlanceState& state) {
   if (!browser_.CanMultiPage())
     return Fail(ErrorCode::kUnsupported,

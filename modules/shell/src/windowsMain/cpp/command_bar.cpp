@@ -505,9 +505,10 @@ void CommandBar::EnsureCommandBar() {
           FocusInput();
           fade_.Play(surface_.Child(), context_.motion,
                      context_.brushes.high_contrast());
-          shimmer_.Play(
-              std::max(0.0f, surface_radius_ - kTokens.overlay.border_width),
-              context_.motion, context_.brushes.high_contrast());
+          if (show_glow_)
+            shimmer_.Play(
+                std::max(0.0f, surface_radius_ - kTokens.overlay.border_width),
+                context_.motion, context_.brushes.high_contrast());
         }
       });
   owner_loaded_ = root.Loaded(winrt::auto_revoke, [this, weak](auto&&, auto&&) {
@@ -595,9 +596,21 @@ void CommandBar::Reposition() noexcept {
     const Rect client = island_.ClientBounds();
     if (client.empty())
       return;
-    const bool attached = !floating_ && !address_anchor_.empty();
-    const float radius =
-        attached ? kTokens.radius.pill : kTokens.radius.overlay;
+    const bool attached =
+        address_only_ || (!floating_ && !address_anchor_.empty());
+    const float launcher_height =
+        std::min(client.height, kTokens.quick_window.launcher_field_height);
+    const auto anchor =
+        address_only_
+            ? Rect{client.x + kTokens.quick_window.field_margin,
+                   client.y + (client.height - launcher_height) / 2,
+                   std::max(0.0f, client.width -
+                                      2 * kTokens.quick_window.field_margin),
+                   launcher_height}
+            : address_anchor_;
+    const float radius = address_only_ ? kTokens.quick_window.radius
+                         : attached    ? kTokens.radius.pill
+                                       : kTokens.radius.overlay;
     surface_radius_ = radius;
     voice_.SetRadius(radius - kTokens.overlay.border_width);
     const auto background = context_.glass.For(
@@ -621,9 +634,9 @@ void CommandBar::Reposition() noexcept {
     if (command_popup_.SystemBackdrop() != backdrop)
       command_popup_.SystemBackdrop(backdrop);
     const float input_height =
-        attached ? std::max(0.0f, address_anchor_.height -
-                                      2 * kTokens.overlay.border_width)
-                 : kTokens.overlay.input_height;
+        attached
+            ? std::max(0.0f, anchor.height - 2 * kTokens.overlay.border_width)
+            : kTokens.overlay.input_height;
     if (input_row_.MinHeight() != input_height)
       input_row_.MinHeight(input_height);
     const auto padding = attached
@@ -642,18 +655,20 @@ void CommandBar::Reposition() noexcept {
       command_input_.FontSize(input_font);
     const float factor = static_cast<float>(text_settings_.TextScaleFactor());
     const auto bounds =
-        attached ? ComputeAttachedSearchBoxBounds(
-                       client, address_anchor_,
-                       static_cast<float>(surface_.ActualHeight()))
-                 : ComputeSearchBoxBounds(
-                       client, static_cast<float>(surface_.ActualHeight()),
-                       kTokens.type.size * factor);
+        address_only_ ? anchor
+        : attached
+            ? ComputeAttachedSearchBoxBounds(
+                  client, anchor, static_cast<float>(surface_.ActualHeight()))
+            : ComputeSearchBoxBounds(
+                  client, static_cast<float>(surface_.ActualHeight()),
+                  kTokens.type.size * factor);
     context_.glass.Place(surface_, bounds);
     if (surface_.Width() != bounds.width)
       surface_.Width(bounds.width);
     const float available =
-        attached ? std::max(0.0f, PopupViewport(client).bottom() - bounds.y)
-                 : PopupViewport(client).height;
+        address_only_ ? bounds.height
+        : attached ? std::max(0.0f, PopupViewport(client).bottom() - bounds.y)
+                   : PopupViewport(client).height;
     if (surface_.MaxHeight() != available)
       surface_.MaxHeight(available);
     const float input_viewport =
@@ -710,17 +725,23 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
   }
   requested_open_ = true;
   client_ = client;
-  floating_ = vm.floating;
+  address_only_ = vm.address_only;
+  if (show_glow_ && !vm.show_glow) {
+    shimmer_.Stop();
+    voice_.Stop();
+  }
+  show_glow_ = vm.show_glow;
+  floating_ = !address_only_ && vm.floating;
   command_input_.PlaceholderText(floating_ ? launcher_placeholder_
                                            : placeholder_);
-  menu_backdrop_ = vm.menu_backdrop;
+  menu_backdrop_ = !address_only_ && vm.menu_backdrop;
   // Popups have a separate theme root from their owner island.
   command_popup_.RequestedTheme(theme);
   surface_.RequestedTheme(theme);
   command_input_.RequestedTheme(theme);
   command_input_.Foreground(context_.brushes.search_input);
   command_input_.PlaceholderForeground(context_.brushes.search_description);
-  const auto& microphone = vm.microphone;
+  const auto microphone = address_only_ ? std::nullopt : vm.microphone;
   microphone_action_ = microphone ? microphone->id : ActionId{};
   const auto mic_visibility =
       microphone ? Visibility::Visible : Visibility::Collapsed;
@@ -741,9 +762,10 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
                                       : context_.brushes.transparent);
     mic.Foreground(context_.brushes.search_text);
   }
-  voice_.Render(vm.listening, vm.voice_serial, vm.voice_level,
-                theme == xaml::ElementTheme::Dark, context_.motion,
-                context_.brushes.high_contrast());
+  if (show_glow_)
+    voice_.Render(vm.listening, vm.voice_serial, vm.voice_level,
+                  theme == xaml::ElementTheme::Dark, context_.motion,
+                  context_.brushes.high_contrast());
   if (!composing_ && command_input_.Text() != winrt::to_hstring(vm.text))
     command_input_.Text(winrt::to_hstring(vm.text));
   selection_pending_ = vm.selection;
@@ -756,9 +778,11 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
         static_cast<std::int32_t>(vm.selection.start),
         static_cast<std::int32_t>(vm.selection.end - vm.selection.start));
   }
-  suggestions_->Render(vm.suggestions, vm.selected, images);
+  const auto results =
+      address_only_ ? std::span<const SuggestionVm>{} : vm.suggestions;
+  suggestions_->Render(results, vm.selected, images);
   const auto rule =
-      vm.suggestions.empty() ? Visibility::Collapsed : Visibility::Visible;
+      results.empty() ? Visibility::Collapsed : Visibility::Visible;
   if (results_rule_.Visibility() != rule)
     results_rule_.Visibility(rule);
   if (!requested_open_)

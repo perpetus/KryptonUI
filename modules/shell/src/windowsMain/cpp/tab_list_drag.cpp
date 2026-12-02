@@ -13,13 +13,12 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "tab_list.hpp"
 
-// Sidebar drags follow Zen's ZenDragAndDrop.js and ZenPinnedTabManager.mjs:
-// rows show a drop line between them, folders take drops over their middle,
-// Essentials open a gap, and the section a tab lands in pins, unpins, adds or
-// removes it as an Essential (commonMain's TabDropFlags). The list captures
-// the pointer itself. It requests no focus, opens no popup and adds no timer;
-// releasing the button or losing capture ends the drag through the shell's
-// usual focus hand-back.
+// Sidebar rows show a drop line between them, folders take drops over their
+// middle, Essentials open a gap, and the section a tab lands in pins, unpins,
+// adds or removes it as an Essential (commonMain's TabDropFlags). The list
+// captures the pointer itself. It requests no focus, opens no popup and adds no
+// timer; releasing the button or losing capture ends the drag through the
+// shell's usual focus hand-back.
 
 namespace kr::win {
 namespace {
@@ -29,6 +28,16 @@ using winrt::Microsoft::UI::Input::PointerUpdateKind;
 
 [[nodiscard]] Point ToPoint(winrt::Windows::Foundation::Point point) noexcept {
   return {point.X, point.Y};
+}
+
+bool PastDragThreshold(const xaml::FrameworkElement& surface,
+                       Point origin,
+                       Point position) {
+  const auto root = surface.XamlRoot();
+  const auto scale = root ? root.RasterizationScale() : 1.0;
+  return std::abs(position.x - origin.x) * scale >=
+             GetSystemMetrics(SM_CXDRAG) ||
+         std::abs(position.y - origin.y) * scale >= GetSystemMetrics(SM_CYDRAG);
 }
 
 [[nodiscard]] TabId TabOf(const IInspectable& item) {
@@ -149,7 +158,8 @@ void TabList::OnDragPressed(const xaml::Input::PointerRoutedEventArgs& args) {
       drag_.element = favorites_.TileElement(essential);
       break;
     }
-    if (element.try_as<controls::Primitives::ButtonBase>())
+    if (element.try_as<controls::Primitives::ButtonBase>() ||
+        element.try_as<controls::TextBox>())
       return;
     if (const auto container = element.try_as<controls::ListViewItem>()) {
       const auto found = rows_.find(winrt::get_abi(container));
@@ -180,23 +190,30 @@ void TabList::OnDragPressed(const xaml::Input::PointerRoutedEventArgs& args) {
 }
 
 void TabList::OnDragMoved(const xaml::Input::PointerRoutedEventArgs& args) {
-  if (drag_.phase == DragPhase::kIdle ||
-      args.Pointer().PointerId() != drag_.pointer)
+  const auto pointer = args.Pointer().PointerId();
+  const bool tracking_rename =
+      rename_press_.tab && rename_press_.pointer == pointer &&
+      rename_press_.phase != RenamePressPhase::kReleased;
+  const bool tracking_drag =
+      drag_.phase != DragPhase::kIdle && drag_.pointer == pointer;
+  if (!tracking_rename && !tracking_drag)
     return;
   const auto point = args.GetCurrentPoint(tabs_);
-  if (!point.Properties().IsLeftButtonPressed()) {
+  const auto position = ToPoint(point.Position());
+  const bool left_pressed = point.Properties().IsLeftButtonPressed();
+  if (tracking_rename &&
+      (!left_pressed ||
+       PastDragThreshold(tabs_, rename_press_.origin, position)))
+    CancelRenameGesture();
+  if (!tracking_drag)
+    return;
+  if (!left_pressed) {
     // The release went elsewhere.
     CancelDrag();
     return;
   }
   if (drag_.phase == DragPhase::kPressed) {
-    const auto root = tabs_.XamlRoot();
-    const auto scale = root ? root.RasterizationScale() : 1.0;
-    const auto position = ToPoint(point.Position());
-    if (std::abs(position.x - drag_.origin.x) * scale <
-            GetSystemMetrics(SM_CXDRAG) &&
-        std::abs(position.y - drag_.origin.y) * scale <
-            GetSystemMetrics(SM_CYDRAG))
+    if (!PastDragThreshold(tabs_, drag_.origin, position))
       return;
     if (!BeginDrag(args)) {
       drag_ = {};
@@ -208,6 +225,29 @@ void TabList::OnDragMoved(const xaml::Input::PointerRoutedEventArgs& args) {
 }
 
 void TabList::OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args) {
+  if (rename_press_.tab &&
+      rename_press_.pointer == args.Pointer().PointerId()) {
+    const auto point = args.GetCurrentPoint(tabs_);
+    if (point.Properties().PointerUpdateKind() ==
+        PointerUpdateKind::LeftButtonReleased) {
+      const auto row = records_.find(rename_press_.tab);
+      if (row == records_.end() || !row->second.row ||
+          row->second.row->id != rename_press_.tab ||
+          !context_.pointer_over(row->second.row->hit_target) ||
+          PastDragThreshold(tabs_, rename_press_.origin,
+                            ToPoint(point.Position()))) {
+        CancelRenameGesture();
+      } else {
+        const bool armed = rename_press_.phase == RenamePressPhase::kArmed;
+        rename_press_.phase = RenamePressPhase::kReleased;
+        context_.tab_rename_trace(ShellView::TabRenameTrace::kReleased);
+        if (armed) {
+          const auto press = std::exchange(rename_press_, {});
+          context_.delegate.OnTabRenameRequested(press.tab);
+        }
+      }
+    }
+  }
   if (drag_.phase == DragPhase::kIdle ||
       args.Pointer().PointerId() != drag_.pointer)
     return;
@@ -278,6 +318,7 @@ bool TabList::BeginDrag(const xaml::Input::PointerRoutedEventArgs& args) {
   if (!tabs_.CapturePointer(pointer))
     return false;
   drag_.phase = DragPhase::kDragging;
+  CancelRenameGesture();
   drag_slots_dirty_ = true;
   WatchScroll();
   // Hover cards close after this input event rather than inside its routing:

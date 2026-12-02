@@ -7,9 +7,15 @@ void MockBrowser::PushAppearance() const {
     return;
   const auto& prefs = options_.appearance;
   const KrAppearancePrefs value{
-      sizeof(KrAppearancePrefs), static_cast<std::uint32_t>(prefs.scheme),
-      prefs.menu_material,       prefs.appearance_flags,
-      prefs.icon_pack,           prefs.glass_mode};
+      sizeof(KrAppearancePrefs),
+      static_cast<std::uint32_t>(prefs.scheme),
+      prefs.menu_material,
+      prefs.appearance_flags | KR_APPEARANCE_BROWSER_ICON_AVAILABLE,
+      prefs.icon_pack,
+      prefs.glass_mode,
+      prefs.window_material,
+      0,
+      prefs.browser_icon};
   (void)ui_.set_appearance_prefs(ui_.self, &value);
 }
 bool MockBrowser::TryOpenSettings(std::string_view url) {
@@ -24,6 +30,7 @@ bool MockBrowser::TryOpenSettings(std::string_view url) {
   const auto section =
       path.starts_with("/privacy") || path.starts_with("/site-permissions")
           ? KR_SETTINGS_PRIVACY
+      : path.starts_with("/browser-icon")  ? KR_SETTINGS_BROWSER_ICON
       : path.starts_with("/search")        ? KR_SETTINGS_SEARCH
       : path.starts_with("/downloads")     ? KR_SETTINGS_DOWNLOADS
       : path.starts_with("/languages")     ? KR_SETTINGS_LANGUAGES

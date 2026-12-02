@@ -33,6 +33,9 @@ class LibraryPanel {
   void Raise() noexcept;
   [[nodiscard]] bool IsOpen() const noexcept { return open_; }
   [[nodiscard]] bool Contains(Point point) const noexcept;
+  [[nodiscard]] bool Shows(const xaml::XamlRoot& root) const {
+    return open_ && root_ && root_.XamlRoot() == root;
+  }
   [[nodiscard]] bool OwnsInput() const noexcept {
     return open_ || visible_ || hide_.IsPending();
   }

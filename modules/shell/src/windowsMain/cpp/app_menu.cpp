@@ -7,6 +7,7 @@
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -40,12 +41,31 @@ std::string_view SubviewTitle(const MenuItem& item, bool translation) {
              ? item.metadata->accessible_name
              : item.label;
 }
+
+Rect DisplayWorkArea(HWND owner, Rect anchor, float scale, Rect fallback) {
+  POINT origin{};
+  if (scale <= 0 || !ClientToScreen(owner, &origin))
+    return fallback;
+  const POINT point{
+      origin.x + std::lround((anchor.x + anchor.width / 2) * scale),
+      origin.y + std::lround((anchor.y + anchor.height / 2) * scale)};
+  MONITORINFO monitor{sizeof(MONITORINFO)};
+  if (!GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST),
+                       &monitor))
+    return fallback;
+  const auto& work = monitor.rcWork;
+  return {static_cast<float>(work.left - origin.x) / scale,
+          static_cast<float>(work.top - origin.y) / scale,
+          static_cast<float>(work.right - work.left) / scale,
+          static_cast<float>(work.bottom - work.top) / scale};
+}
 }  // namespace
 
 AppMenuPresenter::AppMenuPresenter(HWND parent,
                                    ViewContext& context,
                                    Task on_closed)
-    : context_(context),
+    : parent_(parent),
+      context_(context),
       on_closed_(std::move(on_closed)),
       island_(parent, TransientSurface::Input::kShellManaged) {
   context_.brushes.Install(content_);
@@ -73,8 +93,7 @@ AppMenuPresenter::AppMenuPresenter(HWND parent,
   scroll_.MinHeight(0);
   popup_.Child(surface_);
   popup_.IsLightDismissEnabled(true);
-  // Use the native windowed-popup target for system materials. Reposition()
-  // still constrains the panel to the browser's client viewport.
+  // The windowed popup can extend beyond the owner island into the work area.
   popup_.ShouldConstrainToRootBounds(false);
   closed_ = popup_.Closed(
       winrt::auto_revoke,
@@ -231,7 +250,7 @@ Button AppMenuPresenter::Command(const MenuItem& item,
   button.Width(std::numeric_limits<double>::quiet_NaN());
   button.Height(std::numeric_limits<double>::quiet_NaN());
   button.MinWidth(0);
-  button.MinHeight(0);
+  button.MinHeight(app_ ? t.app_row_min_height : 0);
   button.Padding({compact ? t.control_padding_inline : t.row_padding_inline,
                   compact ? t.control_padding_block : t.row_padding_block,
                   compact ? t.control_padding_inline : t.row_padding_inline,
@@ -276,12 +295,12 @@ Button AppMenuPresenter::Command(const MenuItem& item,
       glyph.Foreground(context_.brushes.text);
       return glyph;
     }
-    if (const auto found = menu_images_.find(item.icon);
-        found != menu_images_.end()) {
+    if (item.icon) {
       controls::Image image;
       image.Width(t.icon_size);
       image.Height(t.icon_size);
-      image.Source(found->second);
+      image.Source(context_.images.Get(item.icon, images_));
+      command_images_.push_back({native.get(), item.icon, image});
       return image;
     }
     return nullptr;
@@ -295,7 +314,12 @@ Button AppMenuPresenter::Command(const MenuItem& item,
     native->label = label;
     live.label = label;
     label.Foreground(context_.brushes.text);
-    label.TextWrapping(xaml::TextWrapping::Wrap);
+    if (app_) {
+      label.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+      label.VerticalAlignment(xaml::VerticalAlignment::Center);
+    } else {
+      label.TextWrapping(xaml::TextWrapping::Wrap);
+    }
     return label;
   };
   if (compact) {
@@ -482,6 +506,70 @@ void AppMenuPresenter::Row(const MenuItem& item) {
 }
 
 void AppMenuPresenter::Controls(const MenuItem& item) {
+  const auto& t = kTokens.app_menu;
+  const auto controls =
+      item.submenu >= 0 &&
+              static_cast<std::size_t>(item.submenu) < tree_.menus.size()
+          ? std::span<const MenuItem>(tree_.menus[item.submenu])
+          : std::span<const MenuItem>{};
+  // The zoom strip has a live reset command between decrease and increase.
+  const bool zoom = app_ && item.type == MenuItemType::kControls &&
+                    controls.size() == 4 && controls[1].keep_open &&
+                    controls[1].metadata &&
+                    controls[1].metadata->flags.Has(MenuMetadataFlag::kDynamic);
+  if (zoom) {
+    Grid row;
+    row.Margin({t.row_margin_inline, 0, t.row_margin_inline, 0});
+    AddColumn(row, 1, xaml::GridUnitType::Star);
+    Grid heading;
+    heading.Margin({t.row_padding_inline, 0, 0, 0});
+    heading.ColumnSpacing(t.icon_gap);
+    AddColumn(heading, t.icon_size, xaml::GridUnitType::Pixel);
+    AddColumn(heading, 1, xaml::GridUnitType::Star);
+    const auto icon = Glyph(winrt::to_hstring(t.zoom_glyph), t.icon_size);
+    icon.Foreground(context_.brushes.text);
+    xaml::Automation::AutomationProperties::SetAccessibilityView(
+        icon, xaml::Automation::Peers::AccessibilityView::Raw);
+    heading.Children().Append(icon);
+    const auto host_label =
+        !item.label.empty() ? std::string_view(item.label)
+        : item.metadata     ? std::string_view(item.metadata->button_row_label)
+                            : std::string_view{};
+    auto label =
+        Label(host_label.empty() ? zoom_text_ : winrt::to_hstring(host_label),
+              kTokens.type.size_small);
+    label.Foreground(context_.brushes.text);
+    label.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+    label.VerticalAlignment(xaml::VerticalAlignment::Center);
+    Grid::SetColumn(label, 1);
+    heading.Children().Append(label);
+    row.Children().Append(heading);
+    int column = 1;
+    for (std::size_t index = 0; index < controls.size(); ++index) {
+      if (!controls[index].IsVisible())
+        continue;
+      if (index == controls.size() - 1) {
+        AddColumn(row, 0, xaml::GridUnitType::Auto);
+        Border separator;
+        separator.Background(context_.brushes.menu_border);
+        separator.Width(t.separator_width);
+        const auto margin = (t.zoom_fullscreen_gap - t.separator_width) / 2;
+        separator.Margin({margin, t.separator_margin_block, margin,
+                          t.separator_margin_block});
+        Grid::SetColumn(separator, column++);
+        row.Children().Append(separator);
+      }
+      AddColumn(row, 0, xaml::GridUnitType::Auto);
+      auto button = Command(controls[index], true, false);
+      if (index == 1)
+        button.Padding({t.zoom_reset_padding_inline, t.control_padding_block,
+                        t.zoom_reset_padding_inline, t.control_padding_block});
+      Grid::SetColumn(button, column++);
+      row.Children().Append(button);
+    }
+    content_.Children().Append(row);
+    return;
+  }
   if (item.label.empty() && item.submenu >= 0 &&
       static_cast<std::size_t>(item.submenu) < tree_.menus.size()) {
     Grid navigation;
@@ -505,7 +593,6 @@ void AppMenuPresenter::Controls(const MenuItem& item) {
     return;
   }
   Grid row;
-  const auto& t = kTokens.app_menu;
   row.Margin({t.row_margin_inline, t.row_margin_block, t.row_margin_inline,
               t.row_margin_block});
   AddColumn(row, 1, xaml::GridUnitType::Star);
@@ -774,6 +861,7 @@ void AppMenuPresenter::Build(std::size_t index) {
   active_title_ = nullptr;
   back_button_ = nullptr;
   focus_targets_.clear();
+  command_images_.clear();
   buttons_.clear();
   tile_images_.clear();
   const bool site_header =
@@ -860,6 +948,11 @@ bool AppMenuPresenter::HasTileImage(std::size_t menu, std::size_t row) const {
 
 void AppMenuPresenter::RefreshImages(const ImageStore* images) {
   images_ = images;
+  for (const auto& entry : command_images_) {
+    const auto source = context_.images.Get(entry.id, images);
+    if (entry.image.Source() != source)
+      entry.image.Source(source);
+  }
   for (const auto& tile : tile_images_) {
     const auto source =
         context_.images.Get(tree_.menus[tile.menu][tile.row].icon, images);
@@ -1071,7 +1164,8 @@ bool AppMenuPresenter::RefreshLiveRows(const MenuTree& tree) {
       const auto& old = tree_.menus[menu][index];
       if (next.type != old.type || next.submenu != old.submenu ||
           next.keep_open != old.keep_open || next.glyph != old.glyph ||
-          (next.icon != old.icon && !HasTileImage(menu, index)) ||
+          (next.icon != old.icon && next.glyph.empty() &&
+           !HasTileImage(menu, index)) ||
           !next.metadata || !old.metadata ||
           next.metadata->source_command_id != old.metadata->source_command_id)
         return false;
@@ -1138,6 +1232,14 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
   if (tree.menus.size() != tree_.menus.size())
     return false;
   for (std::size_t menu = 0; menu < tree.menus.size(); ++menu) {
+    // Only the text of live, inline commands can change without changing
+    // the control's template. In particular, the reset button shows the
+    // current zoom percentage as its label.
+    const bool inline_controls =
+        std::ranges::any_of(tree_.menus.front(), [menu](const MenuItem& item) {
+          return item.type == MenuItemType::kControls &&
+                 item.submenu == static_cast<int>(menu);
+        });
     const auto& previous = tree_.menus[menu];
     const auto& next = tree.menus[menu];
     if (previous.size() != next.size())
@@ -1153,14 +1255,22 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
         return item.metadata ? item.metadata->secondary_label
                              : std::string_view{};
       };
+      const bool live_inline_label =
+          inline_controls && a.type == MenuItemType::kCommand && a.keep_open &&
+          a.metadata && b.metadata &&
+          a.metadata->source_command_id == b.metadata->source_command_id;
+      const bool icon_shape_changed =
+          a.glyph.empty() &&
+          static_cast<bool>(a.icon) != static_cast<bool>(b.icon);
       if (a.command_id != b.command_id || a.type != b.type ||
           a.submenu != b.submenu || a.keep_open != b.keep_open ||
           a.checked != b.checked || a.IsVisible() != b.IsVisible() ||
-          a.label != b.label || a.accelerator != b.accelerator ||
-          (a.icon != b.icon && !HasTileImage(menu, index)) ||
+          (!live_inline_label &&
+           (a.label != b.label || accessible(a) != accessible(b))) ||
+          a.accelerator != b.accelerator ||
+          (icon_shape_changed && !HasTileImage(menu, index)) ||
           a.glyph != b.glyph || a.badge != b.badge ||
-          a.badge_color != b.badge_color || accessible(a) != accessible(b) ||
-          secondary(a) != secondary(b))
+          a.badge_color != b.badge_color || secondary(a) != secondary(b))
         return false;
     }
   }
@@ -1169,15 +1279,39 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
   for (std::size_t menu = 0; menu < tree.menus.size(); ++menu)
     for (std::size_t index = 0; index < tree.menus[menu].size(); ++index) {
       const auto& item = tree.menus[menu][index];
-      if (item.enabled == tree_.menus[menu][index].enabled)
+      const auto& old = tree_.menus[menu][index];
+      if (item.icon != old.icon)
+        for (auto& entry : command_images_)
+          if (entry.button->seen == static_cast<std::uint64_t>(item.command_id))
+            entry.id = item.icon;
+      const auto name = [](const MenuItem& row) -> std::string_view {
+        return row.metadata && !row.metadata->accessible_name.empty()
+                   ? row.metadata->accessible_name
+                   : row.label;
+      };
+      const bool text_changed =
+          item.label != old.label || name(item) != name(old);
+      if (!text_changed && item.enabled == old.enabled)
         continue;
-      for (const auto& button : buttons_)
-        if (button->seen == static_cast<std::uint64_t>(item.command_id)) {
+      for (const auto& button : buttons_) {
+        if (button->seen != static_cast<std::uint64_t>(item.command_id))
+          continue;
+        if (item.enabled != old.enabled) {
           button->control.IsEnabled(item.enabled &&
                                     item.type != MenuItemType::kTitle);
           button->control.Opacity(
               item.enabled ? 1 : kTokens.app_menu.disabled_opacity);
         }
+        if (text_changed) {
+          SetButtonText(*button, winrt::to_hstring(name(item)));
+          if (button->label)
+            button->label.Text(winrt::to_hstring(item.label));
+          if (!item.accelerator.empty())
+            SetToolTip(
+                button->control,
+                winrt::to_hstring(item.label + " (" + item.accelerator + ")"));
+        }
+      }
     }
   tree_ = tree;
   return true;
@@ -1192,11 +1326,14 @@ void AppMenuPresenter::Show(std::uint32_t request,
                             xaml::ElementTheme theme,
                             xaml::FlowDirection direction,
                             bool site_info,
-                            bool translation) {
+                            bool translation,
+                            bool app) {
+  app_ = app;
   site_info_ = site_info;
   translation_ = translation;
-  scroll_.VerticalScrollBarVisibility(translation ? ScrollBarVisibility::Hidden
-                                                  : ScrollBarVisibility::Auto);
+  scroll_.VerticalScrollBarVisibility(translation_ || app_
+                                          ? ScrollBarVisibility::Hidden
+                                          : ScrollBarVisibility::Auto);
   const bool refresh = open_ && request == request_;
   bool path_changed = false;
   if (refresh && LiveRows()) {
@@ -1277,20 +1414,15 @@ void AppMenuPresenter::Show(std::uint32_t request,
       std::ranges::any_of(tree_.menus.front(), [](const MenuItem& item) {
         return item.type == MenuItemType::kControls && item.label.empty();
       });
-  surface_.CornerRadius(UniformCorners(tiled_ || navigation
+  surface_.CornerRadius(UniformCorners(tiled_ || (navigation && !app_)
                                            ? kTokens.site_data_menu.panel_radius
                                            : kTokens.menu.radius));
-  surface_.Padding(UniformThickness(tiled_ ? kTokens.site_data_menu.gap
-                                           : kTokens.menu.padding));
+  surface_.Padding(UniformThickness(app_ ? kTokens.app_menu.app_frame_padding
+                                    : tiled_ ? kTokens.site_data_menu.gap
+                                             : kTokens.menu.padding));
   surface_.BorderThickness(
       UniformThickness(tiled_ ? kTokens.site_data_menu.border_width
                               : kTokens.menu.border_width));
-  menu_images_.clear();
-  for (const auto& menu : tree.menus)
-    for (const auto& item : menu)
-      if (item.icon && !menu_images_.contains(item.icon))
-        if (auto image = context_.images.Get(item.icon, &images))
-          menu_images_.emplace(item.icon, image);
   content_.FlowDirection(direction);
   content_.RequestedTheme(theme);
   anchor_ = anchor;
@@ -1367,6 +1499,7 @@ void AppMenuPresenter::Update(Rect viewport,
                                       context_.brushes.dark()));
   if (changed_direction)
     Build(path_.back());
+  scale_ = scale;
   island_.Show(viewport, scale, theme);
   OpenWhenLoaded();
 }
@@ -1390,15 +1523,19 @@ void AppMenuPresenter::Reposition() noexcept {
     if (!island_.IsReady())
       return;
     const auto client = island_.ClientBounds();
-    const auto available = PopupViewport(client);
+    const auto viewport =
+        app_ ? DisplayWorkArea(parent_, anchor_, scale_, client) : client;
+    const auto available = PopupViewport(viewport);
     if (available.empty()) {
       Close();
       return;
     }
     const auto padding = surface_.Padding();
     const auto border = surface_.BorderThickness();
-    const float inset = static_cast<float>(padding.Left + padding.Right +
-                                           border.Left + border.Right);
+    const float inline_inset = static_cast<float>(padding.Left + padding.Right +
+                                                  border.Left + border.Right);
+    const float block_inset = static_cast<float>(padding.Top + padding.Bottom +
+                                                 border.Top + border.Bottom);
     surface_.Width(
         site_info_
             ? std::min<double>(kTokens.site_info_menu.width, available.width)
@@ -1409,8 +1546,8 @@ void AppMenuPresenter::Reposition() noexcept {
                  : std::numeric_limits<double>::quiet_NaN());
     surface_.MaxWidth(available.width);
     surface_.MaxHeight(available.height);
-    scroll_.MaxWidth(std::max(0.0f, available.width - inset));
-    scroll_.MaxHeight(std::max(0.0f, available.height - inset));
+    scroll_.MaxWidth(std::max(0.0f, available.width - inline_inset));
+    scroll_.MaxHeight(std::max(0.0f, available.height - block_inset));
     surface_.Measure({available.width, available.height});
     const auto desired = surface_.DesiredSize();
     const bool right_to_left =
@@ -1419,9 +1556,9 @@ void AppMenuPresenter::Reposition() noexcept {
         tiled_ ? PlaceSiteToolsPopup(client, anchor_,
                                      {desired.Width, desired.Height},
                                      right_to_left)
-               : PlaceAnchoredPopup(client, anchor_,
+               : PlaceAnchoredPopup(viewport, anchor_,
                                     {desired.Width, desired.Height},
-                                    right_to_left);
+                                    right_to_left, kTokens, app_);
     if (frame.empty()) {
       Close();
       return;
@@ -1433,8 +1570,8 @@ void AppMenuPresenter::Reposition() noexcept {
     frame_ = frame;
     surface_.Width(frame.width);
     surface_.MaxHeight(frame.height);
-    scroll_.MaxWidth(std::max(0.0f, frame.width - inset));
-    scroll_.MaxHeight(std::max(0.0f, frame.height - inset));
+    scroll_.MaxWidth(std::max(0.0f, frame.width - inline_inset));
+    scroll_.MaxHeight(std::max(0.0f, frame.height - block_inset));
     popup_.HorizontalOffset(frame.x - client.x);
     popup_.VerticalOffset(frame.y - client.y);
   } catch (...) {

@@ -22,11 +22,12 @@ class SidebarChrome {
     return new_tab_->control;
   }
   void SetWorkspaceSwipeEnabled(bool enabled);
-  void SetIconOnly(bool icons);
+  void SetIconOnly(bool icons, bool narrow);
   void SetLibraryPlacement(bool horizontal, const controls::Grid& toolbar_slot);
   void Render(std::span<const SpaceVm> spaces);
   // Downloads stack, media cards and the library button's badge.
   void RenderLibrary(const ShellViewModel& vm);
+  void SetMediaPresented(bool presented);
   void RefreshHoverPopups();
   void DismissHoverPopups(const xaml::FrameworkElement& keep = nullptr);
   [[nodiscard]] bool HasActiveHoverPopup() const noexcept;
@@ -62,6 +63,7 @@ class SidebarChrome {
   std::uint64_t space_generation_ = 0;
   SpaceId active_space_;
   bool icons_ = false;
+  bool narrow_rail_ = false;
   winrt::hstring switch_text_ = NativeText(UiText::kSwitchWorkspace);
 };
 

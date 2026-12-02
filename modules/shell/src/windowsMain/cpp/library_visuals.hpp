@@ -2,6 +2,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 
 #include <functional>
 #include <memory>
@@ -9,12 +10,11 @@
 #include "icon_view.hpp"
 #include "view_context.hpp"
 
-// Native pieces shared by the sidebar's download stack and media cards and
-// the library panel, following Zen's zen-library-widget.css.
+// Native pieces shared by the download stack, media cards and Library.
 namespace kr::win {
 namespace shapes = xaml::Shapes;
 
-// Segoe Fluent glyphs where Zen draws animated sprites or toolkit icons.
+// Segoe Fluent glyphs for Library controls.
 namespace library_glyphs {
 inline constexpr std::wstring_view kRouting = L"\uE8AB";
 inline constexpr std::wstring_view kMedia = L"";      // Photo2
@@ -46,7 +46,7 @@ struct SwitchIcon {
                                         double size);
 
 // A download's badge: its picture, or a ring showing its progress while it
-// is pending. Laid out in a 48px slot like Zen's badge and its margins.
+// is pending. The slot includes the badge margins.
 class DownloadBadge {
  public:
   explicit DownloadBadge(ViewContext& context);
@@ -57,6 +57,7 @@ class DownloadBadge {
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
 
  private:
+  void SizePicture();
   ViewContext& context_;
   controls::Grid root_;
   controls::Border picture_, placeholder_;
@@ -64,6 +65,9 @@ class DownloadBadge {
   shapes::Ellipse fill_, track_, arc_;
   std::unique_ptr<IconView> arrow_;
   media::ImageBrush picture_brush_;
+  xaml::FrameworkElement::Loaded_revoker picture_loaded_;
+  xaml::FrameworkElement::Unloaded_revoker picture_unloaded_;
+  xaml::XamlRoot::Changed_revoker picture_scale_changed_;
   float progress_ = -1;
   bool is_pending_ = false, compact_ = false, has_picture_ = false;
 };
@@ -75,17 +79,36 @@ class DownloadEntry {
   DownloadEntry(ViewContext& context,
                 bool library_row,
                 std::function<Rect(const xaml::FrameworkElement&)> bounds = {});
+  ~DownloadEntry();
   void Update(const DownloadVm& download,
               const LibraryPaletteVm& palette,
               const media::ImageSource& picture);
   void SetCompact(bool compact);
   void SetActionSpaceReserved(bool reserved);
   void SetText(UiTextView text);
+  void CancelPress();
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
   [[nodiscard]] DownloadId id() const noexcept { return id_; }
 
  private:
   void Refresh();
+  void CancelDrag();
+  void CancelFileDrag() noexcept;
+  void DragMoved(const xaml::Input::PointerRoutedEventArgs& args);
+  static winrt::fire_and_forget PrepareFileDrag(
+      DownloadEntry* row,
+      std::weak_ptr<int> alive,
+      DownloadId id,
+      winrt::hstring path,
+      xaml::DragStartingEventArgs args,
+      xaml::DragOperationDeferral deferral);
+  using DragOperation = foundation::IAsyncOperation<
+      winrt::Windows::ApplicationModel::DataTransfer::DataPackageOperation>;
+  static winrt::fire_and_forget WatchFileDrag(
+      DownloadEntry* row,
+      std::weak_ptr<int> alive,
+      DragOperation operation,
+      std::move_only_function<void()> finish);
   ViewContext& context_;
   std::function<Rect(const xaml::FrameworkElement&)> bounds_;
   controls::Grid root_;
@@ -98,14 +121,22 @@ class DownloadEntry {
        hovered_ = false;
   DownloadId pressed_, released_;
   std::uint32_t pressed_pointer_ = 0;
+  xaml::Input::Pointer drag_pointer_{nullptr};
+  winrt::Windows::Foundation::Point drag_origin_{};
+  std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
+  std::uint64_t drag_generation_ = 0, drag_press_generation_ = 0;
+  std::string drag_path_;
+  media::Imaging::WriteableBitmap drag_picture_{nullptr};
+  DragOperation file_drag_{nullptr};
+  bool starting_file_drag_ = false;
+  xaml::UIElement::DragStarting_revoker file_drag_starting_;
+  xaml::UIElement::DropCompleted_revoker file_drop_completed_;
+  xaml::Input::PointerEventHandler pressed_event_{nullptr}, moved_{nullptr},
+      released_event_{nullptr}, canceled_{nullptr}, capture_lost_{nullptr};
   bool compact_ = false;
   winrt::hstring cancel_text_, show_text_;
   xaml::UIElement::PointerEntered_revoker entered_;
   xaml::UIElement::PointerExited_revoker exited_;
-  xaml::UIElement::PointerPressed_revoker pressed_event_;
-  xaml::UIElement::PointerReleased_revoker released_event_;
-  xaml::UIElement::PointerCanceled_revoker canceled_;
-  xaml::UIElement::PointerCaptureLost_revoker capture_lost_;
   xaml::FrameworkElement::Unloaded_revoker unloaded_;
   xaml::UIElement::Tapped_revoker tapped_;
   xaml::UIElement::RightTapped_revoker context_menu_;

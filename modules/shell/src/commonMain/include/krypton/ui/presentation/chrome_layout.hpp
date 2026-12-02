@@ -10,33 +10,39 @@ namespace kr {
 // Reserve a native button target for the input and one for site information.
 // The remaining actions overflow into the host's unified site-data menu.
 [[nodiscard]] inline std::size_t AddressActionCapacity(
-    float field_width) noexcept {
+    float field_width,
+    bool single_sidebar = false) noexcept {
   const auto& t = design::kTokens.spacing;
   const float extent = t.button_size + 2 * t.button_margin;
-  if (!std::isfinite(field_width) || field_width <= 2 * t.field_padding ||
-      extent <= 0)
+  if (!std::isfinite(field_width) || extent <= 0)
     return 0;
-  const auto slots =
-      static_cast<std::size_t>((field_width - 2 * t.field_padding) / extent);
-  return slots > 2 ? slots - 2 : 0;
+  const float padding =
+      single_sidebar ? design::kTokens.single_sidebar.address_outer_padding
+                     : t.field_padding;
+  const float reserved_text =
+      single_sidebar ? design::kTokens.single_sidebar.extension_text_reserve
+                     : extent;
+  const float available = field_width - 2 * padding - extent - reserved_text;
+  return available > 0 ? static_cast<std::size_t>(available / extent) : 0;
 }
 
 inline void PlaceAddressActions(std::span<const ActionKind> kinds,
                                 std::size_t capacity,
-                                std::span<std::uint8_t> visible) noexcept {
+                                std::span<std::uint8_t> visible,
+                                bool single_sidebar = false) noexcept {
   std::ranges::fill(visible, std::uint8_t{0});
   capacity = std::max(capacity,
                       static_cast<std::size_t>(
                           std::ranges::count(kinds, ActionKind::kSiteTools) +
                           std::ranges::count(kinds, ActionKind::kCopyLink) +
                           std::ranges::count(kinds, ActionKind::kTranslate)));
-  const auto priority = [](ActionKind kind) {
+  const auto priority = [single_sidebar](ActionKind kind) {
     if (kind == ActionKind::kSiteTools)
       return -3;
     if (kind == ActionKind::kTranslate)
       return -2;
     if (kind == ActionKind::kZoomReset)
-      return -1;
+      return single_sidebar ? 3 : -1;
     if (kind == ActionKind::kCopyLink)
       return 0;
     return kind == ActionKind::kSiteSetting ? 0

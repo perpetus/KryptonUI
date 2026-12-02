@@ -83,7 +83,8 @@ DownloadStack::DownloadStack(ViewContext& context,
   close_timer_.Interval(Ms(kStack.close_delay_ms));
   close_timer_.IsRepeating(false);
   tick_ = close_timer_.Tick(winrt::auto_revoke, [this](auto&&, auto&&) {
-    if (context_.pointer_over(library_button_) || PointerOverPreview() ||
+    if (context_.owns_download_drag(list_) ||
+        context_.pointer_over(library_button_) || PointerOverPreview() ||
         GetCapture() || GetKeyState(VK_LBUTTON) < 0 ||
         GetKeyState(VK_RBUTTON) < 0 || GetKeyState(VK_MBUTTON) < 0 ||
         GetKeyState(VK_XBUTTON1) < 0 || GetKeyState(VK_XBUTTON2) < 0)
@@ -437,6 +438,10 @@ bool DownloadStack::CanOpen() const {
 }
 
 void DownloadStack::RefreshPointerHover() noexcept try {
+  if (context_.owns_download_drag(list_)) {
+    close_timer_.Stop();
+    return;
+  }
   if (horizontal_ && closing_)
     return;
   const bool over_button = context_.pointer_over(library_button_);

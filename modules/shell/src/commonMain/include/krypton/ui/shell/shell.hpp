@@ -309,6 +309,10 @@ class Shell final : public ShellViewDelegate {
   void OnPinnedTabReset(TabId tab) override;
   [[nodiscard]] bool CanPromoteQuickWindow() const noexcept override;
   void OnQuickWindowPromoted() override;
+  void OnQuickWindowNoticeDismissed(DownloadId download) override;
+  [[nodiscard]] bool CanAnswerGlancePrompt() const noexcept override;
+  void OnGlancePromptAnswered(GlanceIdentity identity, bool keep) override;
+  void SetQuickWindowInfo(QuickWindowInfo info);
   void OnClearTabs() override;
   void OnTabMuteToggled(TabId tab) override;
   void OnTabDropped(TabId tab,
@@ -349,6 +353,7 @@ class Shell final : public ShellViewDelegate {
   void OnCommandBarDismissed() override;
   void OnSidebarRevealChanged(bool revealed) override;
   void OnToolbarRevealChanged(bool revealed) override;
+  void OnWindowTransparencyChanged(bool enabled) override;
   void OnNativeTitleBarChanged(const NativeTitleBarMetrics& metrics) override;
   void OnSidebarToggled(SidebarToggle toggle) override;
   void OnSidebarResized(float width) override;
@@ -434,6 +439,8 @@ class Shell final : public ShellViewDelegate {
   std::optional<Color> last_pane_outline_;
   std::array<Color, 5> last_glance_colors_{};
   bool last_transparent_chrome_ = false;
+  WindowMaterialKind last_window_material_ = WindowMaterialKind::kSolid;
+  Color last_window_material_tint_{};
   std::optional<WorkspaceTheme> last_window_theme_;
   SpaceId last_window_theme_space_;
   bool last_window_theme_dark_ = false;

@@ -129,17 +129,20 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
       window.flags.HasAny(WindowFlag::kFullscreen | WindowFlag::kTabFullscreen))
     return result;
 
-  const bool inset = !prefs.flags.Has(LayoutFlag::kSquareFrame);
-  const float margin = inset ? std::min({tokens.spacing.window_margin,
-                                         client.width / 2, client.height / 2})
-                             : 0;
+  const bool frameless = Frameless(prefs.flags);
+  const float margin = PageFrameMargin(client, prefs.flags, tokens);
+  const float reveal_width =
+      std::min(tokens.compact.top_reveal_trigger, client.height);
   const float caption =
       titlebar.enabled ? std::clamp(titlebar.height, 0.0f, client.height) : 0;
   const float tab_height =
       caption > 0 ? caption
                   : tokens.spacing.tab_height + 2 * tokens.spacing.tab_gap;
+  result.compact_mode = CompactTarget(prefs.flags, result.toolbar_layout);
+  const bool hidden = result.horizontal_compact();
   const float navigation =
-      caption > 0
+      hidden ? std::min(tokens.compact.toolbar_height, client.height)
+      : caption > 0
           ? caption
           : std::min(std::max({tokens.spacing.toolbar_height, caption,
                                result.tabs == TabLayout::kCompact ? tab_height
@@ -151,16 +154,10 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
   const float strip =
       separate ? std::min(tab_height, client.height - navigation) : 0;
   const float height = navigation + strip;
-  const bool hidden = prefs.flags.Has(LayoutFlag::kCompactMode) &&
-                      (prefs.flags.Has(LayoutFlag::kCompactHideToolbar) ||
-                       (!prefs.flags.Has(LayoutFlag::kCompactTargetsExplicit) &&
-                        !prefs.flags.Has(LayoutFlag::kCompactHideSidebar)));
-  result.compact_mode = !prefs.flags.Has(LayoutFlag::kCompactMode)
-                            ? CompactMode::kOff
-                        : hidden ? CompactMode::kHideToolbar
-                                 : CompactMode::kOff;
   result.toolbar_visible = !hidden || revealed;
   result.toolbar_overlays = hidden && revealed;
+  result.caption_overlay = hidden && titlebar.enabled;
+  result.caption_visible = result.caption_overlay && revealed;
   const float left = titlebar.enabled
                          ? std::clamp(titlebar.left_inset, 0.0f, client.width)
                          : 0;
@@ -168,10 +165,8 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
                                                     client.width - left)
                                        : 0;
   result.toolbar = {client.x, client.y, client.width,
-                    result.toolbar_visible
-                        ? height
-                        : std::min(tokens.sidebar.reveal_width, client.height)};
-  PlaceCompactSurfaces(result, client, !inset, tokens, show_shadows);
+                    result.toolbar_visible ? height : reveal_width};
+  PlaceCompactSurfaces(result, client, prefs.flags, tokens, show_shadows);
   result.navigation = {
       result.toolbar.x,
       result.toolbar.y + (result.tabs == TabLayout::kClassic ? strip : 0),
@@ -197,9 +192,14 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
   reserve_caption(result.tab_strip);
   result.tab_strip_visible = result.toolbar_visible &&
                              (separate || result.tabs == TabLayout::kCompact);
-  result.card = client.Inset(
-      margin, std::max(caption, hidden ? margin : height), margin, margin);
-  result.card_radius = inset ? tokens.radius.card : 0;
+  const float gap =
+      frameless || PageMarginsOf(prefs.flags) == PageMargins::kMinimal ? margin
+                                                                       : 0.0f;
+  const float reserved_top =
+      hidden ? margin
+             : std::min(client.height, std::max(caption, height) + gap);
+  result.card = client.Inset(margin, reserved_top, margin, margin);
+  result.card_radius = PageFrameRadius(prefs.flags, tokens);
   if (result.toolbar_visible && !result.toolbar.empty())
     result.drag_regions[result.drag_region_count++] = result.toolbar;
   return result;

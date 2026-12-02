@@ -103,6 +103,10 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        SettingsAction::kLicense},
       {SettingsSection::kAppearance, UiText::kSettingsColorScheme,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kBrowserIcon, UiText::kSettingsBrowserIcon,
+       UiText::kSettingsBrowserIconDetail, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kSettingsWindowMaterial,
+       UiText::kSettingsWindowMaterialDetail, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsMenuMaterial,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsShowShadows,
@@ -125,20 +129,38 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsSearchBarMenuBackdrop,
        UiText::kSettingsMenuHelp, SettingsEntryKind::kAppearance},
-      {SettingsSection::kAppearance, UiText::kSettingsNewTabBehavior,
+      {SettingsSection::kGeneral, UiText::kSettingsNewTabBehavior,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
-      {SettingsSection::kAppearance, UiText::kMiddleClickPinned,
+      {SettingsSection::kGeneral, UiText::kMiddleClickPinned,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsMinimalAddress,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsRoundedFrame,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
-      {SettingsSection::kAppearance, UiText::kSettingsCompact,
-       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
-      {SettingsSection::kAppearance, UiText::kSettingsPinTop,
-       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
-      {SettingsSection::kAppearance, UiText::kSettingsPinSidebar,
-       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsFrameless,
+       UiText::kSettingsFramelessDetail, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsFramelessPinTop,
+       UiText::kSettingsFramelessDetail, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsFramelessPinSidebar,
+       UiText::kSettingsFramelessDetail, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsNarrowRail,
+       UiText::kSettingsNarrowRailDetail, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsPageMargins,
+       UiText::kSettingsPageMarginsDetail, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsAddressGlow,
+       UiText::kSettingsAddressGlowDetail, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kGraySleepingTabs,
+       UiText::kGraySleepingTabsHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kTabSwitcherAwakeOnly,
+       UiText::kTabSwitcherAwakeHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kLinks, UiText::kSettingsQuickWindowGlobalShortcut,
+       UiText::kSettingsQuickWindowGroup, SettingsEntryKind::kLayout},
+      {SettingsSection::kLinks, UiText::kSettingsQuickWindow,
+       UiText::kSettingsQuickWindowGroup, SettingsEntryKind::kLayout},
+      {SettingsSection::kLinks, UiText::kSettingsGlanceShiftClick,
+       UiText::kSettingsGlanceGroup, SettingsEntryKind::kLayout},
+      {SettingsSection::kLinks, UiText::kSettingsGlanceCrossSite,
+       UiText::kSettingsGlanceCrossSiteDetail, SettingsEntryKind::kLayout},
   };
   return entries;
 }
@@ -150,6 +172,8 @@ UiText SettingsDescription(SettingsSection section) noexcept {
       return UiText::kSettingsWorkspacesHelp;
     case SettingsSection::kAppearance:
       return UiText::kSettingsAppearanceHelp;
+    case SettingsSection::kBrowserIcon:
+      return UiText::kSettingsBrowserIconDetail;
     case SettingsSection::kPrivacy:
       return UiText::kSettingsPrivacyHelp;
     case SettingsSection::kSearch:
@@ -158,6 +182,8 @@ UiText SettingsDescription(SettingsSection section) noexcept {
       return UiText::kSettingsDownloadsHelp;
     case SettingsSection::kLanguages:
       return UiText::kSettingsLanguagesHelp;
+    case SettingsSection::kLinks:
+      return UiText::kSettingsEmpty;
     case SettingsSection::kKeyboardShortcuts:
       return UiText::kSettingsKeyboardShortcutsHelp;
     case SettingsSection::kAccessibility:
@@ -218,7 +244,10 @@ void Presenter::PresentSettings(const Store& store) {
       case SettingsEntryKind::kAppearance:
         visible = settings.appearance_editable &&
                   (entry.label != UiText::kSettingsIcons ||
-                   settings.icon_pack_editable);
+                   settings.icon_pack_editable) &&
+                  (entry.section != SettingsSection::kBrowserIcon ||
+                   store.appearance_prefs().flags.Has(
+                       AppearanceFlag::kBrowserIconAvailable));
         break;
       case SettingsEntryKind::kLayout:
         visible = settings.layout_editable;

@@ -122,6 +122,24 @@ void BrowserPort::PromoteQuickWindow() const {
   if (CanPromoteQuickWindow())
     table_.promote_quick_window(table_.self);
 }
+bool BrowserPort::CanAnswerGlancePrompt() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, answer_glance_prompt) &&
+         table_.answer_glance_prompt;
+}
+
+void BrowserPort::AnswerGlancePrompt(bool keep) const {
+  if (CanAnswerGlancePrompt())
+    table_.answer_glance_prompt(table_.self, keep);
+}
+
+bool BrowserPort::CanDismissQuickWindowNotice() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, dismiss_quick_window_notice) &&
+         table_.dismiss_quick_window_notice;
+}
+void BrowserPort::DismissQuickWindowNotice(DownloadId download) const {
+  if (CanDismissQuickWindowNotice())
+    table_.dismiss_quick_window_notice(table_.self, download.value);
+}
 void BrowserPort::SetTabIcon(TabId tab, std::string_view glyph) const {
   if (CanSetTabIcon())
     table_.set_tab_icon(table_.self, tab.value, {glyph.data(), glyph.size()});

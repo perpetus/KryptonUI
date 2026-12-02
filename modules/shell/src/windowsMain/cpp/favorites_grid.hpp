@@ -83,6 +83,8 @@ class FavoritesGrid {
   std::vector<TabId> order_;
   std::unordered_map<TabId, Tile> tiles_;
   std::size_t columns_ = 0;
+  bool narrow_rail_ = false;
+  float row_height_ = kTokens.spacing.favorite_height;
   std::uint64_t generation_ = 0;
   bool dragging_ = false;
   bool accepts_tabs_ = false;

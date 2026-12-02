@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <iterator>
 
@@ -162,6 +163,8 @@ const ShellViewModel& Presenter::Present(const Store& store,
     else if (static_cast<std::size_t>(preset.page) == editor.page)
       ++count;
   }
+  const bool primary_only =
+      IsNativeWindowMaterial(store.appearance_prefs().window_material);
   vm_.theme_editor = {
       .open = editor.open,
       .space = editor.space,
@@ -172,10 +175,12 @@ const ShellViewModel& Presenter::Present(const Store& store,
       .first_preset = first,
       .presets =
           std::span{design::kTokens.editor_presets}.subspan(first, count),
-      .can_add = editor.value.point_count > 0 &&
+      .primary_only = primary_only,
+      .can_add = !primary_only && editor.value.point_count > 0 &&
                  editor.value.point_count < kMaxThemePoints,
-      .can_remove = editor.value.point_count > 0,
-      .can_harmonize = editor.value.point_count > 1,
+      .can_remove = editor.value.point_count > 0 &&
+                    (!primary_only || editor.value.point_count == 1),
+      .can_harmonize = !primary_only && editor.value.point_count > 1,
       .previous_page = editor.page > 0,
       .next_page = editor.page + 1 < kThemePresetPageCount};
 
@@ -286,9 +291,29 @@ const ShellViewModel& Presenter::Present(const Store& store,
       horizontal || std::ranges::none_of(page_actions_, [](const auto& action) {
         return action.kind == ActionKind::kSiteTools;
       });
-  if (layout.quick)
-    if (const auto* tab = store.FindTab(store.presented_tab()))
-      vm_.header.page_title = tab->title;
+  vm_.command_bar.address_only = layout.address_only;
+  vm_.glance_prompt = nullptr;
+  if (const auto* multi = store.multi_page();
+      multi && multi->glance.phase == GlancePhase::kOpen &&
+      multi->glance.prompt_due)
+    vm_.glance_prompt = &multi->glance;
+  vm_.quick_window = {};
+  if (layout.quick) {
+    vm_.header.address_text = nav.display_text.empty()
+                                  ? std::string_view(nav.full_url)
+                                  : std::string_view(nav.display_text);
+    vm_.header.show_site_security =
+        !layout.address_only &&
+        std::ranges::none_of(page_actions_, [](const auto& action) {
+          return action.kind == ActionKind::kSiteTools;
+        });
+    vm_.quick_window.info = store.quick_window_info();
+    if (const auto* info = vm_.quick_window.info) {
+      if (const auto* space = store.FindSpace(info->space))
+        vm_.quick_window.space_name = space->name;
+      vm_.quick_window.downloads = store.library().downloads;
+    }
+  }
   vm_.favorites = favorites_;
   vm_.horizontal_tabs = horizontal_tabs_;
   vm_.favorite_columns =
@@ -409,6 +434,22 @@ bool Presenter::PresentActiveTab(const Store& store) {
 void Presenter::PresentActions(const Store& store) {
   page_actions_.clear();
   toolbar_actions_.clear();
+  if (store.window().flags.Has(WindowFlag::kQuick)) {
+    for (const auto kind : {ActionKind::kTranslate, ActionKind::kSiteTools,
+                            ActionKind::kCopyLink}) {
+      const auto action =
+          std::ranges::find_if(store.actions(), [kind](const Action& item) {
+            return item.kind == kind && item.flags.Has(ActionFlag::kVisible);
+          });
+      if (action == store.actions().end())
+        continue;
+      auto item = ToActionItem(*action);
+      if (kind == ActionKind::kTranslate)
+        item.glyph = design::kTokens.translation.glyph;
+      page_actions_.push_back(item);
+    }
+    return;
+  }
   const bool consolidate =
       TabLayoutOf(store.layout_prefs().flags) == TabLayout::kVertical &&
       std::ranges::any_of(store.actions(), [](const auto& action) {
@@ -488,6 +529,8 @@ void Presenter::PresentCommandBar(const Store& store) {
       .floating = bar.launcher,
       .menu_backdrop = store.appearance_prefs().flags.Has(
           AppearanceFlag::kSearchBarMenuBackdrop),
+      .show_glow =
+          !store.appearance_prefs().flags.Has(AppearanceFlag::kHideAddressGlow),
       .text = bar.text,
       .select_all = bar.select_all,
       .selection = bar.selection,
@@ -615,6 +658,25 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
   const bool customized = workspace && workspace->customized &&
                           !theme.incognito && !theme.high_contrast;
   const bool custom = customized && !glass;
+  const auto selected = store.appearance_prefs().window_material;
+  const bool native =
+      IsNativeWindowMaterial(selected) && store.ui().window_transparency &&
+      !theme.high_contrast &&
+      !store.window().flags.HasAny(WindowFlag::kFullscreen |
+                                   WindowFlag::kTabFullscreen) &&
+      !store.window().flags.Has(WindowFlag::kQuick);
+  Color window_tint{};
+  if (IsNativeWindowMaterial(selected) && customized &&
+      workspace->point_count && workspace->points[0].color.a()) {
+    const auto& tokens = design::kTokens.window_material;
+    const float opacity =
+        selected == WindowMaterialKind::kMica      ? tokens.mica_opacity
+        : selected == WindowMaterialKind::kMicaAlt ? tokens.mica_alt_opacity
+                                                   : tokens.acrylic_opacity;
+    window_tint =
+        Mix(base, workspace->points[0].color, tokens.color_mix)
+            .WithAlpha(static_cast<std::uint8_t>(std::lround(opacity * 255)));
+  }
   if (customized && workspace->point_count)
     tint = workspace->points[0].color;
 
@@ -632,6 +694,8 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
       .transparent_chrome =
           GlassTransparentChrome(store.appearance_prefs().glass_mode) &&
           !theme.high_contrast,
+      .window_material = native ? selected : WindowMaterialKind::kSolid,
+      .window_material_tint = window_tint,
       .gradient_start =
           custom    ? SampleWorkspaceTheme(*workspace, theme.dark, {0, 0})
           : neutral ? base

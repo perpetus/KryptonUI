@@ -82,9 +82,10 @@ Result<void> NativeFrame::Initialize(HWND parent,
 }
 
 Result<void> NativeFrame::AttachChild(HWND child) {
-  if (std::ranges::find(children_, child) != children_.end())
+  if (std::ranges::find(children_, child, &IslandChild::window) !=
+      children_.end())
     return {};
-  children_.push_back(child);
+  children_.push_back({child});
   if (!SetWindowSubclass(child, IslandProcedure,
                          reinterpret_cast<UINT_PTR>(this),
                          reinterpret_cast<DWORD_PTR>(this))) {
@@ -122,9 +123,9 @@ Result<void> NativeFrame::AttachIsland(HWND island) {
 }
 
 void NativeFrame::Reset() noexcept {
-  for (HWND child : children_)
-    if (IsWindow(child))
-      RemoveWindowSubclass(child, IslandProcedure,
+  for (const auto& child : children_)
+    if (IsWindow(child.window))
+      RemoveWindowSubclass(child.window, IslandProcedure,
                            reinterpret_cast<UINT_PTR>(this));
   children_.clear();
   if (hosted_)
@@ -137,6 +138,10 @@ void NativeFrame::Reset() noexcept {
   context_ = nullptr;
   settings_ = nullptr;
   activation_ = nullptr;
+  caption_strip_ = {};
+  caption_buttons_ = {};
+  drag_handles_ = {};
+  moving_ = system_menu_ = false;
   draggable_ = {};
   geometry_ = {};
   origin_ = {};
@@ -170,17 +175,54 @@ void NativeFrame::RefreshMetrics() noexcept {
 
 void NativeFrame::Update(std::span<const Rect> draggable,
                          std::span<const Rect> controls,
-                         bool fullscreen) {
+                         bool fullscreen,
+                         Rect caption_strip) {
   geometry_.fullscreen = fullscreen;
+  caption_strip_ = caption_strip;
   draggable_ = drag_regions_.Update(draggable, controls);
 }
 
+Point NativeFrame::ClientPoint(LPARAM point) const noexcept {
+  return {static_cast<float>(GET_X_LPARAM(point) - origin_.x) / scale_,
+          static_cast<float>(GET_Y_LPARAM(point) - origin_.y) / scale_};
+}
+
 FrameHit NativeFrame::HitTest(LPARAM point) const noexcept {
-  return HitTestFrame(
-      geometry_,
-      {static_cast<float>(GET_X_LPARAM(point) - origin_.x) / scale_,
-       static_cast<float>(GET_Y_LPARAM(point) - origin_.y) / scale_},
-      draggable_);
+  const Point client = ClientPoint(point);
+  // A captions-only strip is above the sidebar; its underlying controls
+  // cannot exclude the strip from native window dragging.
+  if (!geometry_.fullscreen && caption_strip_.Contains(client))
+    return HitTestFrame(geometry_, client, std::span(&caption_strip_, 1));
+  for (const auto& band : drag_handles_)
+    if (band.Contains(client))
+      return HitTestFrame(geometry_, client, std::span(&band, 1));
+  return HitTestFrame(geometry_, client, draggable_);
+}
+
+bool NativeFrame::OverCaptionButtons(Point point) const noexcept {
+  return caption_buttons_[0].Contains(point) ||
+         caption_buttons_[1].Contains(point);
+}
+
+LRESULT NativeFrame::CaptionButtonHit(WPARAM wparam,
+                                      LPARAM point) const noexcept {
+  LRESULT hit = HTNOWHERE;
+  if (!geometry_.fullscreen &&
+      DwmDefWindowProc(parent_, WM_NCHITTEST, wparam, point, &hit) &&
+      (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE ||
+       hit == HTSYSMENU || hit == HTHELP))
+    return hit;
+  return HTNOWHERE;
+}
+
+void NativeFrame::OnFrameLoop(UINT message) {
+  const bool previous = InFrameLoop();
+  if (message == WM_ENTERSIZEMOVE || message == WM_EXITSIZEMOVE)
+    moving_ = message == WM_ENTERSIZEMOVE;
+  else
+    system_menu_ = message == WM_ENTERMENULOOP;
+  if (frame_loop_changed_ && previous != InFrameLoop())
+    frame_loop_changed_(context_);
 }
 
 LRESULT CALLBACK NativeFrame::ParentProcedure(HWND window,
@@ -190,6 +232,17 @@ LRESULT CALLBACK NativeFrame::ParentProcedure(HWND window,
                                               UINT_PTR id,
                                               DWORD_PTR data) noexcept {
   auto* frame = reinterpret_cast<NativeFrame*>(data);
+  if (frame->caption_mutating_ && !frame->frame_change_traced_ &&
+      frame->trace_ &&
+      (message == WM_NCCALCSIZE ||
+       (message == WM_WINDOWPOSCHANGING && lparam &&
+        (reinterpret_cast<const WINDOWPOS*>(lparam)->flags &
+         SWP_FRAMECHANGED)))) {
+    frame->frame_change_traced_ = true;
+    frame->trace_->Record(
+        InputTraceEvent::kCaption, window, 0,
+        static_cast<std::uint64_t>(CaptionTrace::kFrameChanged));
+  }
   // Callbacks may destroy a hosted shell; iterate a snapshot.
   const auto hosted = [window] {
     std::vector<NativeFrame*> result;
@@ -212,14 +265,25 @@ LRESULT CALLBACK NativeFrame::ParentProcedure(HWND window,
       OutputDebugStringW(L"KryptonUI activation notification failed\n");
     }
   }
+  if (message == WM_ENTERSIZEMOVE || message == WM_EXITSIZEMOVE ||
+      message == WM_ENTERMENULOOP || message == WM_EXITMENULOOP) {
+    try {
+      frame->OnFrameLoop(message);
+      for (auto* other : hosted())
+        if (alive(other))
+          other->OnFrameLoop(message);
+    } catch (...) {
+      // Native move and menu dispatch must continue if a refresh fails.
+    }
+  }
   if (message == WM_NCHITTEST) {
-    LRESULT native = 0;
     // Keep DWM caption hit targets, including HTMAXBUTTON for Snap Layouts.
-    if (!frame->geometry_.fullscreen &&
-        DwmDefWindowProc(window, message, wparam, lparam, &native) &&
-        (native == HTMINBUTTON || native == HTMAXBUTTON || native == HTCLOSE ||
-         native == HTSYSMENU || native == HTHELP))
+    if (const auto native = frame->CaptionButtonHit(wparam, lparam);
+        native != HTNOWHERE)
       return native;
+    if (!frame->geometry_.fullscreen &&
+        frame->OverCaptionButtons(frame->ClientPoint(lparam)))
+      return DefSubclassProc(window, message, wparam, lparam);
     const auto hit = frame->HitTest(lparam);
     if (hit != FrameHit::kClient)
       return NativeHit(hit);
@@ -250,6 +314,17 @@ LRESULT CALLBACK NativeFrame::ParentProcedure(HWND window,
       OutputDebugStringW(L"KryptonUI native settings update failed\n");
     }
   }
+  if (frame->presentation_changed_ &&
+      ((message == WM_SHOWWINDOW && wparam) || message == WM_STYLECHANGED ||
+       (message == WM_WINDOWPOSCHANGED && lparam &&
+        (reinterpret_cast<const WINDOWPOS*>(lparam)->flags &
+         SWP_SHOWWINDOW)))) {
+    try {
+      frame->presentation_changed_(frame->context_);
+    } catch (...) {
+      // Showing the parent must proceed if the queued refresh is unavailable.
+    }
+  }
   return DefSubclassProc(window, message, wparam, lparam);
 }
 
@@ -260,8 +335,43 @@ LRESULT CALLBACK NativeFrame::IslandProcedure(HWND window,
                                               UINT_PTR id,
                                               DWORD_PTR data) noexcept {
   auto* frame = reinterpret_cast<NativeFrame*>(data);
-  if (message == WM_NCHITTEST && frame->HitTest(lparam) != FrameHit::kClient)
-    return HTTRANSPARENT;
+  if (message == WM_NCHITTEST) {
+    const auto hit = frame->HitTest(lparam);
+    const bool transparent = hit != FrameHit::kClient;
+    if (!frame->trace_ || !frame->trace_->Enabled()) {
+      if (transparent)
+        return HTTRANSPARENT;
+      return DefSubclassProc(window, message, wparam, lparam);
+    }
+    const auto result = transparent
+                            ? HTTRANSPARENT
+                            : DefSubclassProc(window, message, wparam, lparam);
+    // Default dispatch can destroy the window or detach its subclass.
+    DWORD_PTR current = 0;
+    if (GetWindowSubclass(window, IslandProcedure, id, &current) &&
+        current == data) {
+      const auto child =
+          std::ranges::find(frame->children_, window, &IslandChild::window);
+      if (child != frame->children_.end()) {
+        // Bits 16–31 contain the actual signed Win32 hit. Bits 8–15
+        // contain FrameHit. Low byte: 1 = outside frame drag/resize,
+        // 2 = native caption pass-through, 3 = native resize pass-through.
+        const std::uint64_t reason = !transparent                ? 1u
+                                     : hit == FrameHit::kCaption ? 2u
+                                                                 : 3u;
+        const auto detail =
+            (static_cast<std::uint64_t>(static_cast<std::uint16_t>(result))
+             << 16) |
+            (static_cast<std::uint64_t>(hit) << 8) | reason;
+        if (child->last_hit != detail) {
+          child->last_hit = detail;
+          frame->trace_->Record(InputTraceEvent::kCaptionHitTest, window, 0,
+                                detail);
+        }
+      }
+    }
+    return result;
+  }
   if (message == WM_PARENTNOTIFY && LOWORD(wparam) == WM_CREATE) {
     try {
       if (!frame->AttachChild(reinterpret_cast<HWND>(lparam)))
@@ -272,7 +382,9 @@ LRESULT CALLBACK NativeFrame::IslandProcedure(HWND window,
   }
   if (message == WM_NCDESTROY) {
     RemoveWindowSubclass(window, IslandProcedure, id);
-    std::erase(frame->children_, window);
+    std::erase_if(frame->children_, [window](const auto& child) {
+      return child.window == window;
+    });
   }
   return DefSubclassProc(window, message, wparam, lparam);
 }

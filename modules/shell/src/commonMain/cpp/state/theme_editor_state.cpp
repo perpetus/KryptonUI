@@ -51,7 +51,8 @@ void Store::SetOnboardingThemeEditing(bool editing) {
 
 bool Store::EditOnboardingTheme(const ThemeEdit& edit) {
   if (!onboarding_.theme_editing ||
-      !EditWorkspaceTheme(onboarding_.theme, edit))
+      !EditWorkspaceTheme(onboarding_.theme, edit,
+                          IsNativeWindowMaterial(appearance_.window_material)))
     return false;
   onboarding_.theme_edited = true;
   MarkDirty(Dirty::kOnboarding | Dirty::kTheme);
@@ -86,7 +87,8 @@ bool Store::EditTheme(const ThemeEdit& edit) {
     MarkDirty(Dirty::kThemeEditor);
     return false;
   }
-  if (!EditWorkspaceTheme(editor.value, edit))
+  if (!EditWorkspaceTheme(editor.value, edit,
+                          IsNativeWindowMaterial(appearance_.window_material)))
     return false;
   editor.edited = true;
   MarkDirty(Dirty::kThemeEditor | Dirty::kTheme);

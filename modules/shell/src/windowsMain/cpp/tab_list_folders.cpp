@@ -98,7 +98,15 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
     row.status.FontSize(kTokens.spacing.icon_size);
   if (row.status.Margin() != Thickness{})
     row.status.Margin(Thickness{});
-  row.background.Height(kTokens.spacing.tab_height);
+  const auto& spacing = kTokens.spacing;
+  const auto inset = narrow_rail_ ? 0.0f : spacing.tab_inset;
+  const Thickness margin{inset, spacing.tab_gap, inset, spacing.tab_gap};
+  if (row.container.Margin() != margin)
+    row.container.Margin(margin);
+  const double height = narrow_rail_ ? kTokens.sidebar.narrow_rail_tile
+                                     : kTokens.spacing.tab_height;
+  if (row.background.Height() != height)
+    row.background.Height(height);
   row.background.Padding(
       Thickness{icon_only_ ? 0 : FolderRowInset(row.depth), 0, 0, 0});
   row.background.Background(context_.brushes.transparent);
@@ -129,7 +137,7 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   row.status.Visibility(feedback.warning && !icon_only_
                             ? Visibility::Visible
                             : Visibility::Collapsed);
-  SetToolTip(row.background, status);
+  SetToolTip(row.background, icon_only_ ? row.title.Text() : status);
   row.close.control.Visibility(Visibility::Collapsed);
   row.audio.control.Visibility(Visibility::Collapsed);
   Accessible(row.background, row.title.Text());
@@ -142,6 +150,13 @@ void TabList::RenameFolder(TabRow& row) {
   row.editing_folder = folder->id;
   if (!row.rename_flyout) {
     row.rename_flyout = controls::Flyout();
+    row.rename_flyout.AreOpenCloseAnimationsEnabled(false);
+    const std::weak_ptr<int> lifetime = lifetime_;
+    row.rename_closed = row.rename_flyout.Closed(
+        winrt::auto_revoke, [this, lifetime, native = &row](auto&&, auto&&) {
+          if (!lifetime.expired() && !native->rename_flyout.IsOpen())
+            context_.hover_changed();
+        });
     controls::StackPanel content;
     content.Spacing(kTokens.spacing.section_gap);
     row.rename_input = controls::TextBox();

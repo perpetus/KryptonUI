@@ -43,6 +43,23 @@ class NativeMotion {
   xaml::BrushTransition hover_{nullptr};
 };
 
+// Retained, passive affordance for a native drag band or a sidebar splitter.
+class HoverHandle {
+ public:
+  explicit HoverHandle(bool vertical = false);
+  void Place(Rect zone);
+  void SetBrush(const xaml::Media::SolidColorBrush& brush);
+  void Show(bool shown, bool animate);
+  [[nodiscard]] const controls::Border& Root() const noexcept { return root_; }
+
+ private:
+  controls::Border root_;
+  xaml::ScalarTransition fade_{nullptr};
+  Rect bounds_;
+  bool vertical_;
+  bool shown_ = false, animated_ = false;
+};
+
 // One finite compositor animation per retained surface. No completion callback
 // or delayed close is needed; geometry, focus and dismissal remain immediate.
 class ContentFade {

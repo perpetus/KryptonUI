@@ -108,6 +108,7 @@ class MenuPresenter {
   std::array<bool, 3> item_template_failed_{};
   std::unique_ptr<AppMenuPresenter> app_menu_;
   winrt::hstring back_text_ = NativeText(UiText::kBack);
+  winrt::hstring zoom_text_ = NativeText(UiText::kAppMenuZoom);
 };
 
 [[nodiscard]] controls::MenuFlyoutPresenter FindMenuPresenter(

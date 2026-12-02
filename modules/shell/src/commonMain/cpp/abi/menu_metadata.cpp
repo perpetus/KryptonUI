@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <limits>
 
+#include "krypton/ui/model/mnemonic.hpp"
 #include "payload_array.hpp"
 
 namespace kr::abi {
@@ -39,7 +40,13 @@ Result<std::optional<MenuItemMetadata>> ReadMenuMetadata(
       .minor_text = Copy(input->minor_text),
       .accessible_name = Copy(input->accessible_name),
       .element_identifier = Copy(input->element_identifier),
-      .button_row_label = Copy(input->button_row_label),
+      // Button rows forward the source caption even when the enclosing
+      // model does not advertise label mnemonics.
+      .button_row_label = input->button_row_label.data
+                              ? ParseMnemonic({input->button_row_label.data,
+                                               input->button_row_label.size})
+                                    .text
+                              : std::string{},
       .minor_icon = ImageId{input->minor_icon},
       .font_style = input->font_style,
       .font_size_pixels = input->font_size_pixels,

@@ -9,6 +9,8 @@ Result<void> Store::SetAppearancePrefs(const AppearancePrefs& prefs,
       prefs.glass_mode > GlassMode::kQuality)
     return Fail(ErrorCode::kInvalidArgument, "Invalid appearance preferences");
   auto effective = prefs;
+  if (!IsNativeWindowMaterial(effective.window_material))
+    effective.window_material = WindowMaterialKind::kSolid;
   effective.glass_mode = GlassMode::kOff;
   if (appearance_ != effective) {
     if (appearance_.flags.Has(AppearanceFlag::kHideShadows) !=

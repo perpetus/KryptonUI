@@ -582,6 +582,8 @@ void BrowserToolWindow::Render(const ShellViewModel& vm) {
   const auto& tools = vm.browser_tools;
   const bool open = tasks_ ? tools.tasks_open : tools.permissions_open;
   if (!open) {
+    if (app_window_)
+      app_icon_.Update(app_window_, vm.settings.appearance.browser_icon);
     if (visible_) {
       visible_ = false;
       const auto window = app_window_;
@@ -592,6 +594,7 @@ void BrowserToolWindow::Render(const ShellViewModel& vm) {
     return;
   }
   Build();
+  app_icon_.Update(app_window_, vm.settings.appearance.browser_icon);
   hide_.BeforeShow();
   binding_ = true;
   struct Reset {

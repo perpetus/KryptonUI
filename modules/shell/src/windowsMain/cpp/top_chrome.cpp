@@ -23,6 +23,9 @@ TopChrome::TopChrome(ViewContext& context, ChromeHeader& header, TabList& tabs)
     : context_(context), header_(header), tabs_(tabs) {
   AddRow(root_, 0, xaml::GridUnitType::Pixel);
   AddRow(root_, 0, xaml::GridUnitType::Pixel);
+  // Remaining height, such as the vertical layout's top strip, still shows the
+  // theme backdrop.
+  AddRow(root_, 1, xaml::GridUnitType::Star);
   root_.Children().Append(header_.Toolbar());
   root_.Children().Append(strip_);
   AddColumn(strip_, 1, xaml::GridUnitType::Star);
@@ -92,9 +95,7 @@ void TopChrome::SetLayout(const ShellLayout& layout,
     }
     mode_ = layout.tabs;
   }
-  // Compact's tabs share the navigation row; elsewhere the strip borders the
-  // navigation row or the page, which the active tab joins.
-  tabs_.SetAttachedActive(horizontal && layout.tabs != TabLayout::kCompact);
+  tabs_.SetAttachedActive(layout.tabs);
   if (horizontal) {
     // Dynamic keeps a navigation-row fallback while its one-tab strip is
     // hidden.

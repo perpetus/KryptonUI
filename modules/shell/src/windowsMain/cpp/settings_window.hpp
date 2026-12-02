@@ -11,10 +11,12 @@
 #include "settings_agent.hpp"
 #include "settings_appearance.hpp"
 #include "settings_browser.hpp"
+#include "settings_browser_icons.hpp"
 #include "settings_privacy.hpp"
 #include "settings_shortcuts.hpp"
 #include "settings_style.hpp"
 #include "theme_backdrop.hpp"
+#include "window_app_icon.hpp"
 
 namespace kr::win {
 class SettingsWindow {
@@ -64,7 +66,7 @@ class SettingsWindow {
   winrt::hstring no_results_;
   std::optional<UiText> focus_target_;
   static constexpr auto kSectionSlots =
-      std::to_underlying(SettingsSection::kKeyboardShortcuts) + 1;
+      std::to_underlying(SettingsSection::kBrowserIcon) + 1;
   std::array<double, kSectionSlots> offsets_{};
   std::array<winrt::weak_ref<xaml::UIElement>, kSectionSlots> focus_{};
   controls::AutoSuggestBox::TextChanged_revoker searched_;
@@ -79,12 +81,26 @@ class SettingsWindow {
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   xaml::Window window_{nullptr};
   winrt::Microsoft::UI::Windowing::AppWindow app_window_{nullptr};
+  WindowAppIcon app_icon_;
   controls::NavigationView navigation_{nullptr};
   controls::Grid root_{nullptr}, title_bar_{nullptr};
   controls::ScrollViewer scroll_{nullptr};
   controls::StackPanel content_{nullptr};
   controls::TextBlock title_{nullptr};
+  void RenderLinks(const ShellViewModel::SettingsVm& vm,
+                   const UiTextView& text,
+                   bool refresh);
+  struct LinkRow {
+    controls::TextBlock label{nullptr};
+    controls::ToggleSwitch toggle{nullptr};
+    controls::ToggleSwitch::Toggled_revoker changed;
+  };
+  controls::StackPanel links_{nullptr};
+  std::array<LinkRow, 4> link_rows_;
+  std::array<controls::TextBlock, 2> link_headings_{nullptr, nullptr};
+  controls::TextBlock link_note_{nullptr};
   std::unique_ptr<AppearanceSettings> appearance_;
+  std::unique_ptr<BrowserIconSettings> browser_icons_;
   std::unique_ptr<PrivacySettings> privacy_;
   std::unique_ptr<AgentSettings> agent_;
   std::unique_ptr<ShortcutSettings> shortcuts_;

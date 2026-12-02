@@ -1,6 +1,7 @@
 #include "transient_surface.hpp"
 
 #include <commctrl.h>
+#include <windowsx.h>
 #include <winrt/Microsoft.UI.Content.h>
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Windows.Foundation.h>
@@ -12,22 +13,36 @@
 #include "krypton/ui/platform/platform.hpp"
 
 namespace kr::win {
-namespace {
-LRESULT CALLBACK PassThrough(HWND window,
-                             UINT message,
-                             WPARAM wparam,
-                             LPARAM lparam,
-                             UINT_PTR id,
-                             DWORD_PTR) noexcept {
-  if (message == WM_NCHITTEST)
-    return HTTRANSPARENT;
+LRESULT CALLBACK TransientSurface::PassiveInput(HWND window,
+                                                UINT message,
+                                                WPARAM wparam,
+                                                LPARAM lparam,
+                                                UINT_PTR id,
+                                                DWORD_PTR context) noexcept {
+  const auto& surface = *reinterpret_cast<TransientSurface*>(context);
+  if (message == WM_NCHITTEST) {
+    if (surface.input_ == Input::kPassThrough)
+      return HTTRANSPARENT;
+    if (surface.input_inset_px_ > 0) {
+      POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      RECT bounds{};
+      if (ScreenToClient(window, &point) && GetClientRect(window, &bounds)) {
+        InflateRect(&bounds, -surface.input_inset_px_,
+                    -surface.input_inset_px_);
+        if (!PtInRect(&bounds, point))
+          return HTTRANSPARENT;
+      }
+    }
+  }
   if (message == WM_MOUSEACTIVATE)
     return MA_NOACTIVATE;
+  if (message == WM_POINTERACTIVATE)
+    return PA_NOACTIVATE;
   if (message == WM_NCDESTROY)
-    RemoveWindowSubclass(window, PassThrough, id);
+    RemoveWindowSubclass(window, PassiveInput, id);
   return DefSubclassProc(window, message, wparam, lparam);
 }
-}  // namespace
+
 TransientSurface::~TransientSurface() {
   lifetime_.reset();
   input_target_.Reset();
@@ -59,9 +74,11 @@ void TransientSurface::Ensure() {
       source.SiteBridge().WindowId());
   if (input_ == Input::kPassThrough) {
     root.IsHitTestVisible(false);
-    winrt::check_bool(SetWindowSubclass(window, PassThrough, 1, 0));
     EnableWindow(window, FALSE);
   }
+  if (input_ == Input::kPassThrough || input_ == Input::kNonActivating)
+    winrt::check_bool(SetWindowSubclass(window, PassiveInput, 1,
+                                        reinterpret_cast<DWORD_PTR>(this)));
   winrt::check_bool(input_target_.Initialize(window, root).has_value());
   root_ = root;
   source_ = source;
@@ -69,7 +86,8 @@ void TransientSurface::Ensure() {
 
 void TransientSurface::Show(Rect client,
                             float scale,
-                            xaml::ElementTheme theme) {
+                            xaml::ElementTheme theme,
+                            float input_inset) {
   if (client.empty() || !std::isfinite(scale) || scale <= 0) {
     Hide();
     return;
@@ -82,6 +100,7 @@ void TransientSurface::Show(Rect client,
   const auto px = [scale](float value) {
     return static_cast<std::int32_t>(std::lround(value * scale));
   };
+  input_inset_px_ = px(input_inset);
   const auto left = px(client.x), top = px(client.y);
   const winrt::Windows::Graphics::RectInt32 bounds{
       left, top, std::max(1, px(client.right()) - left),

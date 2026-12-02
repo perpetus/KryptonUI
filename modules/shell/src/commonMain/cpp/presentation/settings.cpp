@@ -15,10 +15,14 @@ constexpr std::array kSections{
                         UiText::kSettingsWorkspaces, L"\uE716"},
     SettingsSectionItem{SettingsSection::kAppearance,
                         UiText::kSettingsAppearance, L"\uE790"},
+    SettingsSectionItem{SettingsSection::kBrowserIcon,
+                        UiText::kSettingsBrowserIcon, L"\uE91B"},
     SettingsSectionItem{SettingsSection::kPrivacy, UiText::kSettingsPrivacy,
                         L"\uE72E"},
     SettingsSectionItem{SettingsSection::kSearch, UiText::kSettingsSearch,
                         L"\uE721"},
+    SettingsSectionItem{SettingsSection::kLinks, UiText::kSettingsLinks,
+                        L"\uE71B"},
     SettingsSectionItem{SettingsSection::kDownloads, UiText::kSettingsDownloads,
                         L"\uE896"},
     SettingsSectionItem{SettingsSection::kLanguages, UiText::kSettingsLanguages,
@@ -75,13 +79,14 @@ std::span<const SettingsLayoutOption> SettingsLayoutOptions() noexcept {
                            UiText::kSettingsMinimalAddress},
       SettingsLayoutOption{LayoutOption::kRoundedFrame,
                            UiText::kSettingsRoundedFrame},
-      SettingsLayoutOption{LayoutOption::kQuickWindowForExternalLinks,
-                           UiText::kSettingsQuickWindow},
+      SettingsLayoutOption{LayoutOption::kNarrowSidebarRail,
+                           UiText::kSettingsNarrowRail},
       SettingsLayoutOption{LayoutOption::kCompactMode,
-                           UiText::kSettingsCompact},
-      SettingsLayoutOption{LayoutOption::kPinTop, UiText::kSettingsPinTop},
+                           UiText::kSettingsFrameless},
       SettingsLayoutOption{LayoutOption::kPinSidebar,
-                           UiText::kSettingsPinSidebar}};
+                           UiText::kSettingsFramelessPinSidebar},
+      SettingsLayoutOption{LayoutOption::kPinTop,
+                           UiText::kSettingsFramelessPinTop}};
   return options;
 }
 std::span<const UiText> SettingsColorSchemes() noexcept {
@@ -169,13 +174,39 @@ LayoutPrefs EditLayout(LayoutPrefs prefs, LayoutEdit edit) noexcept {
       prefs.flags.Set(LayoutFlag::kSquareFrame, !edit.enabled);
       break;
     case LayoutOption::kCompactMode:
+      if (edit.enabled && !prefs.flags.Has(LayoutFlag::kCompactMode) &&
+          !prefs.flags.Has(LayoutFlag::kCompactTargetsExplicit) &&
+          TabLayoutOf(prefs.flags) == TabLayout::kVertical) {
+        prefs.flags.Set(LayoutFlag::kCompactHideSidebar);
+        prefs.flags.Set(LayoutFlag::kCompactHideToolbar);
+        prefs.flags.Set(LayoutFlag::kCompactTargetsExplicit);
+      }
       prefs.flags.Set(LayoutFlag::kCompactMode, edit.enabled);
+      prefs.flags.Set(LayoutFlag::kFramelessMode, edit.enabled);
+      break;
+    case LayoutOption::kNarrowSidebarRail:
+      prefs.flags.Set(LayoutFlag::kNarrowSidebarRail, edit.enabled);
+      break;
+    case LayoutOption::kPageMargins:
+      prefs.flags.Set(LayoutFlag::kCompactPageBorders,
+                      edit.page_margins == PageMargins::kCompact);
+      prefs.flags.Set(LayoutFlag::kMinimalMargins,
+                      edit.page_margins == PageMargins::kMinimal);
       break;
     case LayoutOption::kMiddleClickSleep:
       prefs.flags.Set(LayoutFlag::kMiddleClickSleep, edit.enabled);
       break;
     case LayoutOption::kQuickWindowForExternalLinks:
       prefs.flags.Set(LayoutFlag::kExternalLinksInMain, !edit.enabled);
+      break;
+    case LayoutOption::kGlanceShiftClick:
+      prefs.flags.Set(LayoutFlag::kGlanceShiftClickOff, !edit.enabled);
+      break;
+    case LayoutOption::kGlanceCrossSite:
+      prefs.flags.Set(LayoutFlag::kGlanceCrossSiteOff, !edit.enabled);
+      break;
+    case LayoutOption::kQuickWindowGlobalShortcut:
+      prefs.flags.Set(LayoutFlag::kQuickWindowGlobalShortcutOff, !edit.enabled);
       break;
     case LayoutOption::kWorkspaceSwipe:
       prefs.flags.Set(LayoutFlag::kWorkspaceSwipe, edit.enabled);
@@ -203,10 +234,20 @@ bool LayoutOptionValue(const LayoutPrefs& prefs, LayoutOption option) noexcept {
       return !prefs.flags.Has(LayoutFlag::kSquareFrame);
     case LayoutOption::kCompactMode:
       return prefs.flags.Has(LayoutFlag::kCompactMode);
+    case LayoutOption::kNarrowSidebarRail:
+      return prefs.flags.Has(LayoutFlag::kNarrowSidebarRail);
+    case LayoutOption::kPageMargins:
+      break;
     case LayoutOption::kMiddleClickSleep:
       return prefs.flags.Has(LayoutFlag::kMiddleClickSleep);
     case LayoutOption::kQuickWindowForExternalLinks:
       return !prefs.flags.Has(LayoutFlag::kExternalLinksInMain);
+    case LayoutOption::kGlanceShiftClick:
+      return !prefs.flags.Has(LayoutFlag::kGlanceShiftClickOff);
+    case LayoutOption::kGlanceCrossSite:
+      return !prefs.flags.Has(LayoutFlag::kGlanceCrossSiteOff);
+    case LayoutOption::kQuickWindowGlobalShortcut:
+      return !prefs.flags.Has(LayoutFlag::kQuickWindowGlobalShortcutOff);
     case LayoutOption::kWorkspaceSwipe:
       return prefs.flags.Has(LayoutFlag::kWorkspaceSwipe);
     case LayoutOption::kPinTop:
@@ -223,15 +264,22 @@ bool LayoutOptionValue(const LayoutPrefs& prefs, LayoutOption option) noexcept {
 bool LayoutOptionAvailable(const LayoutPrefs& prefs,
                            LayoutOption option) noexcept {
   const bool vertical = TabLayoutOf(prefs.flags) == TabLayout::kVertical;
-  if (option == LayoutOption::kSidebarRight ||
-      option == LayoutOption::kPinSidebar)
+  const auto toolbar = BrowserLayoutOf(prefs.flags);
+  if (option == LayoutOption::kSidebarRight)
     return vertical;
+  if (option == LayoutOption::kNarrowSidebarRail)
+    return vertical && toolbar == ToolbarLayout::kCollapsed;
+  if (option == LayoutOption::kPinSidebar)
+    return vertical && prefs.flags.Has(LayoutFlag::kCompactMode);
   if (option == LayoutOption::kCenteredAddress)
     return TabLayoutOf(prefs.flags) != TabLayout::kCompact &&
            (!vertical ||
             BrowserLayoutOf(prefs.flags) != ToolbarLayout::kSingle);
+  if (option == LayoutOption::kPageMargins)
+    return !Frameless(prefs.flags);
   if (option == LayoutOption::kPinTop)
-    return !vertical || BrowserLayoutOf(prefs.flags) != ToolbarLayout::kSingle;
+    return vertical && prefs.flags.Has(LayoutFlag::kCompactMode) &&
+           toolbar != ToolbarLayout::kSingle;
   return true;
 }
 SearchBarBehavior SelectedSearchBarBehavior(
@@ -246,6 +294,12 @@ SearchBarBehavior SelectedSearchBarBehavior(
 Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
                                        AppearanceEdit edit) noexcept {
   switch (edit.option) {
+    case AppearanceOption::kShowAddressGlow:
+      if (edit.value > 1)
+        return Fail(ErrorCode::kInvalidArgument,
+                    "Invalid address glow preference");
+      prefs.flags.Set(AppearanceFlag::kHideAddressGlow, edit.value == 0);
+      break;
     case AppearanceOption::kSearchBarMenuBackdrop:
       if (edit.value > 1)
         return Fail(ErrorCode::kInvalidArgument, "Invalid search bar backdrop");
@@ -293,6 +347,17 @@ Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
       if (edit.value > std::to_underlying(ColorScheme::kDark))
         return Fail(ErrorCode::kInvalidArgument, "Invalid color scheme");
       prefs.scheme = static_cast<ColorScheme>(edit.value);
+      break;
+    case AppearanceOption::kBrowserIcon:
+      if (edit.value >= kBrowserIconCount ||
+          !prefs.flags.Has(AppearanceFlag::kBrowserIconAvailable))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid browser icon");
+      prefs.browser_icon = static_cast<BrowserIcon>(edit.value);
+      break;
+    case AppearanceOption::kWindowMaterial:
+      if (edit.value > std::to_underlying(WindowMaterialKind::kAcrylic))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid window material");
+      prefs.window_material = static_cast<WindowMaterialKind>(edit.value);
       break;
     case AppearanceOption::kMenuMaterial:
       if (edit.value > std::to_underlying(MenuMaterialKind::kAcrylicThin))

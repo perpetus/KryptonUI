@@ -13,6 +13,7 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/clear_tabs.hpp"
 #include "krypton/ui/presentation/multi_page.hpp"
+#include "krypton/ui/presentation/settings.hpp"
 
 namespace kr {
 
@@ -130,13 +131,12 @@ void Shell::SetTheme(const Theme& theme) {
 }
 
 void Shell::SetLayoutPrefs(const LayoutPrefs& prefs) {
-  if (store_.layout_prefs().flags != prefs.flags) {
+  if (TabLayoutOf(store_.layout_prefs().flags) != TabLayoutOf(prefs.flags))
+    OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
+  if (store_.SetLayoutPrefs(prefs)) {
     ++sidebar_hover_serial_;
     ++toolbar_hover_serial_;
   }
-  if (TabLayoutOf(store_.layout_prefs().flags) != TabLayoutOf(prefs.flags))
-    OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
-  store_.SetLayoutPrefs(prefs);
   ScheduleRender();
 }
 
@@ -319,8 +319,12 @@ void Shell::FocusAddress(bool select_all) {
   OnTabSwitcherDismissed();
   if (OnboardingActive())
     return;
-  if (!select_all && SelectedNewTabBehavior(store_.appearance_prefs()) !=
-                         NewTabBehavior::kSearchBar) {
+  const auto* quick = store_.quick_window_info();
+  const bool address_only = quick && quick->address_only &&
+                            store_.window().flags.Has(WindowFlag::kQuick);
+  if (!address_only && !select_all &&
+      SelectedNewTabBehavior(store_.appearance_prefs()) !=
+          NewTabBehavior::kSearchBar) {
     // The host focuses the location bar by itself (`select_all` is its
     // user_initiated), as when a New Tab Page opens. With the New Tab Page
     // chosen, that page stays in view and keeps focus; the search bar opens
@@ -527,6 +531,18 @@ void Shell::OnQuickWindowPromoted() {
     browser_.PromoteQuickWindow();
 }
 
+void Shell::SetQuickWindowInfo(QuickWindowInfo info) {
+  // Startup can publish this snapshot before the first window state. The
+  // presenter consumes it once the window has been identified as quick.
+  info.notices_available = browser_.CanDismissQuickWindowNotice();
+  store_.SetQuickWindowInfo(std::move(info));
+  ScheduleRender();
+}
+
+void Shell::OnQuickWindowNoticeDismissed(DownloadId download) {
+  if (store_.window().flags.Has(WindowFlag::kQuick))
+    browser_.DismissQuickWindowNotice(download);
+}
 void Shell::OnActionInvoked(ActionId action, Rect anchor) {
   const auto found = std::ranges::find(store_.actions(), action, &Action::id);
   if (found != store_.actions().end() &&
@@ -745,6 +761,13 @@ void Shell::OnToolbarRevealChanged(bool revealed) {
       ScheduleRender();
     }
   } else if (store_.ui().toolbar_revealed) {
+    if (SingleFrameless(store_.layout_prefs().flags) ||
+        TabLayoutOf(store_.layout_prefs().flags) != TabLayout::kVertical) {
+      // The native view has already applied the reveal's dismissal policy.
+      store_.SetToolbarRevealed(false);
+      ScheduleRender();
+      return;
+    }
     view_->PostTask([this, alive = std::weak_ptr<int>(lifetime_), serial] {
       if (alive.expired() || serial != toolbar_hover_serial_)
         return;
@@ -759,8 +782,8 @@ void Shell::OnToolbarRevealChanged(bool revealed) {
 void Shell::OnSidebarToggled(SidebarToggle toggle) {
   LayoutPrefs prefs = store_.layout_prefs();
   if (toggle == SidebarToggle::kCompact)
-    prefs.flags.Set(LayoutFlag::kCompactMode,
-                    !prefs.flags.Has(LayoutFlag::kCompactMode));
+    prefs = EditLayout(prefs, {LayoutOption::kCompactMode,
+                               !prefs.flags.Has(LayoutFlag::kCompactMode)});
   else
     prefs.flags = WithSidebarMode(
         prefs.flags, NextSidebarMode(SidebarModeOf(prefs.flags), toggle));
@@ -882,6 +905,11 @@ void Shell::Submit(std::optional<std::size_t> suggestion,
     browser_.FocusPage();
 }
 
+void Shell::OnWindowTransparencyChanged(bool enabled) {
+  store_.SetWindowTransparency(enabled);
+  ScheduleRender();
+}
+
 void Shell::OnNativeTitleBarChanged(const NativeTitleBarMetrics& metrics) {
   if (store_.ui().native_titlebar == metrics)
     return;
@@ -923,11 +951,17 @@ ShellLayout Shell::CurrentLayout() const {
   if (chat_page && SidebarModeOf(prefs.flags) == SidebarMode::kExpanded &&
       TabLayoutOf(prefs.flags) == TabLayout::kVertical)
     prefs.flags = WithSidebarMode(prefs.flags, SidebarMode::kCollapsed);
+  const bool horizontal = TabLayoutOf(prefs.flags) != TabLayout::kVertical;
+  const bool toolbar_revealed =
+      horizontal
+          ? store_.window().flags.Has(WindowFlag::kActive) &&
+                (store_.ui().toolbar_revealed || store_.ui().command_bar.open)
+          : store_.ui().toolbar_revealed;
   auto layout = ComputeLayout(
-      store_.window(), prefs, store_.ui().sidebar_revealed,
-      store_.ui().toolbar_revealed, design::kTokens,
-      store_.ui().native_titlebar, tab_count,
-      !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows));
+      store_.window(), prefs, store_.ui().sidebar_revealed, toolbar_revealed,
+      design::kTokens, store_.ui().native_titlebar, tab_count,
+      !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows),
+      store_.quick_window_info() && store_.quick_window_info()->address_only);
   // The chat tab uses the page area for the native panel and transcript.
   if (!layout.quick && agent.supported && agent.panel.open &&
       !store_.window().flags.Has(WindowFlag::kTabFullscreen)) {
@@ -1051,6 +1085,12 @@ void Shell::RenderNow() {
   }
   if (last_transparent_chrome_ != vm.theme.transparent_chrome) {
     last_transparent_chrome_ = vm.theme.transparent_chrome;
+    backdrop_changed = true;
+  }
+  if (last_window_material_ != vm.theme.window_material ||
+      last_window_material_tint_ != vm.theme.window_material_tint) {
+    last_window_material_ = vm.theme.window_material;
+    last_window_material_tint_ = vm.theme.window_material_tint;
     backdrop_changed = true;
   }
   if (backdrop_changed)

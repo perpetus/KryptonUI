@@ -46,6 +46,8 @@ class WorkspaceIconPicker {
                                 controls::ContainerContentChangingEventArgs>
       realize_{nullptr};
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
+  controls::Primitives::FlyoutBase::Opened_revoker popup_opened_;
+  controls::Primitives::FlyoutBase::Closed_revoker popup_closed_;
   controls::ListViewBase::ItemClick_revoker selected_;
 };
 }  // namespace kr::win

@@ -22,7 +22,9 @@ enum class SettingsSection : std::uint32_t {
   kAccessibility,
   kAbout,
   kWorkspaces,
-  kKeyboardShortcuts = 10
+  kKeyboardShortcuts = 10,
+  kLinks = 11,
+  kBrowserIcon = 12
 };
 
 struct ShortcutCommand {
@@ -59,7 +61,9 @@ enum class AppearanceFlag : std::uint32_t {
   kFullColorSleepingTabs = 1u << 7,
   kHideShadows = 1u << 8,
   kNewTabAgentChat = 1u << 9,
-  kAgentChatAvailable = 1u << 10
+  kAgentChatAvailable = 1u << 10,
+  kHideAddressGlow = 1u << 11,
+  kBrowserIconAvailable = 1u << 12
 };
 template <>
 inline constexpr bool kIsFlagEnum<AppearanceFlag> = true;
@@ -73,12 +77,35 @@ enum class IconPack : std::uint32_t {
   kRadix
 };
 inline constexpr std::size_t kIconPackCount = 5;
+enum class WindowMaterialKind : std::uint32_t {
+  kSolid,
+  kMica,
+  kMicaAlt,
+  kAcrylic
+};
+enum class BrowserIcon : std::uint32_t {
+  kDefault,
+  kClassicBlue,
+  kBlackGold,
+  kIridescentPearl,
+  kNeonPurple,
+  kEmeraldTeal,
+  kRubyRed,
+  kSunsetOrange,
+  kRosePink,
+  kIcyChrome,
+  kCosmicGalaxy
+};
+inline constexpr std::size_t kBrowserIconCount =
+    static_cast<std::size_t>(BrowserIcon::kCosmicGalaxy) + 1;
 struct AppearancePrefs {
   ColorScheme scheme = ColorScheme::kSystem;
   MenuMaterialKind menu_material = MenuMaterialKind::kDefault;
   Flags<AppearanceFlag> flags;
   IconPack icon_pack = IconPack::kFluent;
   GlassMode glass_mode = GlassMode::kOff;
+  WindowMaterialKind window_material = WindowMaterialKind::kSolid;
+  BrowserIcon browser_icon = BrowserIcon::kDefault;
   friend bool operator==(const AppearancePrefs&,
                          const AppearancePrefs&) = default;
 };
@@ -91,11 +118,19 @@ enum class AppearanceOption {
   kGlassMode,
   kSearchBarBehavior,
   kSearchBarMenuBackdrop,
+  kShowAddressGlow,
   kNewTabBehavior,
   kSwitcherAwakeOnly,
   kGraySleepingTabs,
-  kShowShadows
+  kShowShadows,
+  kWindowMaterial,
+  kBrowserIcon
 };
+[[nodiscard]] constexpr bool IsNativeWindowMaterial(
+    WindowMaterialKind material) noexcept {
+  return material >= WindowMaterialKind::kMica &&
+         material <= WindowMaterialKind::kAcrylic;
+}
 enum class SearchBarBehavior { kNormal, kFloatingOnType, kAlwaysFloating };
 enum class NewTabBehavior : std::uint32_t {
   kSearchBar,
@@ -130,16 +165,22 @@ enum class LayoutOption {
   kCenteredAddress,
   kMinimalAddress,
   kRoundedFrame,
+  kPageMargins,
+  kNarrowSidebarRail,
   kCompactMode,
   kPinTop,
   kPinSidebar,
   kWorkspaceSwipe,
   kMiddleClickSleep,
-  kQuickWindowForExternalLinks
+  kQuickWindowForExternalLinks,
+  kQuickWindowGlobalShortcut,
+  kGlanceShiftClick,
+  kGlanceCrossSite
 };
 struct LayoutEdit {
   LayoutOption option;
   bool enabled = false;
+  PageMargins page_margins = PageMargins::kStandard;
 };
 
 enum class BrowserSetting : std::uint32_t { kStartup, kAskDownloadLocation };

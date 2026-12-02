@@ -12,7 +12,10 @@ class AppMenuPresenter {
   AppMenuPresenter(HWND parent, ViewContext& context, Task on_closed);
   ~AppMenuPresenter();
   void Close(bool release = true) noexcept;
-  void SetBackText(winrt::hstring text) { back_text_ = std::move(text); }
+  void SetText(const winrt::hstring& back, const winrt::hstring& zoom) {
+    back_text_ = back;
+    zoom_text_ = zoom;
+  }
   void Show(std::uint32_t request,
             const MenuTree& tree,
             Rect anchor,
@@ -22,7 +25,8 @@ class AppMenuPresenter {
             xaml::ElementTheme theme,
             xaml::FlowDirection direction,
             bool site_info = false,
-            bool translation = false);
+            bool translation = false,
+            bool app = false);
   void Update(Rect viewport,
               float scale,
               xaml::ElementTheme theme,
@@ -69,6 +73,7 @@ class AppMenuPresenter {
   void Reposition() noexcept;
   void OpenWhenLoaded() noexcept;
 
+  HWND parent_;
   ViewContext& context_;
   ContentFade fade_;
   MenuMaterial material_;
@@ -88,10 +93,17 @@ class AppMenuPresenter {
   controls::Button back_button_{nullptr};
   bool site_info_ = false;
   bool translation_ = false;
+  bool app_ = false;
+  float scale_ = 1;
   std::unique_ptr<NativeButton> site_close_;
   std::vector<std::unique_ptr<NativeButton>> buttons_;
   std::vector<controls::Button> focus_targets_;
-  std::unordered_map<ImageId, media::ImageSource> menu_images_;
+  struct CommandImage {
+    NativeButton* button;
+    ImageId id;
+    controls::Image image;
+  };
+  std::vector<CommandImage> command_images_;
   struct TileImage {
     std::size_t menu, row;
     controls::Image image;
@@ -112,6 +124,7 @@ class AppMenuPresenter {
   Rect anchor_;
   Rect frame_;
   winrt::hstring back_text_ = NativeText(UiText::kBack);
+  winrt::hstring zoom_text_ = NativeText(UiText::kAppMenuZoom);
   controls::Primitives::Popup::Closed_revoker closed_;
   controls::Primitives::Popup::Opened_revoker popup_opened_;
   xaml::UIElement::KeyDown_revoker key_;

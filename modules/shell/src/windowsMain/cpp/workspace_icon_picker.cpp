@@ -101,6 +101,20 @@ void WorkspaceIconPicker::EnsurePopup() {
     return;
   const auto& t = kTokens.workspace_picker;
   flyout_ = controls::Flyout();
+  // Use the native popup window so the sidebar can be narrower than the picker.
+  flyout_.ShouldConstrainToRootBounds(false);
+  flyout_.AreOpenCloseAnimationsEnabled(false);
+  const std::weak_ptr<int> weak = lifetime_;
+  popup_opened_ =
+      flyout_.Opened(winrt::auto_revoke, [this, weak](auto&&, auto&&) {
+        if (!weak.expired() && flyout_.IsOpen())
+          search_.Focus(xaml::FocusState::Programmatic);
+      });
+  popup_closed_ =
+      flyout_.Closed(winrt::auto_revoke, [this, weak](auto&&, auto&&) {
+        if (!weak.expired() && !flyout_.IsOpen())
+          context_.hover_changed();
+      });
   controls::StackPanel content;
   content.Width(t.width);
   content.Spacing(t.gap);

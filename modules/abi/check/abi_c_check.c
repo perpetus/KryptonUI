@@ -169,6 +169,9 @@ _Static_assert(offsetof(KrShellUI, upsert_privacy_feature) >
                "append UI slots");
 
 _Static_assert(offsetof(KrDownload, struct_size) == 0, "sized download");
+_Static_assert(offsetof(KrDownload, file_path) ==
+                   offsetof(KrDownload, icon) + sizeof(KrImageId),
+               "append download path");
 _Static_assert(offsetof(KrMediaSession, struct_size) == 0, "sized media");
 _Static_assert(offsetof(KrLibrarySectionState, struct_size) == 0,
                "sized library section");
@@ -200,11 +203,19 @@ _Static_assert(sizeof(((KrAppearancePrefs*)0)->icon_pack) == sizeof(uint64_t),
 #if UINTPTR_MAX == UINT64_MAX
 _Static_assert(offsetof(KrAppearancePrefs, icon_pack) == 24,
                "x64 icon pack follows the legacy 24-byte record");
-_Static_assert(sizeof(KrAppearancePrefs) == 40,
-               "x64 appearance record with optional glass mode is 40 bytes");
+_Static_assert(offsetof(KrAppearancePrefs, window_material) == 40,
+               "window material follows the complete x64 appearance record");
+_Static_assert(offsetof(KrAppearancePrefs, browser_icon) == 48,
+               "browser icon follows the complete x64 window material record");
+_Static_assert(offsetof(KrWindowBackdrop, window_material_tint) == 120,
+               "window tint follows the complete x64 backdrop record");
 _Static_assert(offsetof(KrAppearancePrefs, glass_mode) == 32,
                "glass mode follows the complete legacy appearance record");
 #endif
+_Static_assert(KR_WINDOW_MATERIAL_SOLID == 0 && KR_WINDOW_MATERIAL_MICA == 1 &&
+                   KR_WINDOW_MATERIAL_MICA_ALT == 2 &&
+                   KR_WINDOW_MATERIAL_ACRYLIC == 3,
+               "window material values are stable");
 _Static_assert(KR_ICON_PACK_FLUENT == 0, "Fluent is the default icon pack");
 _Static_assert(KR_MEDIA_CAN_TOGGLE_CAMERA == 1u << 12,
                "capture toggles append to media flags");

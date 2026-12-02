@@ -38,6 +38,8 @@ struct AppearancePrefs {
   std::uint32_t appearance_flags = 0;
   std::uint32_t icon_pack = KR_ICON_PACK_FLUENT;
   std::uint32_t glass_mode = KR_GLASS_OFF;
+  std::uint32_t window_material = KR_WINDOW_MATERIAL_SOLID;
+  std::uint32_t browser_icon = KR_BROWSER_ICON_DEFAULT;
   std::array<std::uint32_t, 3> workspace_colors{};
   std::array<KrWorkspaceTheme, 3> workspace_themes{};
 };
@@ -290,6 +292,7 @@ class MockBrowser {
   void PushAll();
   void PushTab(const MockTab& tab) const;
   void PushSpaces() const;
+  void PushQuickWindowInfo() const;
   void PushNav() const;
   void StartLoading(MockTab& tab);
   void PushLoadProgress(const MockTab& tab) const;
@@ -470,6 +473,7 @@ class MockBrowser {
   std::vector<MockSpace> spaces_;
   std::vector<MockTab> tabs_;
   KrSpaceId active_space_ = 0;
+  bool quick_intro_dismissed_ = false;
   KrSpaceId next_workspace_id_ = 4;
   std::vector<std::pair<KrProfileId, std::string>> profiles_{
       {kCurrentProfile, "Personal"},

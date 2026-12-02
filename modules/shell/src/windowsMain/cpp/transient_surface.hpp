@@ -13,7 +13,12 @@ namespace kr::win {
 // the child site affects only siblings in this browser window.
 class TransientSurface {
  public:
-  enum class Input { kInteractive, kShellManaged, kPassThrough };
+  enum class Input {
+    kInteractive,
+    kShellManaged,
+    kPassThrough,
+    kNonActivating
+  };
   explicit TransientSurface(HWND parent, Input input = Input::kInteractive)
       : parent_(parent), input_(input) {}
   ~TransientSurface();
@@ -23,7 +28,10 @@ class TransientSurface {
   TransientSurface& operator=(TransientSurface&&) = delete;
 
   void Ensure();
-  void Show(Rect client, float scale, xaml::ElementTheme theme);
+  void Show(Rect client,
+            float scale,
+            xaml::ElementTheme theme,
+            float input_inset = 0);
   void Hide(Task on_hidden = {}) noexcept;
   void Raise() noexcept;
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
@@ -37,6 +45,12 @@ class TransientSurface {
   [[nodiscard]] HWND Window() const noexcept;
 
  private:
+  static LRESULT CALLBACK PassiveInput(HWND window,
+                                       UINT message,
+                                       WPARAM wparam,
+                                       LPARAM lparam,
+                                       UINT_PTR id,
+                                       DWORD_PTR context) noexcept;
   HWND parent_;
   Input input_;
   // Where keyboard focus was when the surface appeared; it returns there.
@@ -50,5 +64,6 @@ class TransientSurface {
   Rect client_;
   winrt::Windows::Graphics::RectInt32 bounds_{};
   bool visible_ = false;
+  int input_inset_px_ = 0;
 };
 }  // namespace kr::win

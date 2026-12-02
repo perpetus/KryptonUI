@@ -44,8 +44,14 @@ struct Download {
   float progress = 0;
   std::string file_name, status;
   ImageId icon;
+  std::string file_path;
 
-  // Zen's #isPending: still coming in, or stopped with resumable data.
+  // Still coming in or stopped with resumable data.
+  [[nodiscard]] bool CanDragFile() const noexcept {
+    return state == DownloadState::kComplete &&
+           flags.Has(DownloadFlag::kFileExists) &&
+           !flags.Has(DownloadFlag::kBlocked) && !file_path.empty();
+  }
   [[nodiscard]] bool Pending() const noexcept {
     return state == DownloadState::kInProgress ||
            state == DownloadState::kPaused;

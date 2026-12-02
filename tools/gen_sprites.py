@@ -35,6 +35,7 @@ SPRITES = {
     "kLibraryHistorySprite": "library-history-sprite",
     "kLibraryRoutingSprite": "library-space-routing-sprite",
     "kBoostIndicatorSprite": "boost-indicator",
+    "kPlaybackNotesSprite": "playback-notes",
 }
 TOKENS = {
     "context-fill-opacity": "KRFILLOPACITY",
@@ -264,7 +265,7 @@ def convert(path, glow=False, box=False):
                   flags=re.S)
     root = ET.fromstring(text)
     frames = [child for child in root if tag(child) == "svg"]
-    expected_frames = 90 if path.stem == "boost-indicator" else 36
+    expected_frames = 90 if path.stem in ("boost-indicator", "playback-notes") else 36
     if len(frames) != expected_frames:
         raise ValueError(f"{path.name}: expected {expected_frames} frames")
     if box:
@@ -282,6 +283,13 @@ def convert(path, glow=False, box=False):
         out.set("fill", "white")
         out.set("fill-opacity", "1")
     defs = ET.SubElement(out, f"{{{SVG}}}defs")
+    if path.stem == "playback-notes":
+        paths = {node.get("id"): node.get("d") for node in root.iter(f"{{{SVG}}}path")}
+        for frame in frames:
+            for note in frame:
+                source = note.attrib.pop("{http://www.w3.org/1999/xlink}href")
+                note.tag = f"{{{SVG}}}path"
+                note.set("d", paths[source.removeprefix("#")])
     for index, frame in enumerate(frames):
         selected = glow_frame(frame) if glow else box_frame(frame) if box else frame
         out.append(convert_frame(

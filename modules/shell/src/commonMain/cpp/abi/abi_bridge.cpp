@@ -34,6 +34,14 @@
 #include "settings_abi.hpp"
 
 namespace kr {
+static_assert(std::to_underlying(WindowMaterialKind::kSolid) ==
+              KR_WINDOW_MATERIAL_SOLID);
+static_assert(std::to_underlying(WindowMaterialKind::kMica) ==
+              KR_WINDOW_MATERIAL_MICA);
+static_assert(std::to_underlying(WindowMaterialKind::kMicaAlt) ==
+              KR_WINDOW_MATERIAL_MICA_ALT);
+static_assert(std::to_underlying(WindowMaterialKind::kAcrylic) ==
+              KR_WINDOW_MATERIAL_ACRYLIC);
 static_assert(std::to_underlying(SettingsSection::kAppearance) ==
               KR_SETTINGS_APPEARANCE);
 static_assert(std::to_underlying(SettingsSection::kAbout) == KR_SETTINGS_ABOUT);
@@ -65,6 +73,31 @@ static_assert(std::to_underlying(LayoutFlag::kMiddleClickSleep) ==
               KR_LAYOUT_MIDDLE_CLICK_SLEEP);
 static_assert(std::to_underlying(LayoutFlag::kExternalLinksInMain) ==
               KR_LAYOUT_EXTERNAL_LINKS_IN_MAIN);
+static_assert(std::to_underlying(LayoutFlag::kGlanceShiftClickOff) ==
+              KR_LAYOUT_GLANCE_SHIFT_CLICK_OFF);
+static_assert(std::to_underlying(LayoutFlag::kGlanceCrossSiteOff) ==
+              KR_LAYOUT_GLANCE_CROSS_SITE_OFF);
+static_assert(std::to_underlying(LayoutFlag::kQuickWindowGlobalShortcutOff) ==
+              KR_LAYOUT_QUICK_WINDOW_GLOBAL_SHORTCUT_OFF);
+static_assert(std::to_underlying(LayoutFlag::kNarrowSidebarRail) ==
+              KR_LAYOUT_NARROW_SIDEBAR_RAIL);
+static_assert(std::to_underlying(LayoutFlag::kCompactPageBorders) ==
+              KR_LAYOUT_COMPACT_PAGE_BORDERS);
+static_assert(std::to_underlying(LayoutFlag::kFramelessMode) ==
+              KR_LAYOUT_FRAMELESS_MODE);
+static_assert(std::to_underlying(LayoutFlag::kMinimalMargins) ==
+              KR_LAYOUT_MINIMAL_MARGINS);
+static_assert(std::to_underlying(AppearanceFlag::kHideAddressGlow) ==
+              KR_APPEARANCE_HIDE_ADDRESS_GLOW);
+static_assert(std::to_underlying(SettingsSection::kLinks) == KR_SETTINGS_LINKS);
+static_assert(std::to_underlying(SettingsSection::kBrowserIcon) ==
+              KR_SETTINGS_BROWSER_ICON);
+static_assert(std::to_underlying(BrowserIcon::kCosmicGalaxy) ==
+              KR_BROWSER_ICON_COSMIC_GALAXY);
+static_assert(std::to_underlying(AppearanceFlag::kBrowserIconAvailable) ==
+              KR_APPEARANCE_BROWSER_ICON_AVAILABLE);
+static_assert(std::to_underlying(MenuKind::kQuickWindowProfiles) ==
+              KR_MENU_QUICK_WINDOW_PROFILES);
 static_assert(std::to_underlying(SettingsSection::kKeyboardShortcuts) ==
               KR_SETTINGS_KEYBOARD_SHORTCUTS);
 static_assert(std::to_underlying(LayoutFlag::kWorkspaceSwipe) ==
@@ -164,6 +197,8 @@ static_assert(std::to_underlying(MediaFlag::kCanToggleCamera) ==
               KR_MEDIA_CAN_TOGGLE_CAMERA);
 static_assert(std::to_underlying(MenuKind::kLibraryItem) ==
               KR_MENU_LIBRARY_ITEM);
+static_assert(std::to_underlying(MenuKind::kQuickWindowSpaces) ==
+              KR_MENU_QUICK_WINDOW_SPACES);
 static_assert(std::to_underlying(Element::kCompactMode) ==
               KR_ELEMENT_COMPACT_MODE);
 static_assert(std::to_underlying(AnchorKind::kTab) == KR_ANCHOR_TAB);
@@ -757,7 +792,17 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                                 : uint64_t{KR_GLASS_OFF};
     if (glass_mode > KR_GLASS_QUALITY)
       return KR_ERR_INVALID_ARGUMENT;
+    const auto window_material =
+        KR_HAS_FIELD(input, KrAppearancePrefs, window_material) &&
+                input->window_material <= KR_WINDOW_MATERIAL_ACRYLIC
+            ? input->window_material
+            : std::uint32_t{KR_WINDOW_MATERIAL_SOLID};
     KrResult result = KR_ERR_PLATFORM;
+    const auto browser_icon =
+        KR_HAS_FIELD(input, KrAppearancePrefs, browser_icon) &&
+                input->browser_icon <= KR_BROWSER_ICON_COSMIC_GALAXY
+            ? input->browser_icon
+            : std::uint32_t{KR_BROWSER_ICON_DEFAULT};
     Guard("set_appearance_prefs", [&] {
       const auto changed = AsShell(self).SetAppearancePrefs(
           {.scheme = static_cast<ColorScheme>(input->color_scheme),
@@ -772,16 +817,20 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 KR_APPEARANCE_NEW_TAB_PAGE | KR_APPEARANCE_SWITCHER_AWAKE_ONLY |
                 KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS |
                 KR_APPEARANCE_HIDE_SHADOWS | KR_APPEARANCE_NEW_TAB_AGENT_CHAT |
-                KR_APPEARANCE_AGENT_CHAT_AVAILABLE)),
+                KR_APPEARANCE_AGENT_CHAT_AVAILABLE |
+                KR_APPEARANCE_HIDE_ADDRESS_GLOW |
+                KR_APPEARANCE_BROWSER_ICON_AVAILABLE)),
            .icon_pack = static_cast<IconPack>(icon_pack),
-           .glass_mode = static_cast<GlassMode>(glass_mode)},
+           .glass_mode = static_cast<GlassMode>(glass_mode),
+           .window_material = static_cast<WindowMaterialKind>(window_material),
+           .browser_icon = static_cast<BrowserIcon>(browser_icon)},
           icon_pack_supplied);
       result = changed ? KR_OK : KR_ERR_INVALID_ARGUMENT;
     });
     return result;
   };
   ui.show_settings = [](void* self, std::uint32_t section) noexcept {
-    if (section > KR_SETTINGS_KEYBOARD_SHORTCUTS)
+    if (section > KR_SETTINGS_BROWSER_ICON)
       return KR_ERR_INVALID_ARGUMENT;
     KrResult result = KR_ERR_PLATFORM;
     Guard("show_settings", [&] {
@@ -985,6 +1034,44 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
     });
     return result;
   };
+  ui.set_quick_window_info = [](void* self,
+                                const KrQuickWindowInfo* info) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    Guard("set_quick_window_info", [&] {
+      result = KR_ERR_INVALID_ARGUMENT;
+      if (!KR_HAS_FIELD(info, KrQuickWindowInfo, show_intro))
+        return;
+      const auto valid = [](KrStr value) {
+        return value.size <= 4096 && (value.data || !value.size);
+      };
+      if (!valid(info->space_short_name) || !valid(info->promote_shortcut) ||
+          !valid(info->close_shortcut))
+        return;
+      const auto profile_name =
+          KR_HAS_FIELD(info, KrQuickWindowInfo, profile_name)
+              ? info->profile_name
+              : KrStr{};
+      const auto profile_glyph =
+          KR_HAS_FIELD(info, KrQuickWindowInfo, profile_glyph)
+              ? info->profile_glyph
+              : KrStr{};
+      if (!valid(profile_name) || !valid(profile_glyph))
+        return;
+      AsShell(self).SetQuickWindowInfo(
+          {.space = SpaceId{info->space},
+           .space_short_name = std::string(ToView(info->space_short_name)),
+           .promote_shortcut = std::string(ToView(info->promote_shortcut)),
+           .close_shortcut = std::string(ToView(info->close_shortcut)),
+           .show_intro = info->show_intro,
+           .profile_name = std::string(ToView(profile_name)),
+           .profile_glyph = std::string(ToView(profile_glyph)),
+           .address_only =
+               KR_HAS_FIELD(info, KrQuickWindowInfo, address_only) &&
+               info->address_only});
+      result = KR_OK;
+    });
+    return result;
+  };
   std::memcpy(&output, &ui, ui.struct_size);
 }
 
@@ -1016,6 +1103,8 @@ KR_UI_API bool KR_UI_CALL kr_ui_is_supported(uint32_t abi_version) {
 KR_UI_API KrResult KR_UI_CALL kr_ui_create(const KrCreateParams* params,
                                            KrShellUI* out_ui) {
   using namespace kr;
+  // Later host slots, including download drag-out, stay optional.
+  // BrowserPort bounds the copy by the reported size and checks each slot.
   if (params == nullptr || out_ui == nullptr ||
       (out_ui->struct_size != 0 &&
        out_ui->struct_size < offsetof(KrShellUI, set_ui_text)) ||

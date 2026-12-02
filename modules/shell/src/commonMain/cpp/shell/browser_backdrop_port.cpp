@@ -70,7 +70,12 @@ void BrowserPort::SetWindowBackdrop(const ThemeVm& theme) const {
   result.glance_button_icon = glance.button_icon.argb;
   result.glance_shadow = glance.shadow.argb;
   result.glance_button_shadow = glance.button_shadow.argb;
-  result.flags = theme.transparent_chrome ? KR_WINDOW_BACKDROP_TRANSPARENT : 0;
+  const bool native = IsNativeWindowMaterial(theme.window_material);
+  if (theme.transparent_chrome || native)
+    result.flags |= KR_WINDOW_BACKDROP_TRANSPARENT;
+  if (native)
+    result.flags |= KR_WINDOW_BACKDROP_NATIVE_MATERIAL;
+  result.window_material_tint = native ? theme.window_material_tint.argb : 0;
 
   table_.set_window_backdrop(table_.self, &result);
 }

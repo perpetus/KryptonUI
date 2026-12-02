@@ -21,7 +21,8 @@ enum class Sprite {
   kSpaces,
   kHistory,
   kRouting,
-  kBoostIndicator
+  kBoostIndicator,
+  kPlaybackNotes,
 };
 
 // Zen's animated library icons: a 36-frame strip seen through a one-frame

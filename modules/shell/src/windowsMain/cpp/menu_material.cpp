@@ -44,6 +44,15 @@ struct MenuBackdrop : media::SystemBackdropT<MenuBackdrop> {
                         bool dark,
                         std::optional<Frost> frost = std::nullopt)
       : selected(selected), dark(dark), frost(frost) {}
+  MenuBackdrop(WindowMaterialKind material,
+               bool dark,
+               Color tint,
+               Color fallback)
+      : window_material(material),
+        reveal_tint(tint),
+        reveal_fallback(fallback),
+        selected(MenuMaterialKind::kSolid),
+        dark(dark) {}
 
   struct Entry {
     Entry(const Target& target,
@@ -79,6 +88,40 @@ struct MenuBackdrop : media::SystemBackdropT<MenuBackdrop> {
       }
       frost = value;
       Tint();
+    }
+
+    void ConnectReveal(WindowMaterialKind material) {
+      if (material == WindowMaterialKind::kAcrylic) {
+        acrylic = backdrops::DesktopAcrylicController();
+        acrylic.SetSystemBackdropConfiguration(configuration);
+        acrylic.AddSystemBackdropTarget(target);
+      } else {
+        mica = backdrops::MicaController();
+        mica.Kind(material == WindowMaterialKind::kMicaAlt
+                      ? backdrops::MicaKind::BaseAlt
+                      : backdrops::MicaKind::Base);
+        mica.SetSystemBackdropConfiguration(configuration);
+        mica.AddSystemBackdropTarget(target);
+      }
+    }
+
+    void UpdateReveal(bool dark, Color tint, Color fallback) {
+      theme = dark ? backdrops::SystemBackdropTheme::Dark
+                   : backdrops::SystemBackdropTheme::Light;
+      Refresh();
+      const auto update = [&](const auto& controller) {
+        if (!controller)
+          return;
+        if (!tint.a()) {
+          controller.ResetProperties();
+          return;
+        }
+        controller.TintColor(Unpack(tint.WithAlpha(255).argb));
+        controller.TintOpacity(tint.a() / 255.0f);
+        controller.FallbackColor(Unpack(fallback.argb));
+      };
+      update(mica);
+      update(acrylic);
     }
 
     void Refresh() {
@@ -144,7 +187,16 @@ struct MenuBackdrop : media::SystemBackdropT<MenuBackdrop> {
     SystemBackdropT::OnTargetConnected(target, root);
     auto entry = std::make_unique<Entry>(
         target, GetDefaultSystemBackdropConfiguration(target, root), dark);
-    entry->Connect(selected, frost);
+    if (IsNativeWindowMaterial(window_material)) {
+      try {
+        entry->ConnectReveal(window_material);
+        entry->UpdateReveal(dark, reveal_tint, reveal_fallback);
+      } catch (...) {
+        return;  // The retained reveal floor paints the fallback.
+      }
+    } else {
+      entry->Connect(selected, frost);
+    }
     entries.push_back(std::move(entry));
   }
 
@@ -155,7 +207,11 @@ struct MenuBackdrop : media::SystemBackdropT<MenuBackdrop> {
     // island's inactive state to a visible menu's controller.
     for (const auto& entry : entries)
       if (entry->target == target) {
-        entry->Refresh();
+        if (IsNativeWindowMaterial(window_material)) {
+          ApplyReveal(*entry);
+        } else {
+          entry->Refresh();
+        }
         break;
       }
   }
@@ -166,6 +222,18 @@ struct MenuBackdrop : media::SystemBackdropT<MenuBackdrop> {
     SystemBackdropT::OnTargetDisconnected(target);
   }
 
+  void ApplyReveal(Entry& entry) noexcept {
+    try {
+      entry.UpdateReveal(dark, reveal_tint, reveal_fallback);
+    } catch (...) {
+      entry.Close();
+      entry.mica = nullptr;
+      entry.acrylic = nullptr;
+    }
+  }
+
+  WindowMaterialKind window_material = WindowMaterialKind::kSolid;
+  Color reveal_tint{}, reveal_fallback{};
   MenuMaterialKind selected;
   bool dark;
   std::optional<Frost> frost;
@@ -199,4 +267,30 @@ winrt::Microsoft::UI::Xaml::Media::SystemBackdrop MakeAgentBackdrop(bool dark) {
                    agent.light.tint, agent.dark.tint})
       .as<winrt::Microsoft::UI::Xaml::Media::SystemBackdrop>();
 }
+RevealBackdrop MakeRevealBackdrop(WindowMaterialKind material,
+                                  bool dark,
+                                  Color tint,
+                                  Color fallback) noexcept try {
+  if (!IsNativeWindowMaterial(material) ||
+      (material == WindowMaterialKind::kAcrylic
+           ? !backdrops::DesktopAcrylicController::IsSupported()
+           : !backdrops::MicaController::IsSupported()))
+    return {};
+  auto reveal = winrt::make_self<MenuBackdrop>(material, dark, tint, fallback);
+  auto surface = reveal.as<media::SystemBackdrop>();
+  return {surface, [reveal = std::move(reveal)](bool is_dark, Color new_tint,
+                                                Color new_fallback) noexcept {
+            if (reveal->dark == is_dark && reveal->reveal_tint == new_tint &&
+                reveal->reveal_fallback == new_fallback)
+              return;
+            reveal->dark = is_dark;
+            reveal->reveal_tint = new_tint;
+            reveal->reveal_fallback = new_fallback;
+            for (const auto& entry : reveal->entries)
+              reveal->ApplyReveal(*entry);
+          }};
+} catch (...) {
+  return {};
+}
+
 }  // namespace kr::win

@@ -97,6 +97,7 @@ struct TabRow {
   controls::Primitives::FlyoutBase::Closed_revoker folder_menu_closed;
   std::vector<controls::MenuFlyoutItem::Click_revoker> folder_clicks;
   controls::Flyout rename_flyout{nullptr};
+  controls::Primitives::FlyoutBase::Closed_revoker rename_closed;
   controls::TextBox rename_input{nullptr};
   std::unique_ptr<WorkspaceIconPicker> rename_picker;
   controls::Button rename_save{nullptr};
@@ -177,21 +178,23 @@ class TabList {
   TabList(ViewContext& context, bool& anchors_dirty);
   ~TabList();
   void Render(const ShellViewModel& vm);
-  void SetIconOnly(bool icons);
+  void SetIconOnly(bool icons, bool narrow);
   void SetHorizontal(bool horizontal);
   // Whether the active tab reaches the strip's bottom edge: where the strip
   // borders the navigation row or the page (Classic and Dynamic).
-  void SetAttachedActive(bool attached);
+  void SetAttachedActive(TabLayout layout);
   void SetHorizontalExtentChanged(
       std::move_only_function<void(float)> changed) {
     horizontal_extent_changed_ = std::move(changed);
   }
   void DismissHover();
-  void CancelPointerInteraction();
+  void CancelPointerInteraction(bool cancel_rename = true);
   void ResetPointerState();
   void RefreshPointerHover();
   void SetText(UiTextView text);
-  void ShowTabRenameEditor(TabId tab, TabId anchor, std::string_view title);
+  [[nodiscard]] bool ShowTabRenameEditor(TabId tab,
+                                         TabId anchor,
+                                         std::string_view title);
   void CloseTabRenameEditor() noexcept;
   [[nodiscard]] bool TabRenameOwnsInput() const noexcept {
     return rename_open_;
@@ -208,10 +211,8 @@ class TabList {
   void CancelDrag() noexcept;
   void AppendAnchors(std::vector<Anchor>& anchors, const ShellLayout& layout);
   void SetNewTabButton(const xaml::FrameworkElement& button);
-  void CancelRenameGesture() noexcept {
-    primary_rename_tap_ = {};
-    double_rename_ready_ = false;
-  }
+  void CancelRenameGesture() noexcept;
+  void CancelArmedRename() noexcept;
   [[nodiscard]] const controls::ListView& Root() const noexcept {
     return tabs_;
   }
@@ -219,6 +220,7 @@ class TabList {
  private:
   [[nodiscard]] xaml::FrameworkElement TabRenameAnchor(TabId tab) const;
   void EnsureTabRenameEditor();
+  void EnsureInlineTabRenameEditor();
   void SubmitTabRename(std::string_view title);
   void BuildTabs();
   void SetHovered(TabRow& row, bool hovered);
@@ -227,7 +229,9 @@ class TabList {
   void AssignStripSlots();
   void EnsureFlares(TabRow& row);
   [[nodiscard]] bool Attached(const TabRow& row) const noexcept {
-    return horizontal_ && attached_active_ && row.id && row.data.active;
+    return horizontal_ && attachment_layout_ != TabLayout::kVertical &&
+           row.id && row.data.active &&
+           (attachment_layout_ != TabLayout::kCompact || !row.data.essential);
   }
   [[nodiscard]] float FolderChipWidth(const winrt::hstring& title);
   [[nodiscard]] winrt::hstring FolderTitle(FolderId id) const;
@@ -346,14 +350,21 @@ class TabList {
   controls::ListViewItem new_tab_item_{nullptr};
   xaml::UIElement::RightTapped_revoker new_tab_context_;
   winrt::weak_ref<controls::MenuFlyout> active_folder_menu_;
-  TabId primary_rename_tap_;
-  bool double_rename_ready_ = false;
+  enum class RenamePressPhase { kPressed, kArmed, kReleased };
+  struct RenamePress {
+    TabId tab;
+    std::uint32_t pointer = 0;
+    Point origin;
+    RenamePressPhase phase = RenamePressPhase::kPressed;
+  };
+  RenamePress rename_press_;
   IInspectable today_header_ = winrt::box_value(winrt::hstring(L"Today"));
   std::uint64_t generation_ = 0;
   bool images_dirty_ = false;
   bool icon_only_ = false;
+  bool narrow_rail_ = false;
   bool horizontal_ = false;
-  bool attached_active_ = false;
+  TabLayout attachment_layout_ = TabLayout::kVertical;
   // The top bar's items in desired_ order (horizontal only), and where its
   // Essentials, folders and pinned tabs end.
   struct StripItem {
@@ -401,6 +412,15 @@ class TabList {
   bool rename_open_ = false;
   controls::Flyout rename_editor_{nullptr};
   controls::TextBox rename_title_{nullptr};
+  controls::TextBox inline_rename_{nullptr};
+  controls::Grid inline_rename_host_{nullptr};
+  controls::TextBlock inline_rename_label_{nullptr};
+  xaml::UIElement::LostFocus_revoker inline_rename_lost_focus_;
+  xaml::UIElement::PreviewKeyDown_revoker inline_rename_key_;
+  xaml::UIElement::RightTapped_revoker inline_rename_right_tap_;
+  controls::TextBox::TextCompositionStarted_revoker inline_composition_started_;
+  controls::TextBox::TextCompositionEnded_revoker inline_composition_ended_;
+  bool inline_rename_composing_ = false;
   controls::TextBlock rename_error_{nullptr};
   controls::Button rename_save_{nullptr}, rename_reset_{nullptr};
   controls::Primitives::FlyoutBase::Opened_revoker rename_opened_;

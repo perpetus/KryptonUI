@@ -21,22 +21,12 @@ controls::TextBlock AppearanceSettings::Text(UiText key, bool heading) {
   label.Foreground(style_.text);
   if (heading)
     label.FontWeight(kSemiBold);
-  if (key == UiText::kGlassHelp || key == UiText::kSettingsMenuHelp ||
-      key == UiText::kSettingsCompactHelp || key == UiText::kSettingsPinHelp ||
-      key == UiText::kSettingsHoverHelp ||
-      key == UiText::kSettingsShowShadowsHelp ||
-      key == UiText::kTabSwitcherAwakeHelp ||
-      key == UiText::kGraySleepingTabsHelp) {
-    label.FontSize(kTokens.settings.description_size);
-    label.Foreground(style_.secondary);
-    label.Margin({kTokens.settings.row_inset, kTokens.settings.row_padding,
-                  kTokens.settings.row_inset, kTokens.settings.row_padding});
-  }
   labels_.push_back({label, key});
   return label;
 }
 controls::Grid AppearanceSettings::Row(UiText key,
-                                       const xaml::UIElement& control) {
+                                       const xaml::UIElement& control,
+                                       UiText description) {
   controls::Grid row;
   AddColumn(row, 1, xaml::GridUnitType::Star);
   AddColumn(row, 0, xaml::GridUnitType::Auto);
@@ -55,7 +45,18 @@ controls::Grid AppearanceSettings::Row(UiText key,
   auto label = Text(key);
   label.VerticalAlignment(xaml::VerticalAlignment::Center);
   xaml::Automation::AutomationProperties::SetLabeledBy(control, label);
-  row.Children().Append(label);
+  controls::StackPanel labels;
+  labels.VerticalAlignment(xaml::VerticalAlignment::Center);
+  labels.Spacing(kTokens.settings.heading_gap / 2);
+  labels.Children().Append(label);
+  controls::TextBlock help{nullptr};
+  if (description != UiText::kCount) {
+    help = Text(description);
+    help.FontSize(kTokens.settings.description_size);
+    help.Foreground(style_.secondary);
+    labels.Children().Append(help);
+  }
+  row.Children().Append(labels);
   auto layout = control.as<xaml::FrameworkElement>();
   if (const auto toggle = control.try_as<controls::ToggleSwitch>())
     style_.Toggle(toggle);
@@ -65,6 +66,8 @@ controls::Grid AppearanceSettings::Row(UiText key,
   row.Children().Append(layout);
   SettingRow entry{.grid = row,
                    .label = label,
+                   .labels = labels,
+                   .detail = help,
                    .control = layout,
                    .input = control.as<xaml::FrameworkElement>()};
   entry.resized = row.SizeChanged(winrt::auto_revoke,
@@ -77,15 +80,17 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
                                        const SettingsStyle& style)
     : context_(context), style_(style) {
   root_.Spacing(kTokens.settings.section_gap);
-  constexpr std::array headings{UiText::kSettingsTheme, UiText::kSettingsLayout,
-                                UiText::kSettingsChrome,
-                                UiText::kSettingsHover};
+  constexpr std::array headings{
+      UiText::kSettingsTheme,           UiText::kSettingsLayout,
+      UiText::kSettingsSidebarGroup,    UiText::kSettingsAddressGroup,
+      UiText::kSettingsTabsGroup,       UiText::kSettingsWindowGroup,
+      UiText::kSettingsTabPreviewsGroup};
   for (std::size_t index = 0; index < sections_.size(); ++index) {
     sections_[index].Spacing(kTokens.settings.heading_gap);
     auto heading = Text(headings[index], true);
     heading.Margin({kTokens.settings.row_inset, 0, 0, 0});
     sections_[index].Children().Append(heading);
-    if (index == 1) {
+    if (index == kLayout) {
       groups_[index].Spacing(kTokens.settings.heading_gap);
       sections_[index].Children().Append(groups_[index]);
     } else {
@@ -93,6 +98,12 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     }
     root_.Children().Append(sections_[index]);
   }
+  sections_[kWindow].Children().Append(style_.Card(frameless_));
+  tab_behavior_.Spacing(kTokens.settings.heading_gap);
+  auto tab_heading = Text(UiText::kSettingsTabBehaviorGroup, true);
+  tab_heading.Margin({kTokens.settings.row_inset, 0, 0, 0});
+  tab_behavior_.Children().Append(tab_heading);
+  tab_behavior_.Children().Append(style_.Card(behavior_rows_));
   for (auto& item : schemes_) {
     item = controls::ComboBoxItem();
     scheme_.Items().Append(item);
@@ -101,13 +112,29 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     item = controls::ComboBoxItem();
     material_.Items().Append(item);
   }
-  groups_[0].Children().Append(Row(UiText::kSettingsColorScheme, scheme_));
-  groups_[0].Children().Append(Row(UiText::kSettingsMenuMaterial, material_));
+  groups_[kTheme].Children().Append(Row(UiText::kSettingsColorScheme, scheme_));
+  groups_[kTheme].Children().Append(
+      Row(UiText::kSettingsMenuMaterial, material_, UiText::kSettingsMenuHelp));
+  for (auto& choice : window_material_choices_) {
+    choice = controls::ComboBoxItem();
+    window_material_.Items().Append(choice);
+  }
+  groups_[kTheme].Children().Append(Row(UiText::kSettingsWindowMaterial,
+                                        window_material_,
+                                        UiText::kSettingsWindowMaterialDetail));
+  window_material_changed_ = window_material_.SelectionChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) {
+        const int index = window_material_.SelectedIndex();
+        if (!reconciling_ && index >= 0)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kWindowMaterial,
+               static_cast<std::uint32_t>(index)});
+      });
   show_shadows_.OnContent(winrt::box_value(L""));
   show_shadows_.OffContent(winrt::box_value(L""));
-  groups_[0].Children().Append(
-      Row(UiText::kSettingsShowShadows, show_shadows_));
-  groups_[0].Children().Append(Text(UiText::kSettingsShowShadowsHelp));
+  groups_[kTheme].Children().Append(Row(UiText::kSettingsShowShadows,
+                                        show_shadows_,
+                                        UiText::kSettingsShowShadowsHelp));
   shadows_changed_ =
       show_shadows_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_)
@@ -121,7 +148,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
         winrt::to_hstring(design::icon_packs::kPackNames[index])));
     icon_pack_.Items().Append(icon_packs_[index]);
   }
-  groups_[0].Children().Append(Row(UiText::kSettingsIcons, icon_pack_));
+  groups_[kTheme].Children().Append(Row(UiText::kSettingsIcons, icon_pack_));
   icon_pack_changed_ =
       icon_pack_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && icon_pack_.SelectedIndex() >= 0)
@@ -147,8 +174,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     item = controls::ComboBoxItem();
     search_bar_.Items().Append(item);
   }
-  groups_[0].Children().Append(
-      Row(UiText::kSettingsSearchBarBehavior, search_bar_));
+  const auto search_row = Row(UiText::kSettingsSearchBarBehavior, search_bar_);
   search_bar_changed_ =
       search_bar_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && search_bar_.SelectedIndex() >= 0)
@@ -159,8 +185,8 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
   search_bar_menu_backdrop_.OnContent(winrt::box_value(L""));
   search_bar_menu_backdrop_.OffContent(winrt::box_value(L""));
   search_bar_menu_backdrop_.VerticalAlignment(xaml::VerticalAlignment::Center);
-  groups_[0].Children().Append(
-      Row(UiText::kSettingsSearchBarMenuBackdrop, search_bar_menu_backdrop_));
+  const auto search_backdrop_row =
+      Row(UiText::kSettingsSearchBarMenuBackdrop, search_bar_menu_backdrop_);
   search_bar_backdrop_changed_ = search_bar_menu_backdrop_.Toggled(
       winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_)
@@ -173,7 +199,8 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
   }
   new_tab_.Items().Append(new_tab_choices_[0]);
   new_tab_.Items().Append(new_tab_choices_[1]);
-  groups_[0].Children().Append(Row(UiText::kSettingsNewTabBehavior, new_tab_));
+  behavior_rows_.Children().Append(
+      Row(UiText::kSettingsNewTabBehavior, new_tab_));
   new_tab_changed_ =
       new_tab_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && new_tab_.SelectedIndex() >= 0)
@@ -182,7 +209,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
                static_cast<std::uint32_t>(new_tab_.SelectedIndex())});
       });
   middle_click_row_ = Row(UiText::kMiddleClickPinned, middle_click_);
-  groups_[2].Children().Append(middle_click_row_);
+  behavior_rows_.Children().Append(middle_click_row_);
   middle_click_changed_ = middle_click_.SelectionChanged(
       winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && middle_click_.SelectedIndex() >= 0)
@@ -192,9 +219,8 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
       });
   switcher_awake_.OnContent(winrt::box_value(L""));
   switcher_awake_.OffContent(winrt::box_value(L""));
-  groups_[0].Children().Append(
-      Row(UiText::kTabSwitcherAwakeOnly, switcher_awake_));
-  groups_[0].Children().Append(Text(UiText::kTabSwitcherAwakeHelp));
+  const auto awake_row = Row(UiText::kTabSwitcherAwakeOnly, switcher_awake_,
+                             UiText::kTabSwitcherAwakeHelp);
   switcher_awake_changed_ =
       switcher_awake_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_)
@@ -204,8 +230,10 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
       });
   gray_sleeping_.OnContent(winrt::box_value(L""));
   gray_sleeping_.OffContent(winrt::box_value(L""));
-  groups_[0].Children().Append(Row(UiText::kGraySleepingTabs, gray_sleeping_));
-  groups_[0].Children().Append(Text(UiText::kGraySleepingTabsHelp));
+  groups_[kTabs].Children().Append(Row(UiText::kGraySleepingTabs,
+                                       gray_sleeping_,
+                                       UiText::kGraySleepingTabsHelp));
+  groups_[kTabs].Children().Append(awake_row);
   gray_sleeping_changed_ =
       gray_sleeping_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_)
@@ -213,21 +241,13 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
               {AppearanceOption::kGraySleepingTabs,
                gray_sleeping_.IsOn() ? 1u : 0u});
       });
-  groups_[0].Children().Append(Text(UiText::kSettingsMenuHelp));
-  groups_[1].Children().Append(Text(UiText::kHorizontalTabs));
-  groups_[1].Children().Append(horizontal_);
-  groups_[1].Children().Append(Text(UiText::kVerticalTabs));
-  groups_[1].Children().Append(vertical_);
+  groups_[kLayout].Children().Append(Text(UiText::kHorizontalTabs));
+  groups_[kLayout].Children().Append(horizontal_);
+  groups_[kLayout].Children().Append(Text(UiText::kVerticalTabs));
+  groups_[kLayout].Children().Append(vertical_);
   tiles_.reserve(SettingsLayouts().size());
   BuildLayouts(true, horizontal_);
   BuildLayouts(false, vertical_);
-  layouts_sized_ = groups_[1].SizeChanged(
-      winrt::auto_revoke,
-      [this](auto&&, const xaml::SizeChangedEventArgs& args) {
-        ReflowLayouts(args.NewSize().Width);
-      });
-  groups_[2].Children().Append(Text(UiText::kSettingsCompactHelp));
-  groups_[2].Children().Append(Text(UiText::kSettingsPinHelp));
   for (const auto& option : SettingsLayoutOptions()) {
     ToggleRow entry;
     entry.option = option.option;
@@ -235,7 +255,40 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     entry.control.OnContent(winrt::box_value(L""));
     entry.control.OffContent(winrt::box_value(L""));
     entry.control.VerticalAlignment(xaml::VerticalAlignment::Center);
-    entry.row = Row(option.label, entry.control);
+    auto group = groups_[kWindow];
+    auto description = UiText::kCount;
+    switch (option.option) {
+      case LayoutOption::kSidebarRight:
+      case LayoutOption::kNarrowSidebarRail:
+        group = groups_[kSidebar];
+        if (option.option == LayoutOption::kNarrowSidebarRail)
+          description = UiText::kSettingsNarrowRailDetail;
+        break;
+      case LayoutOption::kCenteredAddress:
+      case LayoutOption::kMinimalAddress:
+        group = groups_[kAddress];
+        break;
+      case LayoutOption::kCompactMode:
+        description = UiText::kSettingsFramelessDetail;
+        [[fallthrough]];
+      case LayoutOption::kPinSidebar:
+      case LayoutOption::kPinTop:
+        group = frameless_;
+        if (option.option == LayoutOption::kPinTop)
+          description = UiText::kSettingsFramelessPinTopOnlySidebar;
+        break;
+      default:
+        break;
+    }
+    entry.row = Row(option.label, entry.control, description);
+    if (option.option == LayoutOption::kPinTop)
+      pin_top_detail_ = rows_.back().detail;
+    if (option.option == LayoutOption::kPinSidebar ||
+        option.option == LayoutOption::kPinTop) {
+      auto padding = entry.row.Padding();
+      padding.Left += kTokens.settings.row_inset;
+      entry.row.Padding(padding);
+    }
     entry.changed = entry.control.Toggled(
         winrt::auto_revoke,
         [this, kind = option.option](auto&& sender, auto&&) {
@@ -243,26 +296,60 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
             context_.delegate.OnSettingsLayoutEdited(
                 {kind, sender.template as<controls::ToggleSwitch>().IsOn()});
         });
-    groups_[2].Children().Append(entry.row);
+    group.Children().Append(entry.row);
     toggles_.push_back(std::move(entry));
   }
+  for (auto& choice : page_margin_choices_) {
+    choice = controls::ComboBoxItem();
+    page_margins_.Items().Append(choice);
+  }
+  groups_[kWindow].Children().Append(Row(UiText::kSettingsPageMargins,
+                                         page_margins_,
+                                         UiText::kSettingsPageMarginsDetail));
+  frameless_margins_detail_ = Text(UiText::kSettingsPageMarginsFrameless);
+  frameless_margins_detail_.FontSize(kTokens.settings.description_size);
+  frameless_margins_detail_.Foreground(style_.secondary);
+  rows_.back().labels.Children().Append(frameless_margins_detail_);
+  page_margins_changed_ = page_margins_.SelectionChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) {
+        const int index = page_margins_.SelectedIndex();
+        if (!reconciling_ && index >= 0)
+          context_.delegate.OnSettingsLayoutEdited(
+              {.option = LayoutOption::kPageMargins,
+               .page_margins = static_cast<PageMargins>(index)});
+      });
   sidebar_width_.SpinButtonPlacementMode(
       controls::NumberBoxSpinButtonPlacementMode::Compact);
   sidebar_width_row_ = Row(UiText::kSettingsSidebarWidth, sidebar_width_);
-  groups_[2].Children().Append(sidebar_width_row_);
+  groups_[kSidebar].Children().InsertAt(1, sidebar_width_row_);
   width_changed_ =
       sidebar_width_.ValueChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && std::isfinite(sidebar_width_.Value()))
           context_.delegate.OnSidebarResized(
               static_cast<float>(sidebar_width_.Value()));
       });
-  groups_[3].Children().Append(Text(UiText::kSettingsHoverHelp));
+  groups_[kAddress].Children().Append(search_row);
+  groups_[kAddress].Children().Append(search_backdrop_row);
+  address_glow_.OnContent(winrt::box_value(L""));
+  address_glow_.OffContent(winrt::box_value(L""));
+  groups_[kAddress].Children().Append(Row(UiText::kSettingsAddressGlow,
+                                          address_glow_,
+                                          UiText::kSettingsAddressGlowDetail));
+  glow_changed_ = address_glow_.Toggled(winrt::auto_revoke, [this](auto&&,
+                                                                   auto&&) {
+    if (!reconciling_)
+      context_.delegate.OnAppearanceEdited(
+          {AppearanceOption::kShowAddressGlow, address_glow_.IsOn() ? 1u : 0u});
+  });
   for (const auto& item :
        {std::pair{hover_images_, UiText::kSettingsHoverImages},
         std::pair{hover_memory_, UiText::kSettingsHoverMemory}}) {
     item.first.OnContent(winrt::box_value(L""));
     item.first.OffContent(winrt::box_value(L""));
-    groups_[3].Children().Append(Row(item.second, item.first));
+    groups_[kTabPreviews].Children().Append(Row(
+        item.second, item.first,
+        item.second == UiText::kSettingsHoverImages ? UiText::kSettingsHoverHelp
+                                                    : UiText::kCount));
   }
   images_changed_ =
       hover_images_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
@@ -280,9 +367,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
 
 void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
   group.ColumnSpacing(kTokens.spacing.tab_padding);
-  group.RowSpacing(kTokens.spacing.tab_padding);
-  AddColumn(group, 1, xaml::GridUnitType::Star);
-  std::size_t row = 0;
+  int column = 0;
   for (const auto& choice : SettingsLayouts()) {
     if (choice.horizontal != horizontal)
       continue;
@@ -290,13 +375,13 @@ void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
     tile.choice = choice.choice;
     tile.control = controls::RadioButton();
     tile.control.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
-    tile.control.VerticalAlignment(xaml::VerticalAlignment::Top);
+    tile.control.MinWidth(0);
+    tile.control.VerticalContentAlignment(xaml::VerticalAlignment::Stretch);
     tile.control.GroupName(L"krypton-browser-layout");
     tile.control.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
     tile.frame = controls::Border();
     const auto& preview_style = kTokens.settings_layout_preview;
-    tile.frame.Width(preview_style.card_width);
-    tile.frame.Height(preview_style.card_height);
+    tile.frame.MaxWidth(preview_style.card_width);
     tile.frame.CornerRadius(UniformCorners(kTokens.radius.tab));
     tile.frame.Padding(UniformThickness(kTokens.spacing.tab_padding));
     tile.frame.BorderThickness(UniformThickness(kTokens.menu.border_width));
@@ -304,15 +389,15 @@ void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
     content.Spacing(kTokens.spacing.tab_icon_gap);
     const auto diagram =
         MakeLayoutPreview(choice.choice, style_.layout_preview);
-    diagram.Width(preview_style.diagram_width);
-    diagram.Height(preview_style.diagram_height);
+    diagram.MaxWidth(preview_style.diagram_width);
+    diagram.MaxHeight(preview_style.diagram_height);
     content.Children().Append(diagram);
     tile.label = Text(choice.label);
     content.Children().Append(tile.label);
     tile.frame.Child(content);
     tile.control.Content(tile.frame);
-    AddRow(group, 0, xaml::GridUnitType::Auto);
-    controls::Grid::SetRow(tile.control, static_cast<int>(row++));
+    AddColumn(group, 1, xaml::GridUnitType::Star);
+    controls::Grid::SetColumn(tile.control, column++);
     tile.checked = tile.control.Checked(
         winrt::auto_revoke, [this, selected = choice.choice](auto&&, auto&&) {
           if (!reconciling_)
@@ -320,40 +405,6 @@ void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
         });
     group.Children().Append(tile.control);
     tiles_.push_back(std::move(tile));
-  }
-}
-
-void AppearanceSettings::ReflowLayouts(float available) {
-  if (available <= 0)
-    return;
-  const auto gap = kTokens.spacing.tab_padding;
-  if (layout_slot_width_ <= 0) {
-    // Measure the native radio gutter once. Every tile has the same frame and
-    // the same radio template, including when a translated caption wraps.
-    constexpr auto infinity = std::numeric_limits<float>::infinity();
-    const auto& radio = tiles_.front().control;
-    radio.Measure({infinity, infinity});
-    layout_slot_width_ = radio.DesiredSize().Width;
-  }
-  const auto columns = SettingsCardColumns(
-      available + gap, layout_slot_width_ + gap, horizontal_.Children().Size());
-  if (layout_columns_ == columns)
-    return;
-  layout_columns_ = columns;
-  for (const auto& group : {horizontal_, vertical_}) {
-    group.ColumnDefinitions().Clear();
-    for (std::size_t index = 0; index < columns; ++index)
-      AddColumn(group, layout_slot_width_, xaml::GridUnitType::Pixel);
-    const auto children = group.Children();
-    const auto row_count = (children.Size() + columns - 1) / columns;
-    group.RowDefinitions().Clear();
-    for (std::size_t index = 0; index < row_count; ++index)
-      AddRow(group, 0, xaml::GridUnitType::Auto);
-    for (std::uint32_t i = 0; i < children.Size(); ++i) {
-      const auto radio = children.GetAt(i).as<controls::RadioButton>();
-      controls::Grid::SetColumn(radio, static_cast<int>(i % columns));
-      controls::Grid::SetRow(radio, static_cast<int>(i / columns));
-    }
   }
 }
 
@@ -386,7 +437,7 @@ void AppearanceSettings::ReflowRows() {
     controls::Grid::SetRow(entry.control, stacked ? 1 : 0);
     controls::Grid::SetColumn(entry.control, stacked ? 0 : 1);
     controls::Grid::SetColumnSpan(entry.control, stacked ? 2 : 1);
-    controls::Grid::SetColumnSpan(entry.label, stacked ? 2 : 1);
+    controls::Grid::SetColumnSpan(entry.labels, stacked ? 2 : 1);
     entry.grid.RowSpacing(stacked ? kTokens.spacing.tab_icon_gap : 0);
   }
 }
@@ -400,12 +451,22 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
     bool& value;
     ~Reset() { value = false; }
   } reset{reconciling_};
-  for (std::size_t index = 0; index < sections_.size(); ++index) {
-    const bool visible = index == 0 || index == 3 ? vm.state.appearance_editable
-                                                  : vm.state.layout_editable;
-    sections_[index].Visibility(visible ? xaml::Visibility::Visible
-                                        : xaml::Visibility::Collapsed);
-  }
+  const auto show = [](const xaml::UIElement& element, bool visible) {
+    const auto state =
+        visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+    if (element.Visibility() != state)
+      element.Visibility(state);
+  };
+  const bool appearance = vm.state.appearance_editable;
+  const bool layout = vm.state.layout_editable;
+  const bool vertical = TabLayoutOf(vm.layout.flags) == TabLayout::kVertical;
+  show(sections_[kTheme], appearance);
+  show(sections_[kLayout], layout);
+  show(sections_[kSidebar], layout && vertical);
+  show(sections_[kAddress], layout || appearance);
+  show(sections_[kTabs], appearance);
+  show(sections_[kWindow], layout);
+  show(sections_[kTabPreviews], appearance);
   const bool text_changed = !text_ready_ || refresh_text;
   if (text_changed) {
     for (const auto& entry : labels_) {
@@ -421,39 +482,27 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
       materials_[i].Content(winrt::box_value(NativeText(materials[i], text)));
     text_ready_ = true;
   }
-  for (const auto& entry : labels_) {
-    std::optional<bool> visible;
-    switch (entry.key) {
-      case UiText::kSettingsTheme:
-      case UiText::kSettingsMenuHelp:
-      case UiText::kSettingsSearchBarBehavior:
-      case UiText::kSettingsSearchBarMenuBackdrop:
-      case UiText::kSettingsNewTabBehavior:
-      case UiText::kSettingsHover:
-      case UiText::kSettingsHoverHelp:
-        visible = vm.state.appearance_editable;
-        break;
-      case UiText::kSettingsLayout:
-      case UiText::kHorizontalTabs:
-      case UiText::kVerticalTabs:
-      case UiText::kSettingsChrome:
-      case UiText::kSettingsCompactHelp:
-      case UiText::kSettingsPinHelp:
-        visible = vm.state.layout_editable;
-        break;
-      default:
-        break;
-    }
-    if (visible)
-      entry.label.Visibility(*visible ? xaml::Visibility::Visible
-                                      : xaml::Visibility::Collapsed);
-  }
   constexpr std::array search_bar_labels{UiText::kSearchBarNormal,
                                          UiText::kSearchBarFloatingOnType,
                                          UiText::kSearchBarAlwaysFloating};
   for (std::size_t i = 0; i < search_bar_labels.size(); ++i)
     search_bar_choices_[i].Content(
         winrt::box_value(NativeText(search_bar_labels[i], text)));
+  const auto show_row = [&](const xaml::FrameworkElement& control,
+                            bool visible) {
+    for (const auto& entry : rows_)
+      if (entry.input == control) {
+        show(entry.grid, visible);
+        return;
+      }
+  };
+  for (const auto& control : std::array<xaml::FrameworkElement, 3>{
+           search_bar_, search_bar_menu_backdrop_, address_glow_})
+    show_row(control, appearance);
+  address_glow_.IsEnabled(appearance);
+  const bool glow = !vm.appearance.flags.Has(AppearanceFlag::kHideAddressGlow);
+  if (address_glow_.IsOn() != glow)
+    address_glow_.IsOn(glow);
   search_bar_.IsEnabled(vm.state.appearance_editable);
   const auto search_behavior =
       static_cast<int>(SelectedSearchBarBehavior(vm.appearance));
@@ -471,7 +520,8 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   for (std::size_t i = 0; i < new_tab_labels.size(); ++i)
     new_tab_choices_[i].Content(
         winrt::box_value(NativeText(new_tab_labels[i], text)));
-  new_tab_.IsEnabled(vm.state.appearance_editable);
+  show_row(new_tab_, appearance);
+  new_tab_.IsEnabled(appearance);
   const bool agent_chat =
       vm.appearance.flags.Has(AppearanceFlag::kAgentChatAvailable);
   const auto items = new_tab_.Items();
@@ -510,6 +560,19 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
     material_.SelectedIndex(static_cast<int>(vm.appearance.menu_material));
   Accessible(scheme_, NativeText(UiText::kSettingsColorScheme, text));
   Accessible(material_, NativeText(UiText::kSettingsMenuMaterial, text));
+  if (text_changed) {
+    constexpr std::array labels{
+        UiText::kWindowMaterialSolid, UiText::kWindowMaterialMica,
+        UiText::kWindowMaterialMicaAlt, UiText::kWindowMaterialAcrylic};
+    for (std::size_t i = 0; i < labels.size(); ++i)
+      window_material_choices_[i].Content(
+          winrt::box_value(NativeText(labels[i], text)));
+  }
+  const int window_material = static_cast<int>(vm.appearance.window_material);
+  if (window_material_.SelectedIndex() != window_material)
+    window_material_.SelectedIndex(window_material);
+  if (window_material_.IsEnabled() != appearance)
+    window_material_.IsEnabled(appearance);
   for (auto& tile : tiles_) {
     const bool selected = tile.choice == vm.selected_layout;
     tile.control.IsEnabled(vm.state.layout_editable);
@@ -524,13 +587,38 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
       tile.frame.BorderBrush(border);
     Accessible(tile.control, tile.label.Text());
   }
-  const bool vertical = TabLayoutOf(vm.layout.flags) == TabLayout::kVertical;
+  const bool pin_top_inapplicable = layout && SingleFrameless(vm.layout.flags);
+  if (text_changed) {
+    constexpr std::array names{UiText::kSettingsPageMarginsStandard,
+                               UiText::kSettingsPageMarginsCompact,
+                               UiText::kSettingsPageMarginsMinimal};
+    for (std::size_t index = 0; index < names.size(); ++index)
+      page_margin_choices_[index].Content(
+          winrt::box_value(NativeText(names[index], text)));
+  }
+  const bool frameless = Frameless(vm.layout.flags);
+  if (page_margins_.IsEnabled() != (layout && !frameless))
+    page_margins_.IsEnabled(layout && !frameless);
+  show(frameless_margins_detail_, frameless);
+  for (const auto& row : rows_)
+    if (row.input == page_margins_) {
+      show(row.detail, !frameless);
+      break;
+    }
+  const auto margins = static_cast<int>(PageMarginsOf(vm.layout.flags));
+  if (page_margins_.SelectedIndex() != margins)
+    page_margins_.SelectedIndex(margins);
+  show(pin_top_detail_, pin_top_inapplicable);
   for (auto& row : toggles_) {
-    const bool available = LayoutOptionAvailable(vm.layout, row.option);
-    row.row.Visibility(available ? xaml::Visibility::Visible
-                                 : xaml::Visibility::Collapsed);
-    row.control.IsEnabled(vm.state.layout_editable);
-    row.control.IsOn(LayoutOptionValue(vm.layout, row.option));
+    const bool available =
+        layout && LayoutOptionAvailable(vm.layout, row.option);
+    show(row.row, available || (row.option == LayoutOption::kPinTop &&
+                                pin_top_inapplicable));
+    if (row.control.IsEnabled() != available)
+      row.control.IsEnabled(available);
+    const bool on = LayoutOptionValue(vm.layout, row.option);
+    if (row.control.IsOn() != on)
+      row.control.IsOn(on);
   }
   sidebar_width_row_.Visibility(vertical ? xaml::Visibility::Visible
                                          : xaml::Visibility::Collapsed);
@@ -563,11 +651,11 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
       !vm.appearance.flags.Has(AppearanceFlag::kHideHoverMemory));
   Accessible(hover_images_, NativeText(UiText::kSettingsHoverImages, text));
   Accessible(hover_memory_, NativeText(UiText::kSettingsHoverMemory, text));
-  for (std::size_t index = 0; index < groups_.size(); ++index) {
-    if (index == 1)
-      continue;  // Layout tiles already own their surfaces.
+  show(tab_behavior_, vm.state.section == SettingsSection::kGeneral &&
+                          (appearance || can_sleep));
+  const auto divide = [](const controls::StackPanel& group) {
     bool first = true;
-    for (const auto& child : groups_[index].Children()) {
+    for (const auto& child : group.Children()) {
       if (const auto row = child.try_as<controls::Grid>();
           row && row.Visibility() == xaml::Visibility::Visible) {
         const xaml::Thickness divider{
@@ -577,7 +665,12 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
         first = false;
       }
     }
-  }
+  };
+  for (std::size_t index = 0; index < groups_.size(); ++index)
+    if (index != kLayout)
+      divide(groups_[index]);
+  divide(frameless_);
+  divide(behavior_rows_);
   if (text_changed)
     ReflowRows();
 }

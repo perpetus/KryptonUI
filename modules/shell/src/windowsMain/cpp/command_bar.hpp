@@ -73,6 +73,8 @@ class CommandBar {
   Rect client_;
   Rect address_anchor_;
   float surface_radius_ = kTokens.radius.overlay;
+  bool address_only_ = false;
+  bool show_glow_ = true;
   bool floating_ = true;
   bool menu_backdrop_ = false;
   std::uint32_t command_serial_ = 0;

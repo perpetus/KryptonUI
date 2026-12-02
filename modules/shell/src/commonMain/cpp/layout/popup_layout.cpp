@@ -32,7 +32,8 @@ Rect PlaceAnchoredPopup(Rect client,
                         Rect anchor,
                         PopupExtent desired,
                         bool right_aligned,
-                        const design::Tokens& tokens) noexcept {
+                        const design::Tokens& tokens,
+                        bool allow_anchor_overlap) noexcept {
   const auto available = PopupViewport(client, tokens);
   if (available.empty() || !std::isfinite(desired.width) ||
       !std::isfinite(desired.height))
@@ -44,8 +45,11 @@ Rect PlaceAnchoredPopup(Rect client,
   const float below = available.bottom() - below_y,
               above = above_y - available.y;
   const bool use_below = desired.height <= below || below >= above;
-  const float room = std::max(below, above) > 0 ? (use_below ? below : above)
-                                                : available.height;
+  const float side = use_below ? below : above;
+  const float room =
+      side <= 0 || (allow_anchor_overlap && desired.height > side)
+          ? available.height
+          : side;
   const float height = std::clamp(desired.height, 0.0f, room);
   const float left = right_aligned ? anchor.right() - width : anchor.x;
   const float top = use_below ? below_y : above_y - height;

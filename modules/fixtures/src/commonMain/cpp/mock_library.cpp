@@ -261,7 +261,7 @@ void MockBrowser::PushDownload(std::size_t index) const {
   const auto& item = library_->downloads[index];
   const KrDownload download{sizeof(KrDownload), item.id,       item.state,
                             item.flags,         item.progress, View(item.name),
-                            View(item.status),  item.icon};
+                            View(item.status),  item.icon,     {}};
   (void)ui_.upsert_download(ui_.self, &download);
 }
 

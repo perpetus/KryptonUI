@@ -55,6 +55,7 @@ class ThemeEditor {
     media::SolidColorBrush base;
   };
   std::array<Swatch, kMaxThemePresetsPerPage> swatches_;
+  bool primary_only_ = false;
   std::size_t first_preset_ = 0, preset_count_ = 0, preset_columns_ = 0;
   bool requested_open_ = false, text_ready_ = false;
   xaml::FrameworkElement::Loaded_revoker loaded_;

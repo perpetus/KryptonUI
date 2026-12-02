@@ -352,13 +352,30 @@ void ThemeEditor::Render(const ShellViewModel& vm) {
   if (!text_ready_ || vm.changed.Has(Dirty::kText))
     SetText(vm.text);
   const auto geometry = MeasureThemeEditor(area.width);
-  canvas_->Render(*editor.value, geometry.canvas_side);
+  auto display = *editor.value;
+  if (editor.primary_only) {
+    display.point_count = std::min(display.point_count, 1u);
+    display.harmony = ThemeHarmony::kFloating;
+  }
+  canvas_->Render(display, geometry.canvas_side);
   controls_->Render(*editor.value, geometry.stacked_controls);
   for (std::size_t i = 0; i < scheme_buttons_.size(); ++i)
     scheme_buttons_[i]->control.Background(
         i == static_cast<std::size_t>(editor.value->scheme)
             ? context_.brushes.editor_selection
             : context_.brushes.transparent);
+  const auto reconcile_multi = [&](const controls::Button& control) {
+    const auto visible = editor.primary_only ? xaml::Visibility::Collapsed
+                                             : xaml::Visibility::Visible;
+    if (control.Visibility() != visible) {
+      if (editor.primary_only && island_.Owns(GetFocus()) &&
+          control.FocusState() != xaml::FocusState::Unfocused)
+        canvas_->Root().Focus(xaml::FocusState::Programmatic);
+      control.Visibility(visible);
+    }
+  };
+  reconcile_multi(add_->control);
+  reconcile_multi(harmony_->control);
   add_->control.IsEnabled(editor.can_add);
   remove_->control.IsEnabled(editor.can_remove);
   harmony_->control.IsEnabled(editor.can_harmonize);
@@ -370,19 +387,25 @@ void ThemeEditor::Render(const ShellViewModel& vm) {
   next_->control.Opacity(
       editor.next_page ? 1 : kTokens.theme_editor.page_button_disabled_opacity);
   const auto columns = std::min(geometry.preset_columns, editor.presets.size());
-  if (first_preset_ != editor.first_preset ||
-      preset_count_ != editor.presets.size() || preset_columns_ != columns) {
+  const bool reflow =
+      preset_count_ != editor.presets.size() || preset_columns_ != columns;
+  if (first_preset_ != editor.first_preset || reflow ||
+      primary_only_ != editor.primary_only) {
+    primary_only_ = editor.primary_only;
     first_preset_ = editor.first_preset;
     preset_count_ = editor.presets.size();
     preset_columns_ = columns;
-    presets_.ColumnDefinitions().Clear();
-    presets_.RowDefinitions().Clear();
-    for (std::size_t i = 0; i < columns; ++i)
-      AddColumn(presets_, 1, xaml::GridUnitType::Star);
-    if (columns)
-      for (std::size_t i = 0; i < (preset_count_ + columns - 1) / columns; ++i)
-        AddRow(presets_, 0, xaml::GridUnitType::Auto);
-    presets_.RowSpacing(kTokens.theme_editor.button_gap);
+    if (reflow) {
+      presets_.ColumnDefinitions().Clear();
+      presets_.RowDefinitions().Clear();
+      for (std::size_t i = 0; i < columns; ++i)
+        AddColumn(presets_, 1, xaml::GridUnitType::Star);
+      if (columns)
+        for (std::size_t i = 0; i < (preset_count_ + columns - 1) / columns;
+             ++i)
+          AddRow(presets_, 0, xaml::GridUnitType::Auto);
+      presets_.RowSpacing(kTokens.theme_editor.button_gap);
+    }
     for (std::size_t i = 0; i < swatches_.size(); ++i) {
       auto& swatch = swatches_[i];
       swatch.button->control.Visibility(i < preset_count_
@@ -397,7 +420,8 @@ void ThemeEditor::Render(const ShellViewModel& vm) {
       const auto& preset = editor.presets[i];
       WorkspaceTheme sample;
       (void)EditWorkspaceTheme(
-          sample, {.kind = ThemeEditKind::kPreset, .index = first_preset_ + i});
+          sample, {.kind = ThemeEditKind::kPreset, .index = first_preset_ + i},
+          editor.primary_only);
       swatch.base.Color(NativeColor(Color{preset.color}));
       for (std::size_t j = 0; j < 2; ++j) {
         swatch.layers[j + 1].Visibility(sample.point_count == 3

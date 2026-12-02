@@ -16,9 +16,12 @@ struct ShellLayout {
   // Only Sidebar's native Windows captions reveal above the page without
   // reserving a title row. A right sidebar already contains their native edge.
   Rect caption_reveal;
+  Rect caption_strip;
   bool caption_overlay = false;
   bool caption_visible = false;
+  bool single_frameless = false;
   bool quick = false;
+  bool address_only = false;
   TabLayout tabs = TabLayout::kVertical;
   Rect navigation;
   Rect tab_strip;
@@ -37,6 +40,7 @@ struct ShellLayout {
   bool sidebar_on_right = false;
   float sidebar_width = 0;  // effective width after clamping
   bool sidebar_icon_only = false;
+  bool narrow_sidebar_rail = false;
 
   Rect toolbar;
   Rect toolbar_island;
@@ -45,6 +49,10 @@ struct ShellLayout {
   bool toolbar_overlays = false;
   ToolbarLayout toolbar_layout = ToolbarLayout::kMultiple;
   CompactMode compact_mode = CompactMode::kOff;
+  [[nodiscard]] bool horizontal_compact() const noexcept {
+    return tabs != TabLayout::kVertical &&
+           compact_mode == CompactMode::kHideToolbar;
+  }
 
   Rect card;
   float card_radius = 0;
@@ -70,13 +78,22 @@ struct ShellLayout {
   friend bool operator==(const ShellLayout&, const ShellLayout&) = default;
 };
 
-// Applies Zen's floating compact geometry without changing the page bounds.
+// Places floating chrome without changing the page bounds.
 // Both vertical and horizontal layouts use the same insets and hover corridors.
 void PlaceCompactSurfaces(ShellLayout& layout,
                           Rect client,
-                          bool square_frame,
+                          Flags<LayoutFlag> flags,
                           const design::Tokens& tokens,
                           bool show_shadows);
+
+[[nodiscard]] bool Frameless(Flags<LayoutFlag> flags) noexcept;
+[[nodiscard]] bool SingleFrameless(Flags<LayoutFlag> flags) noexcept;
+[[nodiscard]] PageMargins PageMarginsOf(Flags<LayoutFlag> flags) noexcept;
+[[nodiscard]] float PageFrameMargin(Rect client,
+                                    Flags<LayoutFlag> flags,
+                                    const design::Tokens& tokens) noexcept;
+[[nodiscard]] float PageFrameRadius(Flags<LayoutFlag> flags,
+                                    const design::Tokens& tokens) noexcept;
 
 // Narrowest the card may get before the sidebar collapses automatically.
 inline constexpr float kMinCardWidth =
@@ -90,6 +107,8 @@ inline constexpr float kMinCardWidth =
 
 // The three base layouts, independent of compact-mode visibility.
 [[nodiscard]] ToolbarLayout BrowserLayoutOf(Flags<LayoutFlag> flags) noexcept;
+[[nodiscard]] CompactMode CompactTarget(Flags<LayoutFlag> flags,
+                                        ToolbarLayout toolbar_layout) noexcept;
 [[nodiscard]] Flags<LayoutFlag> WithBrowserLayout(
     Flags<LayoutFlag> flags,
     ToolbarLayout layout) noexcept;
@@ -159,6 +178,7 @@ void PlaceAgentPage(ShellLayout& layout,
     const design::Tokens& tokens = design::kTokens,
     const NativeTitleBarMetrics& native_titlebar = {},
     std::size_t tab_count = 0,
-    bool show_shadows = true);
+    bool show_shadows = true,
+    bool quick_address_only = false);
 
 }  // namespace kr

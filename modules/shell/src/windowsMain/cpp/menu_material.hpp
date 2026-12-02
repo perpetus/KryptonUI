@@ -2,6 +2,8 @@
 
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 
+#include <functional>
+
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/model/settings.hpp"
 
@@ -14,6 +16,16 @@ MakeTabSwitcherBackdrop(bool dark);
 // The docked Agent panel's acrylic, tinted from the agent tokens.
 [[nodiscard]] winrt::Microsoft::UI::Xaml::Media::SystemBackdrop
 MakeAgentBackdrop(bool dark);
+
+struct RevealBackdrop {
+  winrt::Microsoft::UI::Xaml::Media::SystemBackdrop surface{nullptr};
+  std::move_only_function<void(bool, Color, Color)> update;
+};
+
+[[nodiscard]] RevealBackdrop MakeRevealBackdrop(WindowMaterialKind material,
+                                                bool dark,
+                                                Color tint,
+                                                Color fallback) noexcept;
 
 [[nodiscard]] inline MenuMaterialKind ResolveMenuMaterial(
     MenuMaterialKind selected) noexcept {

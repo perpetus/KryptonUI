@@ -142,6 +142,8 @@ struct GlanceState {
   GlancePhase phase = GlancePhase::kClosed;
   // Retained until Chromium confirms unload. A cancellation clears it.
   TabId departure;
+  bool prompt_due = false;
+  Rect prompt_bounds;
   friend bool operator==(const GlanceState&, const GlanceState&) = default;
 };
 enum class GlanceEditKind {

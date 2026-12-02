@@ -228,6 +228,9 @@ void LibraryPresenter::PresentDownloads(const LibraryState& state,
                     download.flags.Has(DownloadFlag::kFileExists),
         .can_open = download.state != DownloadState::kInProgress ||
                     download.flags.Has(DownloadFlag::kBlocked),
+        .drag_path = download.CanDragFile()
+                         ? std::string_view(download.file_path)
+                         : std::string_view{},
     });
   }
 }

@@ -21,7 +21,54 @@ enum class InputTraceEvent {
   kWorkspaceFromHost,
   kPointerRoute,
   kNavigationExit,
-  kPointerTarget
+  kPointerTarget,
+  kDownloadDrag,
+  kTabRename,
+  kCaption,
+  kCaptionHitTest,
+};
+
+// Detail for kCaption: Only Sidebar's top strip and the system caption
+// buttons beneath it.
+enum class CaptionTrace {
+  kStripShown,
+  kStripClosing,
+  kStripHidden,
+  kSidebarYielded,
+  kButtonsShown,
+  kButtonsHidden,
+  kCutoutApplied,
+  kCutoutRemoved,
+  kStripPlaced,
+  kStripPresented,
+  kSdkRegionsSet,
+  kSdkRegionsCleared,
+  kIslandStacked,
+  kSdkMoveEntered,
+  kSdkMoveExited,
+  kFrameChanged,
+  kFirstPresentedControlsVisible,
+  kFirstPresentedControlsHidden,
+  kCaptionMetricsChanged,
+};
+
+enum class DownloadDragTrace {
+  kArmed,
+  kIneligible,
+  kCaptureFailed,
+  kButtonChanged,
+  kInputChanged,
+  kSurfaceChanged,
+  kRowChanged,
+  kBoundsEmpty,
+  kInputOwnedElsewhere,
+  kStarted,
+  kQueueFailed,
+  kStorageReady,
+  kStorageUnavailable,
+  kDropAccepted,
+  kDropCanceled,
+  kSourceCanceled,
 };
 
 // Opt-in, bounded, UI-thread-only recording. Only Dump allocates, and file I/O
@@ -34,6 +81,7 @@ class InputTrace {
               std::uint64_t generation,
               std::uint64_t detail = 0) noexcept;
   void Dump() const noexcept;
+  [[nodiscard]] bool Enabled() const noexcept { return !path_.empty(); }
 
  private:
   struct Entry {

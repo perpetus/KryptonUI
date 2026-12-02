@@ -25,6 +25,7 @@ struct DownloadVm {
   bool can_cancel = false;
   bool can_show = false;
   bool can_open = false;
+  std::string_view drag_path;
 };
 
 struct MediaCardVm {

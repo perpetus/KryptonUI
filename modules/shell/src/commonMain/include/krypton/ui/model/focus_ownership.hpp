@@ -18,6 +18,10 @@ enum class FocusSurface : std::uint32_t {
   kLibrary = 1u << 3,
   kModal = 1u << 4,
   kFlyout = 1u << 5,
+  kGlancePrompt = 1u << 6,
+  kSidebarReveal = 1u << 7,
+  kToolbarReveal = 1u << 8,
+  kDownloadDrag = 1u << 9,
 };
 
 // Native notifications observe focus; they never request new ownership.
@@ -33,6 +37,8 @@ class FocusOwnership {
     if (next != surfaces_) {
       surfaces_ = next;
       ++generation_;
+      if (open)
+        ++surface_generation_;
     }
   }
   void SetActive(bool active) noexcept {
@@ -47,6 +53,9 @@ class FocusOwnership {
   [[nodiscard]] std::uint64_t generation() const noexcept {
     return generation_;
   }
+  [[nodiscard]] std::uint64_t surface_generation() const noexcept {
+    return surface_generation_;
+  }
   [[nodiscard]] bool CanReturn(std::uint64_t generation) const noexcept {
     return active_ && generation == generation_ && !surfaces_ &&
            (owner_ == FocusOwner::kPage ||
@@ -57,6 +66,7 @@ class FocusOwnership {
   FocusOwner owner_ = FocusOwner::kPage;
   std::uint32_t surfaces_ = 0;
   std::uint64_t generation_ = 0;
+  std::uint64_t surface_generation_ = 0;
   bool active_ = true;
 };
 

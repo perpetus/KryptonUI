@@ -106,7 +106,6 @@ struct HeaderVm {
   std::string_view address_text;
   bool show_site_security = true;
   bool window_active = true;
-  std::string_view page_title;
 };
 
 struct SuggestionVm {
@@ -123,6 +122,8 @@ struct CommandBarVm {
   bool open = false;
   bool floating = true;
   bool menu_backdrop = false;
+  bool show_glow = true;
+  bool address_only = false;
   std::string_view text;
   bool select_all = false;
   AddressSelection selection;
@@ -178,6 +179,8 @@ struct ThemeVm {
   // Quality glass: the host frame and chrome islands paint nothing so the
   // platform's system backdrop shows through.
   bool transparent_chrome = false;
+  WindowMaterialKind window_material = WindowMaterialKind::kSolid;
+  Color window_material_tint{};
   // Window background: a gradient from top-left to bottom-right of the whole
   // client area. Views draw their part of it in window coordinates so
   // separately composited surfaces line up.
@@ -231,6 +234,12 @@ struct ShellViewModel {
   OnboardingVm onboarding;
   PrivacyFeaturesVm privacy_features;
   LibraryVm library;
+  struct QuickWindowVm {
+    const QuickWindowInfo* info = nullptr;
+    std::string_view space_name;
+    std::span<const Download> downloads;
+  } quick_window;
+  const GlanceState* glance_prompt = nullptr;
   BrowserToolsVm browser_tools;
   WorkspaceEditorVm workspace_editor;
   const BoostEditorState* boost_editor = nullptr;
@@ -268,6 +277,7 @@ struct ShellViewModel {
     std::size_t page = 0;
     std::size_t first_preset = 0;
     std::span<const design::EditorPreset> presets;
+    bool primary_only = false;
     bool can_add = false, can_remove = false, can_harmonize = false;
     bool previous_page = false, next_page = false;
   } theme_editor;

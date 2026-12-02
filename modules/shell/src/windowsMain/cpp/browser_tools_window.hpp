@@ -11,6 +11,7 @@
 #include "island_hide.hpp"
 #include "native_input.hpp"
 #include "view_context.hpp"
+#include "window_app_icon.hpp"
 
 namespace kr::win {
 // Both windows use virtualized, keyed native collections. Records retain only
@@ -78,6 +79,7 @@ class BrowserToolWindow {
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   xaml::Window window_{nullptr};
   winrt::Microsoft::UI::Windowing::AppWindow app_window_{nullptr};
+  WindowAppIcon app_icon_;
   controls::Grid root_{nullptr};
   controls::TextBlock title_{nullptr}, subtitle_{nullptr}, status_{nullptr},
       empty_{nullptr};

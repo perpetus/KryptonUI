@@ -9,6 +9,7 @@
 #include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include <algorithm>
 #include <array>
@@ -40,12 +41,14 @@
 #include "krypton/ui/model/focus_ownership.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "library_panel.hpp"
+#include "library_visuals.hpp"
 #include "menu_presenter.hpp"
 #include "native_frame.hpp"
 #include "native_input.hpp"
 #include "native_titlebar.hpp"
 #include "onboarding_view.hpp"
 #include "permission_prompt.hpp"
+#include "quick_window_cards.hpp"
 #include "settings_window.hpp"
 #include "sidebar_chrome.hpp"
 #include "sidebar_splitter.hpp"
@@ -81,9 +84,20 @@ Component CreateNativeComponent(std::string_view name, Args&&... args) {
 }
 
 bool IsPointerPress(UINT message) noexcept {
-  return message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
-         message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN ||
-         message == WM_POINTERDOWN;
+  switch (message) {
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+    case WM_XBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDBLCLK:
+    case WM_POINTERDOWN:
+      return true;
+    default:
+      return false;
+  }
 }
 
 bool EndsPointerInteraction(UINT message) noexcept {
@@ -172,51 +186,80 @@ class WinUIShellView final : public ShellView {
                [this](const xaml::FrameworkElement& element) {
                  return Bounds(element);
                }),
-        context_{delegate_,
-                 brushes_,
-                 images_,
-                 [this](const xaml::FrameworkElement& element) {
-                   return Bounds(element);
-                 },
-                 [this](const xaml::FrameworkElement& element) {
-                   return PointerOver(element);
-                 },
-                 [this](MenuKind kind, std::uint64_t target, Rect anchor) {
-                   delegate_.OnMenuRequested(kind, target, anchor);
-                 },
-                 [this, weak = std::weak_ptr<int>(lifetime_)] {
-                   if (!weak.expired()) {
-                     QueueHoverRefresh();
-                     QueueFocusReturn();
-                   }
-                 },
-                 tab_previews_,
-                 motion_,
-                 input_,
-                 icons_,
-                 glass_,
-                 [this] { return WorkspaceGesturesAllowed(); },
-                 [this](WorkspaceSwipePhase phase) {
-                   workspace_gesture_active_ =
-                       phase == WorkspaceSwipePhase::kBegin ||
-                       phase == WorkspaceSwipePhase::kUpdate;
-                   trace_.Record(InputTraceEvent::kSwipe, parent_,
-                                 focus_.generation(),
-                                 static_cast<std::uint64_t>(phase));
-                 },
-                 [this, weak = std::weak_ptr<int>(lifetime_)](
-                     const xaml::FrameworkElement& preview,
-                     bool active) {
-                   return !weak.expired() && HoverPopupAllowed(preview, active);
-                 },
-                 [this, weak = std::weak_ptr<int>(lifetime_)](
-                     const xaml::FrameworkElement& keep) {
-                   if (!weak.expired())
-                     sidebar_.DismissHoverPopups(keep);
-                 },
-                 [this](Point point, bool active) {
-                   (void)UrlDragChanged(point, active);
-                 }},
+        context_{
+            delegate_,
+            brushes_,
+            images_,
+            [this](const xaml::FrameworkElement& element) {
+              return Bounds(element);
+            },
+            [this](const xaml::FrameworkElement& element) {
+              return PointerOver(element);
+            },
+            [this](MenuKind kind, std::uint64_t target, Rect anchor) {
+              tabs_.CancelRenameGesture();
+              delegate_.OnMenuRequested(kind, target, anchor);
+            },
+            [this, weak = std::weak_ptr<int>(lifetime_)] {
+              if (!weak.expired()) {
+                QueueHoverRefresh();
+                QueueFocusReturn();
+              }
+            },
+            tab_previews_,
+            motion_,
+            input_,
+            icons_,
+            glass_,
+            [this] { return WorkspaceGesturesAllowed(); },
+            [this](WorkspaceSwipePhase phase) {
+              workspace_gesture_active_ =
+                  phase == WorkspaceSwipePhase::kBegin ||
+                  phase == WorkspaceSwipePhase::kUpdate;
+              trace_.Record(InputTraceEvent::kSwipe, parent_,
+                            focus_.generation(),
+                            static_cast<std::uint64_t>(phase));
+            },
+            [this, weak = std::weak_ptr<int>(lifetime_)](
+                const xaml::FrameworkElement& preview,
+                bool active) {
+              return !weak.expired() && HoverPopupAllowed(preview, active);
+            },
+            [this, weak = std::weak_ptr<int>(lifetime_)](
+                const xaml::FrameworkElement& keep) {
+              if (!weak.expired())
+                sidebar_.DismissHoverPopups(keep);
+            },
+            [this](Point point, bool active) {
+              (void)UrlDragChanged(point, active);
+            },
+            [this]() -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
+              if (!presented_ || !input_.Owns(GetForegroundWindow()) ||
+                  composing_ || modal_open_ || url_drag_active_ ||
+                  menu_.OwnsInput() || menu_source_closing_ ||
+                  command_bar_.IsOpen() || theme_editor_.IsOpen())
+                return std::nullopt;
+              return std::pair{download_input_serial_,
+                               focus_.surface_generation()};
+            },
+            [this](const xaml::FrameworkElement& row) {
+              return DownloadDragOwnsInput(row);
+            },
+            [this](DownloadDragTrace reason) {
+              trace_.Record(InputTraceEvent::kDownloadDrag, parent_,
+                            download_input_serial_,
+                            static_cast<std::uint64_t>(reason));
+            },
+            [this](TabRenameTrace reason) { TraceTabRename(reason); },
+            [this] { QueueInlineRenameFocusReturn(); },
+            [this](const xaml::FrameworkElement& source,
+                   std::move_only_function<void()> cancel) {
+              return BeginFileDrag(source, std::move(cancel));
+            },
+            [this](const xaml::FrameworkElement& ancestor) {
+              return download_drag_source_ &&
+                     WithinRoot(download_drag_source_, ancestor);
+            }},
         header_(CreateNativeComponent<ChromeHeader>("Chrome header",
                                                     context_,
                                                     anchors_dirty_)),
@@ -253,7 +296,7 @@ class WinUIShellView final : public ShellView {
                                                    : xaml::ElementTheme::Light;
     root_.RequestedTheme(initial_scheme);
     toolbar_root_.RequestedTheme(initial_scheme);
-    Grid::SetRowSpan(toolbar_backdrop_.Root(), 2);
+    Grid::SetRowSpan(toolbar_backdrop_.Root(), 3);
     root_.Children().InsertAt(0, sidebar_backdrop_.Root());
     toolbar_root_.Children().InsertAt(0, toolbar_backdrop_.Root());
     brushes_.Install(root_);
@@ -270,7 +313,8 @@ class WinUIShellView final : public ShellView {
     if (!hosted_) {
       if (auto result = titlebar_.Initialize(parent_, delegate_); !result)
         platform::WriteDefaultLog(LogLevel::kWarning, result.error().message);
-      titlebar_.ApplyTheme(initial_theme, brushes_.high_contrast());
+      titlebar_.ApplyTheme(initial_theme.dark, brushes_.high_contrast(),
+                           brushes_.chrome_text.Color());
     } else {
       NativeTitleBar::Listen(
           parent_, this, [](void* self, const NativeTitleBarMetrics& metrics) {
@@ -294,6 +338,34 @@ class WinUIShellView final : public ShellView {
       throw winrt::hresult_error(E_FAIL,
                                  winrt::to_hstring(result.error().message));
     AttachFrameIslands();
+    frame_.ObserveFrameLoop([](void* self) {
+      auto& view = *static_cast<WinUIShellView*>(self);
+      ++view.caption_hover_serial_;
+      view.caption_hover_pending_ = false;
+      view.CancelHorizontalHide();
+      view.QueueHoverRefresh();
+    });
+    frame_.TraceCaptionInput(trace_);
+    frame_.ObservePresentation([](void* self) {
+      static_cast<WinUIShellView*>(self)->QueueCaptionMetrics();
+    });
+    titlebar_.ObserveCaptionInput(
+        this,
+        [](void* self) {
+          static_cast<WinUIShellView*>(self)->QueueHoverRefresh();
+        },
+        [](void* self, bool active) {
+          auto& view = *static_cast<WinUIShellView*>(self);
+          view.sdk_move_size_ = active;
+          view.TraceCaption(active ? CaptionTrace::kSdkMoveEntered
+                                   : CaptionTrace::kSdkMoveExited);
+          ++view.caption_hover_serial_;
+          view.caption_hover_pending_ = false;
+          view.CancelHorizontalHide();
+          view.QueueHoverRefresh();
+          if (!active)
+            view.QueueFocusReturn();
+        });
     if (auto result = input_.Initialize(
             parent_, this,
             [](void* self, const MSG& message) {
@@ -307,6 +379,7 @@ class WinUIShellView final : public ShellView {
             [](void* self, HWND target, HWND previous) {
               auto& view = *static_cast<WinUIShellView*>(self);
               ++view.input_interaction_;
+              view.tabs_.CancelArmedRename();
               if (!view.menu_.OwnsInput() && !view.menu_source_closing_)
                 view.delegate_.OnTabRenameInteractionChanged();
               view.command_bar_.NativeFocusChanged(target, previous);
@@ -323,14 +396,21 @@ class WinUIShellView final : public ShellView {
                                  winrt::to_hstring(result.error().message));
     input_.SetEnabled(presented_);
     WireRoot(false, events_[0]);
+    WatchWindowTransparency();
     sidebar_drop_ = std::make_unique<UrlDropTarget>(context_, root_);
   }
 
   ~WinUIShellView() override {
     NativeTitleBar::Unlisten(this);
-    trace_.Dump();
     focus_.SetActive(false);
+    HideDragHandles();
     lifetime_.reset();
+    if (auto* row = context_.download_press)
+      row->CancelPress();
+    CancelFileDrag();
+    trace_.Dump();
+    glance_prompt_.reset();
+    quick_window_cards_.reset();
     download_arrival_.reset();
     tabs_.CloseTabRenameEditor();
     input_.Reset();
@@ -404,7 +484,10 @@ class WinUIShellView final : public ShellView {
     if (modal_open_ || vm.library.open || vm.command_bar.open ||
         vm.theme_editor.open)
       sidebar_.DismissHoverPopups();
-    if (vm.changed.Has(Dirty::kTheme) || !rendered_) {
+    const auto window_material = vm.theme.window_material;
+    if (vm.changed.Has(Dirty::kTheme) ||
+        window_material != rendered_window_material_ || !rendered_) {
+      rendered_window_material_ = window_material;
       const bool shadows_changed =
           brushes_.show_shadows() != vm.theme.show_shadows;
       const bool menu_style_changed =
@@ -426,7 +509,8 @@ class WinUIShellView final : public ShellView {
       if (profile)
         theme_stages[0] = std::chrono::steady_clock::now();
       if (!hosted_)
-        titlebar_.ApplyTheme(vm.theme, brushes_.high_contrast());
+        titlebar_.ApplyTheme(vm.theme.dark, brushes_.high_contrast(),
+                             brushes_.chrome_text.Color(), caption_floor_);
       if (profile)
         theme_stages[1] = std::chrono::steady_clock::now();
       const auto theme =
@@ -460,55 +544,118 @@ class WinUIShellView final : public ShellView {
     }
     mark(1);
     const auto previous_tabs = layout_.tabs;
+    const auto previous_toolbar_layout = layout_.toolbar_layout;
+    const bool previous_narrow_rail = layout_.narrow_sidebar_rail;
     if (vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kWindow) ||
         !rendered_) {
+      if (layout_.toolbar_layout != vm.layout.toolbar_layout ||
+          layout_.tabs != vm.layout.tabs ||
+          layout_.horizontal_compact() != vm.layout.horizontal_compact() ||
+          layout_.caption_overlay != vm.layout.caption_overlay ||
+          layout_.sidebar_on_right != vm.layout.sidebar_on_right ||
+          vm.header.fullscreen) {
+        ++caption_hover_serial_;
+        ++outside_hover_serial_;
+        caption_hover_pending_ = outside_hover_pending_ =
+            outside_hover_expired_ = false;
+        CancelHorizontalHide();
+      }
+      const bool caption_metrics_changed =
+          layout_.native_titlebar != vm.layout.native_titlebar;
       layout_ = vm.layout;
+      if (caption_metrics_changed)
+        TraceCaption(CaptionTrace::kCaptionMetricsChanged);
       sidebar_.SetWorkspaceSwipeEnabled(
           vm.settings.layout.flags.Has(LayoutFlag::kWorkspaceSwipe));
       fullscreen_ = vm.header.fullscreen;
-      frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_);
       client_ = vm.client;
       scale_ = vm.scale_factor;
+      collapsed_chrome_height_ =
+          PageFrameMargin(client_, vm.settings.layout.flags, kTokens);
+      // Only Sidebar's revealed top strip borrows the top island: an opaque
+      // bar beneath the system caption buttons.
+      const bool previous_caption_bar = caption_bar_;
+      caption_bar_ = layout_.toolbar_layout == ToolbarLayout::kSingle &&
+                     !layout_.caption_strip.empty() && !fullscreen_ &&
+                     !layout_.quick;
+      const bool top_visible = layout_.toolbar_visible || caption_bar_;
+      const bool sync_captions =
+          caption_bar_ || (layout_.horizontal_compact() && top_visible);
+      frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_,
+                    presented_ ? layout_.caption_strip : Rect{});
+      if (caption_bar_ != previous_caption_bar)
+        trace_.Record(
+            InputTraceEvent::kCaption, GetFocus(), focus_.generation(),
+            static_cast<std::uint64_t>(caption_bar_
+                                           ? CaptionTrace::kStripShown
+                                           : CaptionTrace::kStripClosing));
       if (!hosted_) {
         titlebar_.SetScale(vm.scale_factor);
-        if (auto result = titlebar_.SetCaptionVisible(
-                !fullscreen_ && !layout_.quick &&
-                (vm.onboarding.open || !layout_.caption_overlay ||
-                 layout_.caption_visible));
-            !result)
-          platform::WriteDefaultLog(LogLevel::kWarning, result.error().message);
+        if (!sync_captions || vm.onboarding.open)
+          SetNativeCaptionVisible(!fullscreen_ && !layout_.quick &&
+                                  (vm.onboarding.open ||
+                                   !layout_.caption_overlay ||
+                                   (presented_ && layout_.caption_visible)));
+        else if (!presented_ || previous_tabs != layout_.tabs ||
+                 previous_toolbar_layout != layout_.toolbar_layout ||
+                 !caption_reveal_ready_)
+          SetNativeCaptionVisible(false);
       }
+      if (!sync_captions || !presented_ || previous_tabs != layout_.tabs ||
+          previous_toolbar_layout != layout_.toolbar_layout)
+        caption_reveal_ready_ = false;
+      SetFrameCaptionButtons(hosted_ ? !layout_.caption_overlay ||
+                                           layout_.caption_visible
+                                     : titlebar_.CaptionVisible());
       // Preserve outgoing rows during a reveal's exit. A layout switch must
       // reparent the list before reconciling the incoming layout's items.
       const bool toolbar_leaving =
-          previous_tabs == layout_.tabs && !layout_.toolbar_visible &&
+          previous_tabs == layout_.tabs &&
+          previous_toolbar_layout == layout_.toolbar_layout && !top_visible &&
           reveal_animated_[1] &&
           toolbar_root_.Visibility() == xaml::Visibility::Visible;
       if (!toolbar_leaving)
         top_chrome_.SetLayout(layout_, sidebar_.Root());
-      sidebar_.SetIconOnly(layout_.sidebar_icon_only);
+      sidebar_.SetIconOnly(layout_.sidebar_icon_only,
+                           layout_.narrow_sidebar_rail);
       sidebar_.SetLibraryPlacement(layout_.tabs != TabLayout::kVertical,
                                    header_.LibrarySlot());
-      tabs_.SetIconOnly(layout_.sidebar_icon_only);
+
+      tabs_.SetIconOnly(layout_.sidebar_icon_only, layout_.narrow_sidebar_rail);
       splitter_.SetLayout(layout_, vm.scale_factor);
       // Only the presented profile's shell shows chrome over a shared frame.
       PlaceIsland(source_, root_, brushes_.sidebar_gradient, island_hide_[0],
                   input_targets_[0], layout_.sidebar, layout_.sidebar_island,
                   layout_.sidebar_visible && presented_, vm.scale_factor);
-      if (layout_.toolbar_visible && presented_ && !layout_.toolbar.empty())
+      if (top_visible && presented_)
         EnsureToolbarIsland();
       if (toolbar_source_) {
+        const auto bar = caption_bar_ ? layout_.caption_strip : layout_.toolbar;
+        const auto flares = ToolbarFlares(bar);
         PlaceIsland(toolbar_source_, toolbar_root_, brushes_.toolbar_gradient,
-                    island_hide_[1], input_targets_[1], layout_.toolbar,
-                    layout_.toolbar_island,
-                    layout_.toolbar_visible && presented_, vm.scale_factor);
+                    island_hide_[1], input_targets_[1], bar,
+                    ToolbarIsland(flares), top_visible && presented_,
+                    vm.scale_factor,
+                    layout_.horizontal_compact() &&
+                        (vm.command_bar.open || !vm.header.window_active ||
+                         horizontal_deactivated_),
+                    flares, sync_captions);
       }
       anchors_dirty_ = true;
     }
+    if (layout_.horizontal_compact() && layout_.toolbar_visible &&
+        vm.command_bar.open) {
+      // The address surface is placed before its editor receives focus.
+      reveals_[1].FinishShowing();
+    }
+    const bool native_reveals =
+        IsNativeWindowMaterial(vm.settings.appearance.window_material) &&
+        !vm.theme.high_contrast;
     if (vm.changed.HasAny(Dirty::kTheme | Dirty::kLayout | Dirty::kWindow) ||
         !rendered_) {
       // Quality glass leaves steady chrome unpainted over the host's system
       // backdrop. Reveals that float over the page keep the opaque gradient.
+      const bool native = IsNativeWindowMaterial(vm.theme.window_material);
       const bool clear = vm.theme.transparent_chrome;
       const auto border =
           brushes_.high_contrast()
@@ -523,22 +670,38 @@ class WinUIShellView final : public ShellView {
       // Hidden layout geometry is not the outgoing surface's geometry. Retain
       // its margins, clipping, opaque floor and shadow until IslandHide runs.
       if (layout_.sidebar_visible) {
-        sidebar_surface_.Update(
-            layout_.sidebar, layout_.sidebar_island, layout_.sidebar_overlays,
-            vm.theme.dark, brushes_.high_contrast(), vm.theme.show_shadows);
+        sidebar_surface_.Update(layout_.sidebar, layout_.sidebar_island,
+                                layout_.sidebar_overlays, vm.theme.dark,
+                                brushes_, vm.theme.show_shadows, vm.theme,
+                                native_reveals);
         root_.BorderBrush(border);
-        paint(root_, clear && !layout_.sidebar_overlays
-                         ? media::Brush(brushes_.transparent)
-                         : media::Brush(brushes_.sidebar_gradient));
+        paint(root_,
+              (layout_.sidebar_overlays ? native_reveals : native || clear)
+                  ? media::Brush(brushes_.transparent)
+                  : media::Brush(brushes_.sidebar_gradient));
       }
-      if (layout_.toolbar_visible) {
-        toolbar_surface_.Update(
-            layout_.toolbar, layout_.toolbar_island, layout_.toolbar_overlays,
-            vm.theme.dark, brushes_.high_contrast(), vm.theme.show_shadows);
+      if (layout_.toolbar_visible || caption_bar_) {
+        const bool floating = layout_.toolbar_overlays || caption_bar_;
+        const auto bar = caption_bar_ ? layout_.caption_strip : layout_.toolbar;
+        const auto flares = ToolbarFlares(bar);
+        const auto island = ToolbarIsland(flares);
+        toolbar_surface_.Update(bar, island, floating, vm.theme.dark, brushes_,
+                                vm.theme.show_shadows, vm.theme, native_reveals,
+                                layout_.horizontal_compact() || caption_bar_);
+        toolbar_surface_.UpdateFlares(flares, island, client_, brushes_,
+                                      vm.theme, native_reveals);
         toolbar_root_.BorderBrush(border);
-        paint(toolbar_root_, clear && !layout_.toolbar_overlays
+        paint(toolbar_root_, (floating ? native_reveals : native || clear)
                                  ? media::Brush(brushes_.transparent)
                                  : media::Brush(brushes_.toolbar_gradient));
+      }
+      if (!hosted_) {
+        const auto floor = CaptionFloor(vm.theme, native_reveals);
+        if (floor != caption_floor_) {
+          caption_floor_ = floor;
+          titlebar_.ApplyTheme(vm.theme.dark, brushes_.high_contrast(),
+                               brushes_.chrome_text.Color(), caption_floor_);
+        }
       }
     }
     if (vm.settings.state.open && !settings_)
@@ -584,14 +747,58 @@ class WinUIShellView final : public ShellView {
       sidebar_backdrop_.Render(
           vm.theme, client_, layout_.sidebar,
           brushes_.high_contrast() ||
-              (vm.theme.transparent_chrome && !layout_.sidebar_overlays));
-    if (layout_.toolbar_visible)
+              (layout_.sidebar_overlays
+                   ? native_reveals
+                   : IsNativeWindowMaterial(vm.theme.window_material) ||
+                         vm.theme.transparent_chrome));
+    if (layout_.toolbar_visible || caption_bar_)
       toolbar_backdrop_.Render(
-          vm.theme, client_, layout_.toolbar,
+          vm.theme, client_,
+          caption_bar_ ? layout_.caption_strip : layout_.toolbar,
           brushes_.high_contrast() ||
-              (vm.theme.transparent_chrome && !layout_.toolbar_overlays));
+              (layout_.toolbar_overlays || caption_bar_
+                   ? native_reveals
+                   : IsNativeWindowMaterial(vm.theme.window_material) ||
+                         vm.theme.transparent_chrome));
     mark(2);
-    header_.Render(vm);
+    header_.Render(vm, !hosted_ ? titlebar_.Enabled()
+                                : NativeTitleBar::Current(parent_).has_value());
+    if (layout_.quick &&
+        (!rendered_ ||
+         vm.changed.HasAny(Dirty::kLibrary | Dirty::kTheme | Dirty::kLayout |
+                           Dirty::kWindow | Dirty::kText))) {
+      if (!quick_window_cards_ && vm.quick_window.info)
+        quick_window_cards_ =
+            std::make_unique<QuickWindowCards>(parent_, context_);
+      if (quick_window_cards_)
+        quick_window_cards_->Render(vm, presented_, scale_);
+    }
+    if (vm.changed.HasAny(Dirty::kMultiPage | Dirty::kTheme | Dirty::kText |
+                          Dirty::kWindow | Dirty::kLayout) ||
+        !rendered_) {
+      const auto* prompt =
+          presented_ && !fullscreen_ ? vm.glance_prompt : nullptr;
+      if (prompt && !glance_prompt_ && delegate_.CanAnswerGlancePrompt()) {
+        const std::weak_ptr<int> weak = lifetime_;
+        glance_prompt_ = std::make_unique<GlancePromptCard>(
+            parent_, context_,
+            [this, weak] {
+              if (!weak.expired() && glance_prompt_->Owns(GetFocus()))
+                glance_return_generation_ = input_interaction_;
+            },
+            [this, weak] {
+              if (weak.expired())
+                return;
+              if (std::exchange(glance_return_generation_, std::nullopt) ==
+                  input_interaction_)
+                focus_.Enter(FocusOwner::kPage);
+              QueueHoverRefresh();
+              QueueFocusReturn();
+            });
+      }
+      if (glance_prompt_)
+        glance_prompt_->Render(prompt, vm, client_, scale_);
+    }
     mark(3);
     if (!layout_.quick &&
         (!rendered_ ||
@@ -614,7 +821,8 @@ class WinUIShellView final : public ShellView {
                             : InputTraceEvent::kWorkspaceFromHost,
                         parent_, focus_.generation(), space.id.value);
         }
-    if (vm.changed.HasAny(Dirty::kSpaces | Dirty::kTheme) || !rendered_)
+    if (vm.changed.HasAny(Dirty::kSpaces | Dirty::kTheme) || !rendered_ ||
+        previous_narrow_rail != layout_.narrow_sidebar_rail)
       sidebar_.Render(vm.spaces);
     if (vm.changed.HasAny(Dirty::kLibrary | Dirty::kImages | Dirty::kTheme |
                           Dirty::kText | Dirty::kTabs | Dirty::kActiveTab |
@@ -702,6 +910,19 @@ class WinUIShellView final : public ShellView {
                     onboarding_caption_region_, true);
       anchors_dirty_ = true;
     }
+    if (!rendered_ ||
+        vm.changed.HasAny(Dirty::kLayout | Dirty::kWindow | Dirty::kOnboarding))
+      ConfigureDragHandles(vm.onboarding.open);
+    if (!rendered_ || vm.changed.Has(Dirty::kTheme)) {
+      const auto& tokens = kTokens.window_handles;
+      const auto brush =
+          brushes_.high_contrast()
+              ? brushes_.icon
+              : brushes_.For(Color{vm.theme.dark ? tokens.dark : tokens.light});
+      sidebar_surface_.DragHandle().SetBrush(brush);
+      toolbar_surface_.DragHandle().SetBrush(brush);
+      splitter_.SetHandleBrush(brush);
+    }
     if (vm.tab_switcher.open && !tab_switcher_)
       tab_switcher_ = std::make_unique<TabSwitcher>(parent_, context_, [this] {
         SyncFocusSurfaces();
@@ -736,6 +957,8 @@ class WinUIShellView final : public ShellView {
     SyncFocusSurfaces(false);
     if (focus_generation != focus_.generation())
       QueueFocusReturn();
+    if (!rendered_)
+      QueueCaptionMetrics();
     rendered_ = true;
     mark(6);
     if (profile) {
@@ -877,6 +1100,8 @@ class WinUIShellView final : public ShellView {
   bool OwnsWindowFrame() const noexcept override { return true; }
 
   bool ProcessNativeMessage(const MSG& native) {
+    if (EndsPointerInteraction(native.message))
+      horizontal_toolbar_press_ = false;
     if (native.message == WM_KEYDOWN || native.message == WM_SYSKEYDOWN ||
         native.message == WM_NCLBUTTONDOWN ||
         native.message == WM_NCRBUTTONDOWN ||
@@ -884,7 +1109,9 @@ class WinUIShellView final : public ShellView {
         native.message == WM_NCXBUTTONDOWN ||
         native.message == WM_NCPOINTERDOWN ||
         native.message == WM_IME_STARTCOMPOSITION) {
+      tabs_.CancelRenameGesture();
       ++input_interaction_;
+      ++download_input_serial_;
       delegate_.OnTabRenameInteractionChanged();
     }
     if (native.message == WM_MOUSEWHEEL || native.message == WM_MOUSEHWHEEL ||
@@ -972,13 +1199,15 @@ class WinUIShellView final : public ShellView {
     if (native.message == WM_KEYDOWN && native.wParam == VK_F12 &&
         GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) < 0)
       trace_.Dump();
-    if (IsPointerPress(native.message))
+    if (IsPointerPress(native.message)) {
+      tabs_.CancelRenameGesture();
+      ++download_input_serial_;
       OnPointerPress(native.hwnd, native.pt);
-    else if (command_bar_.IsOpen() && (native.message == WM_NCLBUTTONDOWN ||
-                                       native.message == WM_NCRBUTTONDOWN ||
-                                       native.message == WM_NCMBUTTONDOWN ||
-                                       native.message == WM_NCXBUTTONDOWN ||
-                                       native.message == WM_NCPOINTERDOWN))
+    } else if (command_bar_.IsOpen() && (native.message == WM_NCLBUTTONDOWN ||
+                                         native.message == WM_NCRBUTTONDOWN ||
+                                         native.message == WM_NCMBUTTONDOWN ||
+                                         native.message == WM_NCXBUTTONDOWN ||
+                                         native.message == WM_NCPOINTERDOWN))
       DismissCommandBarAt(native.pt);
     else if (EndsPointerInteraction(native.message)) {
       pointer_down_ = false;
@@ -1042,6 +1271,8 @@ class WinUIShellView final : public ShellView {
           winrt::to_string(std::wstring_view(window_class)), native.message,
           native.pt.x, native.pt.y, hit, menu_.IsOpen());
     }
+    if (key_down && HandleGlancePromptKey(native.wParam))
+      return true;
     if (library_.IsOpen()) {
       const bool escape =
           (native.message == WM_KEYDOWN || native.message == WM_SYSKEYDOWN) &&
@@ -1095,10 +1326,27 @@ class WinUIShellView final : public ShellView {
          (!layout_.sidebar_visible || layout_.sidebar_overlays)) ||
         (!layout_.toolbar.empty() &&
          (!layout_.toolbar_visible || layout_.toolbar_overlays));
+    const bool top_handle_available =
+        !drag_handle_bands_[0].empty() || !drag_handle_bands_[1].empty();
     if (IsPointerPress(native.message) ||
         EndsPointerInteraction(native.message))
       QueueHoverRefresh();
-    if ((revealable || sidebar_.HasActiveHoverPopup()) &&
+    if ((revealable || top_handle_available) &&
+        native.message == WM_NCMOUSEMOVE &&
+        native.hwnd != reveal_leave_window_) {
+      TRACKMOUSEEVENT request{sizeof(request), TME_LEAVE | TME_NONCLIENT,
+                              native.hwnd, 0};
+      if (TrackMouseEvent(&request))
+        reveal_leave_window_ = native.hwnd;
+    } else if (native.message == WM_NCMOUSELEAVE &&
+               native.hwnd == reveal_leave_window_) {
+      reveal_leave_window_ = nullptr;
+    }
+    const bool handle_hover_event =
+        top_handle_available &&
+        (top_handle_hovered_ || native.hwnd == parent_ ||
+         native.message == WM_NCMOUSEMOVE || native.message == WM_NCMOUSELEAVE);
+    if ((revealable || handle_hover_event || sidebar_.HasActiveHoverPopup()) &&
         (native.message == WM_MOUSEMOVE || native.message == WM_NCMOUSEMOVE ||
          native.message == WM_MOUSELEAVE || native.message == WM_NCMOUSELEAVE))
       QueueHoverRefresh();
@@ -1112,6 +1360,11 @@ class WinUIShellView final : public ShellView {
                 MenuKind kind) override {
     const bool refresh = shown_menu_request_ == request;
     if (!refresh) {
+      horizontal_toolbar_menu_ =
+          layout_.horizontal_compact() && layout_.toolbar_visible &&
+          kind != MenuKind::kPage &&
+          layout_.toolbar.Contains(
+              {anchor.x + anchor.width / 2, anchor.y + anchor.height / 2});
       CancelPendingTabRename();
       tabs_.CancelRenameGesture();
       tabs_.CloseTabRenameEditor();
@@ -1188,7 +1441,36 @@ class WinUIShellView final : public ShellView {
                menu_root_, client_, scale_);
   }
 
-  void CancelPendingTabRename() override { ++tab_rename_request_; }
+  void TraceTabRename(TabRenameTrace reason) override {
+    trace_.Record(InputTraceEvent::kTabRename, parent_, input_interaction_,
+                  static_cast<std::uint64_t>(reason));
+  }
+
+  void QueueInlineRenameFocusReturn() {
+    const auto interaction = input_interaction_;
+    PostTask([this, interaction] {
+      if (interaction != input_interaction_ || !presented_ ||
+          tabs_.TabRenameOwnsInput() || !return_focus_)
+        return;
+      SyncFocusSurfaces();
+      if (focus_.owner() != FocusOwner::kText)
+        return;
+      const auto focused = GetFocus();
+      for (const auto& target : NativeInputTarget::Roots())
+        if (input_.Owns(target.window) && target.Owns(focused))
+          if (const auto root = target.XamlRoot();
+              root &&
+              AcceptsText(xaml::Input::FocusManager::GetFocusedElement(root)))
+            return;
+      focus_.Enter(FocusOwner::kPointerChrome);
+      QueueFocusReturn();
+    });
+  }
+
+  void CancelPendingTabRename() override {
+    tabs_.CancelArmedRename();
+    ++tab_rename_request_;
+  }
 
   void FocusNative(Anchor target) override {
     delegate_.OnTabRenameInteractionChanged();
@@ -1234,20 +1516,33 @@ class WinUIShellView final : public ShellView {
   bool RequestTabRenameEditor(TabId tab,
                               TabId anchor,
                               std::string_view title) override {
-    if (!presented_ || (!layout_.sidebar_visible && !layout_.tab_strip_visible))
+    if (!presented_ ||
+        (!layout_.sidebar_visible && !layout_.tab_strip_visible)) {
+      TraceTabRename(TabRenameTrace::kAnchorUnavailable);
       return false;
+    }
     const auto request = ++tab_rename_request_;
     // Let the menu finish restoring focus before opening the text editor.
     PostNativeTask(
         [this, request, tab, anchor, title = std::string(title)] {
-          if (request != tab_rename_request_ || shown_menu_request_ ||
-              menu_.OwnsInput() || menu_source_closing_ ||
-              !CanHandleDeferredMenuInput() ||
-              (!layout_.sidebar_visible && !layout_.tab_strip_visible))
+          if (request != tab_rename_request_) {
+            TraceTabRename(TabRenameTrace::kPresentationChanged);
             return;
+          }
+          if (shown_menu_request_ || menu_.OwnsInput() ||
+              menu_source_closing_ || !CanHandleDeferredMenuInput()) {
+            TraceTabRename(TabRenameTrace::kInputOwnedElsewhere);
+            return;
+          }
+          if (!layout_.sidebar_visible && !layout_.tab_strip_visible) {
+            TraceTabRename(TabRenameTrace::kAnchorUnavailable);
+            return;
+          }
           tabs_.DismissHover();
           sidebar_.DismissHoverPopups();
-          tabs_.ShowTabRenameEditor(tab, anchor, title);
+          TraceTabRename(tabs_.ShowTabRenameEditor(tab, anchor, title)
+                             ? TabRenameTrace::kOpened
+                             : TabRenameTrace::kAnchorUnavailable);
           SyncFocusSurfaces();
         },
         winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low);
@@ -1290,16 +1585,73 @@ class WinUIShellView final : public ShellView {
                             scale_, root_.RequestedTheme(), brushes_, accent);
   }
 
-  bool HasOpenFlyouts() const {
+  bool HasOpenFlyouts(const xaml::FrameworkElement& inside = nullptr,
+                      bool toolbar_only = false) const {
+    const auto toolbar_xaml_root =
+        toolbar_only ? toolbar_root_.XamlRoot() : xaml::XamlRoot{nullptr};
     for (const auto& target : NativeInputTarget::Roots())
       if (input_.Owns(target.window))
         if (const auto root = target.XamlRoot())
-          for (const auto& popup :
-               media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root))
-            // Tooltips are passive and do not own keyboard input.
-            if (!popup.Child().try_as<controls::ToolTip>())
-              return true;
+          if (!toolbar_only || root == toolbar_xaml_root)
+            for (const auto& popup :
+                 media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root)) {
+              const auto child = popup.Child();
+              // Passive tooltips and the popover containing this row may stay
+              // open.
+              if (!child.try_as<controls::ToolTip>() &&
+                  (!inside || !child || !WithinRoot(inside, child)))
+                return true;
+            }
     return false;
+  }
+
+  bool DownloadDragOwnsInput(const xaml::FrameworkElement& row) const {
+    const auto root = row.XamlRoot();
+    if (!root || shown_menu_request_ || menu_source_request_ ||
+        command_bar_.OwnsInput() || BrowserToolsOwnInput() ||
+        (settings_ && settings_->OwnsInput()) ||
+        (boost_editor_ && boost_editor_->OwnsInput()) ||
+        (tab_switcher_ && tab_switcher_->OwnsInput()) ||
+        (library_.OwnsInput() && !library_.Shows(root)) || HasOpenFlyouts(row))
+      return false;
+
+    // XAML has released the row. Windows can still report capture on the
+    // input window that delivered the gesture. Only accept that root's capture.
+    const auto capture = GetCapture();
+    for (const auto& target : NativeInputTarget::Roots())
+      if (input_.Owns(target.window) && target.XamlRoot() == root)
+        return IsWindowVisible(target.window) &&
+               (!capture || (input_.Owns(capture) && target.Owns(capture)));
+    return false;
+  }
+
+  std::move_only_function<void()> BeginFileDrag(
+      const xaml::FrameworkElement& source,
+      std::move_only_function<void()> cancel) {
+    if (download_drag_source_)
+      return {};
+    const std::weak_ptr<int> weak = lifetime_;
+    auto finish = [this, weak] {
+      if (weak.expired())
+        return;
+      download_drag_source_ = nullptr;
+      cancel_download_drag_ = nullptr;
+      focus_.SetSurface(FocusSurface::kDownloadDrag, false);
+      QueueHoverRefresh();
+      if (presented_ && input_.Owns(GetForegroundWindow()) && GetFocus())
+        QueueFocusReturn();
+    };
+    download_drag_source_ = source;
+    cancel_download_drag_ = std::move(cancel);
+    focus_.SetSurface(FocusSurface::kDownloadDrag, true);
+    QueueHoverRefresh();
+    return finish;
+  }
+
+  void CancelFileDrag() {
+    // Cancellation can complete synchronously and clear ownership.
+    if (auto cancel = std::move(cancel_download_drag_))
+      cancel();
   }
 
   bool BrowserToolsOwnInput() const noexcept {
@@ -1307,7 +1659,38 @@ class WinUIShellView final : public ShellView {
            (permission_manager_ && permission_manager_->OwnsInput()) ||
            (task_manager_ && task_manager_->OwnsInput());
   }
+  bool HandleGlancePromptKey(WPARAM key) {
+    if (!glance_prompt_ || !glance_prompt_->IsOpen() || composing_ ||
+        (key != VK_ESCAPE && key != VK_F6) || GetKeyState(VK_CONTROL) < 0 ||
+        GetKeyState(VK_MENU) < 0 || GetCapture())
+      return false;
+    SyncFocusSurfaces();
+    if (focus_.owner() == FocusOwner::kTransient)
+      return false;
+    if (key == VK_ESCAPE)
+      return glance_prompt_->Answer(true);
+    const auto current = GetFocus();
+    if (glance_prompt_->Owns(current)) {
+      focus_.Enter(FocusOwner::kPage);
+      QueueFocusReturn();
+      return true;
+    }
+    const auto host = HostFocus(current);
+    if (!host || pointer_down_ || GetKeyState(VK_LBUTTON) < 0 ||
+        GetKeyState(VK_RBUTTON) < 0)
+      return false;
+    if (!glance_prompt_->Focus())
+      return false;
+    return_focus_ = host;
+    focus_.Enter(FocusOwner::kKeyboardChrome);
+    return true;
+  }
+
   void SyncFocusSurfaces(bool inspect_popups = true) {
+    focus_.SetSurface(FocusSurface::kSidebarReveal, reveal_closing_[0]);
+    focus_.SetSurface(FocusSurface::kToolbarReveal, reveal_closing_[1]);
+    focus_.SetSurface(FocusSurface::kGlancePrompt,
+                      glance_prompt_ && glance_prompt_->IsClosing());
     focus_.SetSurface(FocusSurface::kMenu,
                       shown_menu_request_ || menu_.OwnsInput() ||
                           menu_source_request_ || menu_source_closing_);
@@ -1380,10 +1763,27 @@ class WinUIShellView final : public ShellView {
     if (presented_ == presented)
       return;
     presented_ = presented;
+    sidebar_.SetMediaPresented(presented && !horizontal_deactivated_);
     ++input_interaction_;
+    ++download_input_serial_;
+    ++caption_hover_serial_;
+    ++outside_hover_serial_;
+    caption_hover_pending_ = outside_hover_pending_ = outside_hover_expired_ =
+        false;
+    CancelHorizontalHide();
+    horizontal_toolbar_press_ = false;
     delegate_.OnTabRenameInteractionChanged();
     input_.SetEnabled(presented);
     if (!presented) {
+      sdk_move_size_ = false;
+      HideDragHandles();
+      drag_handle_bands_ = {};
+      frame_.SetDragHandles({});
+      PublishCaptionInput(false);
+      if (auto* row = context_.download_press)
+        row->CancelPress();
+      // A profile switch removes the drag's source surface.
+      CancelFileDrag();
       // The Shell has already dismissed its transient state. Close native
       // popups now and release pointer/focus bookkeeping like a deactivation.
       menu_.Close();
@@ -1392,6 +1792,10 @@ class WinUIShellView final : public ShellView {
       command_bar_.Close();
       theme_editor_.Close();
       library_.Close();
+      if (glance_prompt_)
+        glance_prompt_->Hide();
+      if (quick_window_cards_)
+        quick_window_cards_->Hide();
       if (download_arrival_)
         download_arrival_->Stop();
       if (agent_)
@@ -1415,14 +1819,30 @@ class WinUIShellView final : public ShellView {
 
   void OnActivationChanged(bool active) {
     ++input_interaction_;
+    ++download_input_serial_;
+    QueueHoverRefresh();
     delegate_.OnTabRenameInteractionChanged();
     focus_.SetActive(active);
+    horizontal_deactivated_ = !active;
+    sidebar_.SetMediaPresented(presented_ && active);
     trace_.Record(InputTraceEvent::kActivation, GetFocus(), focus_.generation(),
                   active);
     if (active) {
       // Win32 may restore the island that held pointer focus before Alt+Tab.
-      QueueFocusReturn();
+      if (GetFocus())
+        QueueFocusReturn();
       return;
+    }
+    sdk_move_size_ = false;
+    HideDragHandles();
+    // The target can activate during a drop. WinUI owns a running drag.
+    if (auto* row = context_.download_press)
+      row->CancelPress();
+    CancelHorizontalHide();
+    horizontal_toolbar_press_ = false;
+    if (layout_.horizontal_compact()) {
+      toolbar_hovered_ = false;
+      delegate_.OnToolbarRevealChanged(false);
     }
     switcher_keys_ = false;
     ++tab_rename_request_;
@@ -1455,23 +1875,27 @@ class WinUIShellView final : public ShellView {
     // A root's Loaded can precede the island's input-source connection.
     if (!events.pointer)
       return;
-    events.pressed =
-        events.pointer.PointerPressed([this, window](auto&&, auto&&) {
-          OnPointerPress(window);
-          pointer_down_ = true;
-        });
+    events.pressed = events.pointer.PointerPressed([this](auto&&, auto&&) {
+      // The pre-dispatch message hook already processed the press.
+      pointer_down_ = true;
+    });
     events.released =
         events.pointer.PointerReleased([this, window](auto&&, auto&&) {
           pointer_down_ = false;
+          if (std::exchange(horizontal_toolbar_press_, false))
+            QueueHoverRefresh();
           trace_.Record(InputTraceEvent::kRelease, window, focus_.generation());
           QueueFocusReturn();
         });
     events.capture_lost =
         events.pointer.PointerCaptureLost([this, window](auto&&, auto&&) {
           pointer_down_ = false;
+          horizontal_toolbar_press_ = false;
           trace_.Record(InputTraceEvent::kCaptureLost, window,
                         focus_.generation());
-          tabs_.CancelPointerInteraction();
+          const int primary =
+              GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+          tabs_.CancelPointerInteraction(GetAsyncKeyState(primary) < 0);
           QueueHoverRefresh();
           QueueFocusReturn();
         });
@@ -1480,6 +1904,7 @@ class WinUIShellView final : public ShellView {
           trace_.Record(InputTraceEvent::kPointerRoute, window,
                         focus_.generation(), 0);
           pointer_down_ = false;
+          horizontal_toolbar_press_ = false;
           tabs_.CancelPointerInteraction();
           QueueHoverRefresh();
           QueueFocusReturn();
@@ -1489,7 +1914,8 @@ class WinUIShellView final : public ShellView {
           trace_.Record(InputTraceEvent::kPointerRoute, window,
                         focus_.generation(), 1);
           pointer_down_ = false;
-          tabs_.CancelPointerInteraction();
+          horizontal_toolbar_press_ = false;
+          tabs_.CancelPointerInteraction(false);
           QueueHoverRefresh();
           QueueFocusReturn();
         });
@@ -1569,6 +1995,7 @@ class WinUIShellView final : public ShellView {
                   ? xaml::Input::FocusManager::GetFocusedElement(xaml_root)
                   : nullptr;
           if (AcceptsText(focused)) {
+            tabs_.CancelArmedRename();
             if (!menu_.OwnsInput() && !menu_source_closing_)
               delegate_.OnTabRenameInteractionChanged();
             focus_.Enter(FocusOwner::kText);
@@ -1744,16 +2171,16 @@ class WinUIShellView final : public ShellView {
   // never hands focus back from a child window; return it on that crossing,
   // unless the user is typing in a chrome field or using a flyout. A press on
   // host content takes it back at once, before the host handles the press.
-  void OnPointerPress(HWND target, std::optional<POINT> point = std::nullopt) {
+  void OnPointerPress(HWND target, POINT point) {
+    horizontal_toolbar_press_ = layout_.horizontal_compact() &&
+                                layout_.toolbar_visible &&
+                                input_targets_[1].Owns(target);
     ++input_interaction_;
     delegate_.OnTabRenameInteractionChanged();
     if (settings_)
       settings_->OnPointerPress(target);
-    if (command_bar_.IsOpen()) {
-      POINT cursor{};
-      if (point || GetCursorPos(&cursor))
-        DismissCommandBarAt(point.value_or(cursor));
-    }
+    if (command_bar_.IsOpen())
+      DismissCommandBarAt(point);
     const HWND focus = GetFocus();
     trace_.Record(InputTraceEvent::kPress, target, focus_.generation(),
                   reinterpret_cast<std::uintptr_t>(focus));
@@ -1857,7 +2284,8 @@ class WinUIShellView final : public ShellView {
   }
 
   void QueueFocusReturn() {
-    if (!return_focus_ || focus_return_queued_ || url_drag_active_)
+    if (!return_focus_ || focus_return_queued_ || url_drag_active_ ||
+        download_drag_source_)
       return;
     SyncFocusSurfaces();
     focus_return_queued_ = true;
@@ -1895,13 +2323,14 @@ class WinUIShellView final : public ShellView {
     const HWND focus = GetFocus();
     // A drag or held press settles on its release.
     SyncFocusSurfaces();
-    if (url_drag_active_ || !focus_.CanReturn(focus_.generation()) ||
-        composing_ || pointer_down_ || !target || !focus ||
-        !HostFocus(target) || !IsWindow(target) || !IsWindowVisible(target) ||
-        rendering_ || command_bar_.IsOpen() || theme_editor_.IsOpen() ||
-        menu_.IsOpen() || GetCapture() || GetKeyState(VK_LBUTTON) < 0 ||
-        GetKeyState(VK_RBUTTON) < 0 || GetKeyState(VK_MBUTTON) < 0 ||
-        GetKeyState(VK_XBUTTON1) < 0 || GetKeyState(VK_XBUTTON2) < 0)
+    if (url_drag_active_ || sdk_move_size_ || frame_.InFrameLoop() ||
+        !focus_.CanReturn(focus_.generation()) || composing_ || pointer_down_ ||
+        !target || !focus || !HostFocus(target) || !IsWindow(target) ||
+        !IsWindowVisible(target) || rendering_ || command_bar_.IsOpen() ||
+        theme_editor_.IsOpen() || menu_.IsOpen() || GetCapture() ||
+        GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0 ||
+        GetKeyState(VK_MBUTTON) < 0 || GetKeyState(VK_XBUTTON1) < 0 ||
+        GetKeyState(VK_XBUTTON2) < 0)
       return;
     if (focus == target)
       return;
@@ -1941,6 +2370,13 @@ class WinUIShellView final : public ShellView {
           trace_.Record(InputTraceEvent::kReturn, target, focus_.generation());
           SetFocus(target);
         }
+      }
+      return;
+    }
+    if (glance_prompt_ && glance_prompt_->Owns(focus)) {
+      if (focus_.owner() == FocusOwner::kPage || !PointerWithinChrome()) {
+        trace_.Record(InputTraceEvent::kReturn, target, focus_.generation());
+        SetFocus(target);
       }
       return;
     }
@@ -2005,10 +2441,10 @@ class WinUIShellView final : public ShellView {
 
   bool CanHandleDeferredMenuInput() const noexcept {
     return presented_ && input_.Owns(GetForegroundWindow()) && !composing_ &&
-           !url_drag_active_ && !pointer_down_ && !GetCapture() &&
-           GetKeyState(VK_LBUTTON) >= 0 && GetKeyState(VK_RBUTTON) >= 0 &&
-           GetKeyState(VK_MBUTTON) >= 0 && GetKeyState(VK_XBUTTON1) >= 0 &&
-           GetKeyState(VK_XBUTTON2) >= 0;
+           !sdk_move_size_ && !frame_.InFrameLoop() && !url_drag_active_ &&
+           !pointer_down_ && !GetCapture() && GetKeyState(VK_LBUTTON) >= 0 &&
+           GetKeyState(VK_RBUTTON) >= 0 && GetKeyState(VK_MBUTTON) >= 0 &&
+           GetKeyState(VK_XBUTTON1) >= 0 && GetKeyState(VK_XBUTTON2) >= 0;
   }
 
   bool WheelInsideMenu(POINT screen) {
@@ -2056,49 +2492,558 @@ class WinUIShellView final : public ShellView {
       if (menu_.OwnsInput() || (tab_switcher_ && tab_switcher_->OwnsInput()))
         tabs_.DismissHover();
       sidebar_.RefreshHoverPopups();
-      POINT cursor{};
-      if (!GetCursorPos(&cursor) || !ScreenToClient(parent_, &cursor))
-        return;
-      const Point point = url_drag_active_
-                              ? url_drag_point_
-                              : Point{static_cast<float>(cursor.x) / scale_,
-                                      static_cast<float>(cursor.y) / scale_};
-      const bool keep_open =
-          BrowserToolsOwnInput() || menu_.OwnsInput() ||
-          command_bar_.OwnsInput() || tabs_.IsPreviewOpen() ||
-          theme_editor_.IsOpen() || library_.OwnsInput() ||
-          (boost_editor_ && boost_editor_->OwnsInput()) || HasOpenFlyouts();
-      const bool sidebar_revealable =
-          !layout_.sidebar.empty() &&
-          (!layout_.sidebar_visible || layout_.sidebar_overlays);
-      const bool toolbar_revealable =
-          !layout_.toolbar.empty() &&
-          (!layout_.toolbar_visible || layout_.toolbar_overlays);
-      const bool sidebar =
-          sidebar_revealable && (layout_.sidebar_hover.Contains(point) ||
-                                 (keep_open && layout_.sidebar_visible));
-      const bool toolbar =
-          (toolbar_revealable && (layout_.toolbar_hover.Contains(point) ||
-                                  (keep_open && layout_.toolbar_visible))) ||
-          (!layout_.caption_reveal.empty() &&
-           (layout_.caption_reveal.Contains(point) ||
-            (keep_open && layout_.caption_visible)));
-      if (sidebar_hovered_ != sidebar) {
-        sidebar_hovered_ = sidebar;
-        delegate_.OnSidebarRevealChanged(sidebar);
-      }
-      if (toolbar_hovered_ != toolbar) {
-        toolbar_hovered_ = toolbar;
-        delegate_.OnToolbarRevealChanged(toolbar);
-      }
+      RefreshReveals();
     });
+  }
+
+  void WatchWindowTransparency() {
+    try {
+      effects_settings_ = winrt::Windows::UI::ViewManagement::UISettings();
+      const auto queue = root_.DispatcherQueue();
+      const std::weak_ptr<int> weak = lifetime_;
+      effects_changed_ = effects_settings_.AdvancedEffectsEnabledChanged(
+          winrt::auto_revoke, [this, queue, weak](auto&&, auto&&) {
+            queue.TryEnqueue([this, weak] {
+              if (!weak.expired())
+                RefreshWindowTransparency();
+            });
+          });
+      RefreshWindowTransparency();
+    } catch (...) {
+      delegate_.OnWindowTransparencyChanged(false);
+    }
+  }
+
+  void RefreshWindowTransparency() noexcept {
+    try {
+      delegate_.OnWindowTransparencyChanged(
+          effects_settings_.AdvancedEffectsEnabled());
+    } catch (...) {
+      delegate_.OnWindowTransparencyChanged(false);
+    }
+  }
+
+  enum class HorizontalLeave { kNone, kInside, kOutside };
+
+  void CancelHorizontalHide() noexcept {
+    if (std::exchange(horizontal_leave_, HorizontalLeave::kNone) !=
+        HorizontalLeave::kNone)
+      ++horizontal_hide_generation_;
+  }
+
+  void RefreshHorizontalReveal(Point point,
+                               bool owns_pointer,
+                               HorizontalLeave elapsed) {
+    const auto& tokens = kTokens.compact;
+    const bool active =
+        !horizontal_deactivated_ && input_.Owns(GetForegroundWindow());
+    const bool visible = layout_.toolbar_visible;
+    const auto set_revealed = [&](bool reveal) {
+      CancelHorizontalHide();
+      if (toolbar_hovered_ != reveal || visible != reveal) {
+        toolbar_hovered_ = reveal;
+        delegate_.OnToolbarRevealChanged(reveal);
+      }
+    };
+    if (!active) {
+      set_revealed(false);
+      return;
+    }
+    const bool over_bar =
+        layout_.toolbar_hover.Contains(point) &&
+        (owns_pointer || (visible && !client_.Contains(point)));
+    const auto toolbar_root =
+        visible ? toolbar_root_.XamlRoot() : xaml::XamlRoot{nullptr};
+    const bool address_input =
+        toolbar_root && input_targets_[1].Owns(GetFocus()) &&
+        AcceptsText(xaml::Input::FocusManager::GetFocusedElement(toolbar_root));
+    const bool keep_open =
+        visible &&
+        (sdk_move_size_ || frame_.InFrameLoop() || command_bar_.OwnsInput() ||
+         address_input || composing_ || download_drag_source_ ||
+         (horizontal_toolbar_menu_ &&
+          (menu_.OwnsInput() || shown_menu_request_ || menu_source_closing_)) ||
+         sidebar_.HasActiveHoverPopup() || HasOpenFlyouts(nullptr, true) ||
+         tabs_.IsDragging() || url_drag_active_ || horizontal_toolbar_press_ ||
+         input_targets_[1].Owns(GetCapture()));
+    if (over_bar || keep_open) {
+      set_revealed(true);
+      return;
+    }
+    if (!visible) {
+      set_revealed(false);
+      return;
+    }
+    const bool near_window =
+        client_
+            .Inset(-tokens.top_reveal_trigger, 0, -tokens.top_reveal_trigger, 0)
+            .Contains(point);
+    const auto leave =
+        near_window ? HorizontalLeave::kInside : HorizontalLeave::kOutside;
+    if (elapsed == leave) {
+      set_revealed(false);
+      return;
+    }
+    if (horizontal_leave_ == leave)
+      return;
+    horizontal_leave_ = leave;
+    const auto generation = ++horizontal_hide_generation_;
+    const auto interaction = input_interaction_;
+    PostDelayedTask(
+        [this, weak = std::weak_ptr<int>(lifetime_), generation, interaction,
+         leave] {
+          if (weak.expired() || generation != horizontal_hide_generation_ ||
+              !presented_ || !layout_.horizontal_compact() ||
+              !layout_.toolbar_visible)
+            return;
+          horizontal_leave_ = HorizontalLeave::kNone;
+          RefreshReveals(false, false,
+                         interaction == input_interaction_
+                             ? leave
+                             : HorizontalLeave::kNone);
+        },
+        std::chrono::milliseconds(
+            static_cast<int>(near_window ? tokens.top_hover_leave_ms
+                                         : tokens.top_window_leave_ms)));
+  }
+
+  bool CaptionInputBlocked(bool flyouts_open) const {
+    return command_bar_.OwnsInput() || menu_.OwnsInput() ||
+           menu_source_closing_ || shown_menu_request_ ||
+           library_.OwnsInput() || theme_editor_.IsOpen() ||
+           (tab_switcher_ && tab_switcher_->OwnsInput()) ||
+           (boost_editor_ && boost_editor_->OwnsInput()) || flyouts_open;
+  }
+
+  void PublishCaptionInput(bool blocked) {
+    if (hosted_ || !titlebar_.Enabled())
+      return;
+    caption_candidates_.clear();
+    caption_regions_.clear();
+    std::array<Rect, 2> overlay{};
+    caption_input_blocked_ = blocked;
+    if (presented_ && !fullscreen_ && !layout_.quick && !onboarding_ &&
+        !caption_input_blocked_) {
+      if (layout_.sidebar_visible && layout_.sidebar_overlays)
+        overlay[0] = layout_.sidebar;
+      if (layout_.toolbar_visible && layout_.toolbar_overlays)
+        overlay[1] = layout_.toolbar;
+      if (caption_bar_)
+        overlay[1] = layout_.caption_strip;
+      const auto inside = frame_.InsideResizeBorder(client_);
+      const auto intersect = [](Rect a, Rect b) {
+        const auto left = std::max(a.x, b.x), top = std::max(a.y, b.y);
+        return Rect{left, top, std::min(a.right(), b.right()) - left,
+                    std::min(a.bottom(), b.bottom()) - top};
+      };
+      const auto add = [&](Rect region) {
+        const auto fit = intersect(region, inside);
+        if (!fit.empty())
+          caption_candidates_.push_back(fit);
+      };
+      if (caption_bar_)
+        add(layout_.caption_strip);
+      for (const auto& band : drag_handle_bands_)
+        add(band);
+      for (const auto& region : frame_.DraggableRegions())
+        for (const auto& surface : overlay)
+          if (!surface.empty())
+            add(intersect(region, surface));
+      auto exclusions = NativeCaptionBands();
+      caption_exclusions_.assign(exclusions.begin(), exclusions.end());
+      // Earlier candidates (particularly the top strip) win ties. Keep
+      // overlapping sidebar and top-bar regions out of the SDK's input list.
+      for (const auto& region : caption_candidates_) {
+        const auto parts = caption_partition_.Update(std::span(&region, 1),
+                                                     caption_exclusions_);
+        caption_regions_.insert(caption_regions_.end(), parts.begin(),
+                                parts.end());
+        caption_exclusions_.insert(caption_exclusions_.end(), parts.begin(),
+                                   parts.end());
+      }
+      // The SDK input surface also covers the interactive parts of a compact
+      // bar that extend below the standard caption band.
+      std::array<Rect, 4> reserved{
+          exclusions[0],
+          exclusions[1],
+          {client_.x, client_.y, client_.width, inside.y - client_.y},
+          {client_.x, inside.bottom(), client_.width,
+           client_.bottom() - inside.bottom()}};
+      const auto toolbar_input = intersect(overlay[1], inside);
+      const auto pass =
+          caption_partition_.Update(std::span(&toolbar_input, 1), reserved);
+      TraceCaptionRegionUpdate(
+          titlebar_.SetCaptionRegions(caption_regions_, pass));
+    } else {
+      TraceCaptionRegionUpdate(titlebar_.SetCaptionRegions({}, {}));
+    }
+  }
+
+  void TraceCaptionRegionUpdate(NativeTitleBar::RegionUpdate update) {
+    if (update != NativeTitleBar::RegionUpdate::kUnchanged)
+      TraceCaption(update == NativeTitleBar::RegionUpdate::kSet
+                       ? CaptionTrace::kSdkRegionsSet
+                       : CaptionTrace::kSdkRegionsCleared);
+  }
+
+  void ConfigureDragHandles(bool onboarding) {
+    std::array<Rect, 2> bands{};
+    if (presented_ && !fullscreen_ && !layout_.quick && !onboarding) {
+      const std::array surfaces{
+          layout_.sidebar_visible ? layout_.sidebar : Rect{},
+          caption_bar_              ? layout_.caption_strip
+          : layout_.toolbar_visible ? layout_.toolbar
+                                    : Rect{}};
+      const auto& style = kTokens.window_handles;
+      const auto caption = NativeCaptionBands();
+      for (std::size_t i = 0; i < bands.size(); ++i) {
+        const auto surface = surfaces[i];
+        if (surface.empty() || !placed_chrome_[i])
+          continue;
+        float top = std::max(surface.y, client_.y + frame_.TopResizeInset());
+        if (i == 0 && layout_.sidebar_overlays &&
+            layout_.toolbar_layout == ToolbarLayout::kSingle &&
+            layout_.caption_overlay)
+          top = std::max(top, client_.y + kTokens.compact.edge_distance);
+        float left = surface.x;
+        float right = surface.right();
+        if (top < caption[0].bottom()) {
+          left = std::max(left, caption[0].right());
+          right = std::min(right, caption[1].x);
+        }
+        if (i == 0 && splitter_.Resizable()) {
+          if (layout_.sidebar_on_right)
+            left = std::max(left, surface.x + kTokens.spacing.splitter_width);
+          else
+            right = std::min(right,
+                             surface.right() - kTokens.spacing.splitter_width);
+        }
+        const Rect band{left, top, right - left,
+                        std::min(style.top_hit_height, surface.bottom() - top)};
+        if (band.empty())
+          continue;
+        bands[i] = band;
+        const auto island = placed_chrome_[i]->island;
+        auto& handle = i == 0 ? sidebar_surface_.DragHandle()
+                              : toolbar_surface_.DragHandle();
+        handle.Place(band.Offset(-island.x, -island.y));
+      }
+    }
+    if (drag_handle_bands_ == bands)
+      return;
+    drag_handle_bands_ = bands;
+    frame_.SetDragHandles(bands);
+    QueueHoverRefresh();
+  }
+
+  void HideDragHandles() {
+    top_handle_hovered_ = false;
+    sidebar_surface_.DragHandle().Show(false, false);
+    toolbar_surface_.DragHandle().Show(false, false);
+    splitter_.CancelInteraction();
+  }
+
+  void RefreshDragHandles(Point point, bool owns_pointer) {
+    const bool active = presented_ && !horizontal_deactivated_ && !fullscreen_;
+    const bool over_sidebar =
+        active && owns_pointer && drag_handle_bands_[0].Contains(point);
+    const bool over_toolbar =
+        active && owns_pointer && drag_handle_bands_[1].Contains(point);
+    const bool animate = active && motion_.Enabled(brushes_.high_contrast());
+    top_handle_hovered_ = over_sidebar || over_toolbar;
+    sidebar_surface_.DragHandle().Show(over_sidebar && !over_toolbar, animate);
+    toolbar_surface_.DragHandle().Show(over_toolbar, animate);
+    splitter_.RefreshHover(active);
+  }
+
+  void RefreshReveals(
+      bool caption_delay_elapsed = false,
+      bool outside_deadline_elapsed = false,
+      HorizontalLeave horizontal_elapsed = HorizontalLeave::kNone) {
+    POINT cursor{};
+    if (!presented_ || !GetCursorPos(&cursor))
+      return;
+    const bool single = layout_.toolbar_layout == ToolbarLayout::kSingle;
+    const bool owns_pointer = input_.Owns(WindowFromPoint(cursor));
+    if (!ScreenToClient(parent_, &cursor))
+      return;
+    Point point{static_cast<float>(cursor.x) / scale_,
+                static_cast<float>(cursor.y) / scale_};
+    const bool flyouts_open = HasOpenFlyouts();
+    if (!hosted_) {
+      const bool blocked = CaptionInputBlocked(flyouts_open);
+      if (caption_input_blocked_ != blocked)
+        PublishCaptionInput(blocked);
+    }
+    RefreshDragHandles(point, owns_pointer);
+    const auto& reveal = kTokens.compact;
+    const bool outside = !client_.Contains(point);
+    const bool outside_nearby =
+        outside && input_.Owns(GetForegroundWindow()) &&
+        client_
+            .Inset(-reveal.outside_horizontal, -reveal.outside_vertical,
+                   -reveal.outside_horizontal, -reveal.outside_vertical)
+            .Contains(point);
+    if (url_drag_active_) {
+      point = url_drag_point_;
+    } else if (owns_pointer && !client_.empty() && IsZoomed(parent_)) {
+      // The maximized native frame can extend beyond the client rectangle.
+      point.x = std::clamp(point.x, client_.x,
+                           std::nextafter(client_.right(), client_.x));
+      point.y = std::clamp(point.y, client_.y,
+                           std::nextafter(client_.bottom(), client_.y));
+    }
+    if (layout_.horizontal_compact()) {
+      RefreshHorizontalReveal(point, owns_pointer, horizontal_elapsed);
+      return;
+    }
+    const bool sidebar_revealable =
+        !layout_.sidebar.empty() &&
+        (!layout_.sidebar_visible || layout_.sidebar_overlays);
+    const bool toolbar_revealable =
+        !layout_.toolbar.empty() &&
+        (!layout_.toolbar_visible || layout_.toolbar_overlays);
+    const bool hold_outside =
+        !owns_pointer && outside_nearby &&
+        (layout_.caption_visible ||
+         (toolbar_revealable && layout_.toolbar_visible) ||
+         (sidebar_revealable && layout_.sidebar_visible));
+    if (hold_outside && !outside_deadline_elapsed && !outside_hover_expired_) {
+      if (!outside_hover_pending_) {
+        outside_hover_pending_ = true;
+        const auto serial = ++outside_hover_serial_;
+        PostDelayedTask(
+            [this, weak = std::weak_ptr<int>(lifetime_), serial] {
+              if (weak.expired() || serial != outside_hover_serial_ ||
+                  !presented_)
+                return;
+              outside_hover_pending_ = false;
+              outside_hover_expired_ = true;
+              RefreshReveals(false, true);
+            },
+            std::chrono::milliseconds(
+                static_cast<int>(reveal.outside_fallback_ms)));
+      }
+      return;
+    }
+    if (!hold_outside) {
+      if (std::exchange(outside_hover_pending_, false))
+        ++outside_hover_serial_;
+      outside_hover_expired_ = false;
+    }
+
+    const bool keep_open =
+        sdk_move_size_ || frame_.InFrameLoop() || BrowserToolsOwnInput() ||
+        menu_.OwnsInput() || command_bar_.OwnsInput() ||
+        tabs_.IsPreviewOpen() || theme_editor_.IsOpen() ||
+        library_.OwnsInput() || (boost_editor_ && boost_editor_->OwnsInput()) ||
+        flyouts_open || shown_menu_request_ || menu_source_closing_ ||
+        tabs_.TabRenameOwnsInput() || tabs_.IsDragging() || url_drag_active_ ||
+        pointer_down_ || composing_ || download_drag_source_ ||
+        input_.Owns(GetCapture());
+    bool on_native_caption = false;
+    if (owns_pointer && layout_.caption_visible &&
+        (hosted_ || titlebar_.CaptionVisible())) {
+      const auto bands = NativeCaptionBands();
+      on_native_caption = bands[0].Contains(point) || bands[1].Contains(point);
+    }
+    auto caption_edge = layout_.caption_reveal;
+    auto toolbar_hover = layout_.toolbar_hover;
+    auto sidebar_hover = layout_.sidebar_hover;
+    const auto widen_top = [&](Rect& hover, bool visible) {
+      if (hover.empty())
+        return;
+      const float left = std::max(client_.x, hover.x - reveal.edge_leeway);
+      const float right =
+          std::min(client_.right(), hover.right() + reveal.edge_leeway);
+      hover.x = left;
+      hover.width = right - left;
+      if (!visible)
+        hover.height = std::min(client_.height,
+                                std::max(hover.height, reveal.edge_distance));
+    };
+    widen_top(caption_edge, layout_.caption_visible);
+    widen_top(toolbar_hover, layout_.toolbar_visible);
+    if (!sidebar_hover.empty() && !layout_.sidebar_visible) {
+      const float width = std::min(
+          client_.width, std::max(sidebar_hover.width, reveal.edge_distance));
+      if (layout_.sidebar_on_right)
+        sidebar_hover.x = client_.right() - width;
+      sidebar_hover.width = width;
+      sidebar_hover =
+          sidebar_hover.Inset(0, -reveal.edge_leeway, 0, -reveal.edge_leeway);
+    }
+    const bool on_caption_edge = owns_pointer && caption_edge.Contains(point);
+    // In Only Sidebar the top edge wins, even over an open floating sidebar:
+    // the sidebar closes and the caption strip opens.
+    const bool on_sidebar = owns_pointer && !on_native_caption &&
+                            sidebar_hover.Contains(point) &&
+                            (!single || !on_caption_edge);
+    const bool sidebar = sidebar_revealable &&
+                         (on_sidebar || (keep_open && layout_.sidebar_visible));
+    const bool toolbar = (toolbar_revealable &&
+                          ((owns_pointer && toolbar_hover.Contains(point)) ||
+                           (keep_open && layout_.toolbar_visible))) ||
+                         on_native_caption ||
+                         (on_caption_edge && (!single || !on_sidebar)) ||
+                         (keep_open && layout_.caption_visible);
+    if (sidebar_hovered_ != sidebar || (sidebar && !layout_.sidebar_visible)) {
+      if (single && !sidebar && sidebar_hovered_ && on_caption_edge)
+        trace_.Record(
+            InputTraceEvent::kCaption, GetFocus(), focus_.generation(),
+            static_cast<std::uint64_t>(CaptionTrace::kSidebarYielded));
+      sidebar_hovered_ = sidebar;
+      delegate_.OnSidebarRevealChanged(sidebar);
+    }
+    const bool delay_caption = single && layout_.caption_overlay &&
+                               motion_.Enabled(brushes_.high_contrast());
+    if (caption_hover_pending_ && toolbar_hovered_ == toolbar &&
+        delay_caption && !caption_delay_elapsed)
+      return;
+    if (toolbar_hovered_ == toolbar &&
+        !(layout_.caption_overlay && toolbar != layout_.caption_visible) &&
+        !caption_delay_elapsed)
+      return;
+    toolbar_hovered_ = toolbar;
+    const auto serial = ++caption_hover_serial_;
+    caption_hover_pending_ =
+        delay_caption && toolbar != layout_.caption_visible &&
+        !caption_delay_elapsed && !outside_deadline_elapsed;
+    if (caption_hover_pending_) {
+      PostDelayedTask(
+          [this, weak = std::weak_ptr<int>(lifetime_), serial] {
+            if (!weak.expired() && serial == caption_hover_serial_ &&
+                presented_) {
+              caption_hover_pending_ = false;
+              RefreshReveals(true);
+            }
+          },
+          std::chrono::milliseconds(
+              static_cast<int>(reveal.single_caption_keep_hover_ms)));
+    } else {
+      delegate_.OnToolbarRevealChanged(toolbar);
+    }
   }
 
   struct CaptionRegion {
     HWND window = nullptr;
     winrt::Windows::Graphics::RectInt32 bounds{}, left{}, right{};
+    std::array<winrt::Windows::Graphics::RectInt32, 2> flares{};
     bool operator==(const CaptionRegion&) const = default;
   };
+  struct ChromePlacement {
+    HWND window;
+    Rect island;
+    winrt::Windows::Graphics::RectInt32 pixels;
+    float scale;
+    std::array<Rect, 2> flares;
+  };
+
+  std::array<Rect, 2> ToolbarFlares(Rect bar) const noexcept {
+    if (!(caption_bar_ || layout_.horizontal_compact()) || bar.empty())
+      return {};
+    const auto& card = layout_.card;
+    const float radius = std::min(
+        {layout_.card_radius, card.width / 2, client_.bottom() - bar.bottom()});
+    if (radius <= 0)
+      return {};
+    return {card.x >= bar.x && card.x + radius <= bar.right()
+                ? Rect{card.x, bar.bottom(), radius, radius}
+                : Rect{},
+            card.right() - radius >= bar.x && card.right() <= bar.right()
+                ? Rect{card.right() - radius, bar.bottom(), radius, radius}
+                : Rect{}};
+  }
+
+  Rect ToolbarIsland(const std::array<Rect, 2>& flares) const noexcept {
+    auto island = caption_bar_ ? layout_.caption_strip : layout_.toolbar_island;
+    for (const auto& flare : flares)
+      if (!flare.empty())
+        island.height = std::max(island.height, flare.bottom() - island.y);
+    return island;
+  }
+
+  std::array<Rect, 2> NativeCaptionBands() const noexcept {
+    const auto& caption = layout_.native_titlebar;
+    const float height = std::clamp(caption.height, 0.0f, client_.height);
+    const float left = std::clamp(caption.left_inset, 0.0f, client_.width);
+    const float right = std::clamp(caption.right_inset, 0.0f, client_.width);
+    return {Rect{client_.x, client_.y, left, height},
+            Rect{client_.right() - right, client_.y, right, height}};
+  }
+
+  void QueueCaptionMetrics() {
+    if (hosted_ || !titlebar_.Enabled() || caption_metrics_queued_)
+      return;
+    caption_metrics_queued_ = true;
+    const std::weak_ptr<int> weak = lifetime_;
+    PostTask([this, weak] {
+      if (weak.expired())
+        return;
+      caption_metrics_queued_ = false;
+      if (!presented_)
+        return;
+      SetNativeCaptionVisible(caption_requested_);
+      titlebar_.RefreshMetrics();
+      if (const HWND stacked = input_targets_[0].Raise())
+        TraceCaption(CaptionTrace::kIslandStacked, stacked);
+      if (!caption_first_presented_ && IsWindowVisible(parent_)) {
+        caption_first_presented_ = true;
+        const HWND controls = FindSdkCaptionControls(parent_);
+        TraceCaption(controls && IsWindowVisible(controls)
+                         ? CaptionTrace::kFirstPresentedControlsVisible
+                         : CaptionTrace::kFirstPresentedControlsHidden,
+                     controls);
+      }
+    });
+  }
+
+  void SetNativeCaptionVisible(bool visible) {
+    if (hosted_ || !titlebar_.Enabled())
+      return;
+    caption_requested_ = visible;
+    const bool was_visible = titlebar_.CaptionVisible();
+    frame_.SetCaptionMutation(true);
+    const auto result = titlebar_.SetCaptionVisible(visible);
+    frame_.SetCaptionMutation(false);
+    if (!result) {
+      platform::WriteDefaultLog(LogLevel::kWarning, result.error().message);
+      return;
+    }
+    SetFrameCaptionButtons(visible);
+    if (was_visible != visible)
+      TraceCaption(visible ? CaptionTrace::kButtonsShown
+                           : CaptionTrace::kButtonsHidden);
+  }
+
+  void TraceCaption(CaptionTrace detail, HWND window = nullptr) noexcept {
+    trace_.Record(InputTraceEvent::kCaption, window ? window : parent_,
+                  focus_.generation(), static_cast<std::uint64_t>(detail));
+  }
+
+  void SetFrameCaptionButtons(bool visible) {
+    frame_.SetCaptionButtons(visible && !fullscreen_ &&
+                                     layout_.native_titlebar.enabled
+                                 ? NativeCaptionBands()
+                                 : std::array<Rect, 2>{});
+  }
+
+  // Match the floor of the revealed bar beneath the SDK caption controls.
+  std::optional<Color> CaptionFloor(const ThemeVm& theme,
+                                    bool native_reveals) const {
+    if (hosted_ || brushes_.high_contrast() || !layout_.caption_overlay ||
+        fullscreen_)
+      return std::nullopt;
+    const auto floor =
+        FloatingChrome::FloorColor(theme.dark, theme, native_reveals);
+    const auto bands = NativeCaptionBands();
+    const auto& band = bands[1].empty() ? bands[0] : bands[1];
+    if (native_reveals || band.empty())
+      return floor;
+    const auto top = ThemeBackdrop::ColorAt(
+        theme, client_, {band.x + band.width / 2, band.y + band.height / 2});
+    return Mix(floor, top.WithAlpha(255), top.a() / 255.0f);
+  }
 
   void ClipCaption(HWND window,
                    Rect island,
@@ -2106,7 +3051,8 @@ class WinUIShellView final : public ShellView {
                    int width,
                    int height,
                    std::optional<CaptionRegion>& applied,
-                   bool caption_visible) {
+                   bool caption_visible,
+                   const std::array<Rect, 2>& flares = {}) {
     const auto px = [scale](float value) {
       return static_cast<std::int32_t>(std::lround(value * scale));
     };
@@ -2122,21 +3068,22 @@ class WinUIShellView final : public ShellView {
           px(bottom) - px(top)};
     };
     CaptionRegion geometry{window, {0, 0, width, height}};
+    for (std::size_t i = 0; i < flares.size(); ++i)
+      geometry.flares[i] = cutout(flares[i]);
     const auto& caption = layout_.native_titlebar;
     if (caption.enabled && !fullscreen_ && caption_visible) {
-      const float band_height =
-          std::clamp(caption.height, 0.0f, client_.height);
-      const float left = std::clamp(caption.left_inset, 0.0f, client_.width);
-      const float right = std::clamp(caption.right_inset, 0.0f, client_.width);
-      geometry.left = cutout({client_.x, client_.y, left, band_height});
-      geometry.right =
-          cutout({client_.right() - right, client_.y, right, band_height});
+      const auto bands = NativeCaptionBands();
+      geometry.left = cutout(bands[0]);
+      geometry.right = cutout(bands[1]);
     }
     if (applied == geometry)
       return;
-    if (!geometry.left.Width && !geometry.right.Width) {
-      if (applied && applied->window == window &&
-          (applied->left.Width || applied->right.Width))
+    const auto needs_region = [](const CaptionRegion& state) {
+      return state.left.Width || state.right.Width || state.flares[0].Width ||
+             state.flares[1].Width;
+    };
+    if (!needs_region(geometry)) {
+      if (applied && applied->window == window && needs_region(*applied))
         winrt::check_bool(SetWindowRgn(geometry.window, nullptr, TRUE));
     } else {
       const auto delete_region = [](HRGN value) noexcept {
@@ -2146,6 +3093,26 @@ class WinUIShellView final : public ShellView {
           std::unique_ptr<std::remove_pointer_t<HRGN>, decltype(delete_region)>;
       Region region(CreateRectRgn(0, 0, width, height));
       winrt::check_bool(region != nullptr);
+      if (geometry.flares[0].Width || geometry.flares[1].Width) {
+        const int bottom = geometry.flares[0].Width ? geometry.flares[0].Y
+                                                    : geometry.flares[1].Y;
+        winrt::check_bool(SetRectRgn(region.get(), 0, 0, width, bottom));
+        for (std::size_t i = 0; i < geometry.flares.size(); ++i) {
+          const auto& flare = geometry.flares[i];
+          if (!flare.Width || !flare.Height)
+            continue;
+          const int edge = i == 0 ? flare.X : flare.X - flare.Width;
+          Region square(CreateRectRgn(flare.X, flare.Y, flare.X + flare.Width,
+                                      flare.Y + flare.Height));
+          Region curve(CreateEllipticRgn(edge, flare.Y, edge + 2 * flare.Width,
+                                         flare.Y + 2 * flare.Height));
+          winrt::check_bool(square && curve);
+          winrt::check_bool(CombineRgn(square.get(), square.get(), curve.get(),
+                                       RGN_DIFF) != ERROR);
+          winrt::check_bool(CombineRgn(region.get(), region.get(), square.get(),
+                                       RGN_OR) != ERROR);
+        }
+      }
       for (const auto& rect : {geometry.left, geometry.right}) {
         if (!rect.Width || !rect.Height)
           continue;
@@ -2159,6 +3126,15 @@ class WinUIShellView final : public ShellView {
       // The window owns the region after a successful SetWindowRgn.
       (void)region.release();
     }
+    const bool cutout_active = geometry.left.Width || geometry.right.Width;
+    const bool cutout_was_active =
+        applied && applied->window == window &&
+        (applied->left.Width || applied->right.Width);
+    if (cutout_active != cutout_was_active)
+      trace_.Record(InputTraceEvent::kCaption, window, focus_.generation(),
+                    static_cast<std::uint64_t>(
+                        cutout_active ? CaptionTrace::kCutoutApplied
+                                      : CaptionTrace::kCutoutRemoved));
     applied = geometry;
   }
 
@@ -2170,43 +3146,86 @@ class WinUIShellView final : public ShellView {
                    Rect region,
                    Rect island,
                    bool visible,
-                   float scale) {
+                   float scale,
+                   bool instant = false,
+                   const std::array<Rect, 2>& flares = {},
+                   bool sync_captions = false) {
     // A transparent XAML root still leaves the native child surface present.
     // Hide that surface too; host messages already drive edge-hover reveals.
     const auto index = source == source_ ? 0u : 1u;
     if (!visible || region.empty()) {
-      ReleaseFocus(WindowOf(source), return_focus_, parent_);
+      const bool hold_focus = reveal_animated_[index] || reveal_closing_[index];
+      if (!hold_focus)
+        ReleaseFocus(WindowOf(source), return_focus_, parent_);
       if (root.Visibility() == xaml::Visibility::Collapsed)
         return;
+      if (hold_focus) {
+        reveal_closing_[index] = true;
+        focus_.SetSurface(index == 0 ? FocusSurface::kSidebarReveal
+                                     : FocusSurface::kToolbarReveal,
+                          true);
+      }
       const auto bridge = source.SiteBridge();
       root.IsHitTestVisible(false);
       reveals_[index].Hide(
-          reveal_animated_[index] && motion_.Enabled(brushes_.high_contrast()),
+          !instant && reveal_animated_[index] &&
+              motion_.Enabled(brushes_.high_contrast()),
           [this, weak = std::weak_ptr<int>(lifetime_), index, root, bridge,
-           window = WindowOf(source)] {
+           hold_focus, window = WindowOf(source)] {
             if (weak.expired())
               return;
-            island_hide_[index].Hide(window, root.DispatcherQueue(),
-                                     [bridge] { bridge.Hide(); });
+            island_hide_[index].Hide(
+                window, root.DispatcherQueue(),
+                [this, weak, bridge, index, hold_focus] {
+                  if (weak.expired())
+                    return;
+                  bridge.Hide();
+                  placed_chrome_[index].reset();
+                  if (index == 1 && !caption_bar_ &&
+                      layout_.toolbar_layout == ToolbarLayout::kSingle)
+                    trace_.Record(
+                        InputTraceEvent::kCaption, parent_, focus_.generation(),
+                        static_cast<std::uint64_t>(CaptionTrace::kStripHidden));
+                  if (hold_focus) {
+                    reveal_closing_[index] = false;
+                    QueueHoverRefresh();
+                    QueueFocusReturn();
+                  }
+                });
             root.Visibility(xaml::Visibility::Collapsed);
           });
       return;
     }
-    hide.BeforeShow();
-    gradient.MappingMode(media::BrushMappingMode::Absolute);
-    gradient.StartPoint({client_.x - region.x, client_.y - region.y});
-    gradient.EndPoint(
-        {client_.right() - region.x, client_.bottom() - region.y});
+    const HWND window = WindowOf(source);
+    const auto& previous = placed_chrome_[index];
+    const bool showing = !previous || previous->window != window ||
+                         reveal_closing_[index] ||
+                         root.Visibility() != xaml::Visibility::Visible;
+    if (showing) {
+      hide.BeforeShow();
+      root.Visibility(xaml::Visibility::Visible);
+      root.IsHitTestVisible(true);
+    }
+    reveal_closing_[index] = false;
+    if (gradient.MappingMode() != media::BrushMappingMode::Absolute)
+      gradient.MappingMode(media::BrushMappingMode::Absolute);
+    const winrt::Windows::Foundation::Point gradient_start{
+        client_.x - region.x, client_.y - region.y};
+    const winrt::Windows::Foundation::Point gradient_end{
+        client_.right() - region.x, client_.bottom() - region.y};
+    if (gradient.StartPoint() != gradient_start)
+      gradient.StartPoint(gradient_start);
+    if (gradient.EndPoint() != gradient_end)
+      gradient.EndPoint(gradient_end);
     const auto px = [scale](float value) {
       return static_cast<std::int32_t>(std::lround(value * scale));
     };
     const auto left = px(island.x), top = px(island.y);
-    root.Visibility(xaml::Visibility::Visible);
     const auto width = std::max(1, px(island.right()) - left);
     const auto height = std::max(1, px(island.bottom()) - top);
-    root.IsHitTestVisible(true);
-    reveal_animated_[index] =
-        source == source_ ? layout_.sidebar_overlays : layout_.toolbar_overlays;
+    reveal_animated_[index] = source == source_
+                                  ? layout_.sidebar_overlays
+                                  : layout_.toolbar_overlays || caption_bar_;
     const auto distance =
         source == source_ ? winrt::Windows::Foundation::Numerics::
                                 float3{layout_.sidebar_on_right ? island.width
@@ -2218,18 +3237,47 @@ class WinUIShellView final : public ShellView {
     // Moving only its content leaves a stationary duplicate behind it.
     const auto& reveal_root =
         source == source_ ? sidebar_surface_.Root() : toolbar_surface_.Root();
+    const winrt::Windows::Graphics::RectInt32 pixels{left, top, width, height};
+    const auto bridge = source.SiteBridge();
+    if (showing || previous->pixels != pixels) {
+      bridge.MoveAndResize(pixels);
+      if (sync_captions)
+        trace_.Record(InputTraceEvent::kCaption, window, focus_.generation(),
+                      static_cast<std::uint64_t>(CaptionTrace::kStripPlaced));
+    }
+    placed_chrome_[index] =
+        ChromePlacement{window, island, pixels, scale, flares};
+    if (index == 1)
+      ClipCaption(window, island, scale, width, height, toolbar_caption_region_,
+                  false, flares);
+    std::move_only_function<void()> complete;
+    if (!hosted_ && sync_captions && !caption_reveal_ready_)
+      complete = [this, weak = std::weak_ptr<int>(lifetime_)] {
+        if (weak.expired() || !presented_ || fullscreen_ ||
+            !layout_.caption_visible ||
+            (!caption_bar_ && !layout_.horizontal_compact()))
+          return;
+        SetNativeCaptionVisible(true);
+        caption_reveal_ready_ = titlebar_.CaptionVisible();
+      };
     reveals_[index].Show(
         reveal_root, distance,
-        reveal_animated_[index] && motion_.Enabled(brushes_.high_contrast()));
-    source.SiteBridge().MoveAndResize({left, top, width, height});
-    // A full-width lower row requires a full-width HWND. Its upper corner
-    // must leave native caption controls outside both painting and hit testing.
-    if (source == toolbar_source_)
-      ClipCaption(WindowOf(source), island, scale, width, height,
-                  toolbar_caption_region_,
-                  !layout_.caption_overlay || layout_.caption_visible);
-    input_target.Raise();
-    source.SiteBridge().Show();
+        !instant && reveal_animated_[index] &&
+            motion_.Enabled(brushes_.high_contrast()),
+        index == 0                     ? ChromeReveal::Motion::kSidebar
+        : layout_.horizontal_compact() ? ChromeReveal::Motion::kTopSlide
+                                       : ChromeReveal::Motion::kClip,
+        std::max(0.0f, island.height - collapsed_chrome_height_),
+        std::move(complete));
+    if (const HWND stacked = input_target.Raise())
+      TraceCaption(CaptionTrace::kIslandStacked, stacked);
+    if (showing) {
+      bridge.Show();
+      if (sync_captions)
+        trace_.Record(
+            InputTraceEvent::kCaption, window, focus_.generation(),
+            static_cast<std::uint64_t>(CaptionTrace::kStripPresented));
+    }
   }
 
   Rect Bounds(const xaml::FrameworkElement& element) const {
@@ -2327,9 +3375,11 @@ class WinUIShellView final : public ShellView {
                                          kTokens.spacing.drag_strip_height))};
       frame_.Update(std::span(&strip, 1), controls, fullscreen_);
     } else {
-      frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_);
+      frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_,
+                    presented_ ? layout_.caption_strip : Rect{});
     }
 
+    PublishCaptionInput(CaptionInputBlocked(HasOpenFlyouts()));
     anchors_.push_back({AnchorKind::kElement,
                         static_cast<std::uint64_t>(Element::kSidebar),
                         layout_.sidebar, layout_.sidebar_visible});
@@ -2361,9 +3411,18 @@ class WinUIShellView final : public ShellView {
   const bool trace_menus_ = EnvFlag("KR_UI_MENU_TRACE");
   bool rendering_ = false, rendered_ = false;
   bool sidebar_hovered_ = false, toolbar_hovered_ = false;
+  HorizontalLeave horizontal_leave_ = HorizontalLeave::kNone;
+  std::uint64_t horizontal_hide_generation_ = 0;
+  bool horizontal_toolbar_press_ = false, horizontal_toolbar_menu_ = false;
+  bool horizontal_deactivated_ = false;
+  std::uint64_t caption_hover_serial_ = 0, outside_hover_serial_ = 0;
+  bool caption_hover_pending_ = false;
+  bool outside_hover_pending_ = false, outside_hover_expired_ = false;
+  HWND reveal_leave_window_ = nullptr;
   bool hover_refresh_queued_ = false;
   bool scroll_dismiss_queued_ = false;
   std::uint64_t input_interaction_ = 0;
+  std::uint64_t download_input_serial_ = 0;
   bool focus_return_queued_ = false;
   bool modal_open_ = false, composing_ = false, pointer_down_ = false;
   FocusOwnership focus_;
@@ -2384,6 +3443,27 @@ class WinUIShellView final : public ShellView {
   std::array<NativeInputTarget, 3> input_targets_;
   std::array<IslandHide, 3> island_hide_;
   std::optional<CaptionRegion> toolbar_caption_region_;
+  std::array<std::optional<ChromePlacement>, 2> placed_chrome_;
+  std::array<Rect, 2> drag_handle_bands_{};
+  bool top_handle_hovered_ = false;
+  float collapsed_chrome_height_ = 0;
+  bool caption_bar_ = false;
+  bool caption_requested_ = true;
+  bool caption_metrics_queued_ = false;
+  bool caption_first_presented_ = false;
+  bool sdk_move_size_ = false;
+  bool caption_input_blocked_ = false;
+  std::vector<Rect> caption_exclusions_, caption_candidates_, caption_regions_;
+  DragRegions caption_partition_;
+  bool caption_reveal_ready_ = false;
+  std::optional<Color> caption_floor_;
+  WindowMaterialKind rendered_window_material_ = WindowMaterialKind::kSolid;
+  winrt::Windows::UI::ViewManagement::UISettings effects_settings_{nullptr};
+  winrt::Windows::UI::ViewManagement::UISettings::
+      AdvancedEffectsEnabledChanged_revoker effects_changed_;
+  std::array<bool, 2> reveal_closing_{};
+  xaml::FrameworkElement download_drag_source_{nullptr};
+  std::move_only_function<void()> cancel_download_drag_;
   std::optional<CaptionRegion> onboarding_caption_region_;
   ImageCache images_;
   NativeMotion motion_;
@@ -2405,6 +3485,9 @@ class WinUIShellView final : public ShellView {
   bool menu_source_closing_ = false;
   std::uint64_t tab_rename_request_ = 0;
   std::unique_ptr<DownloadArrival> download_arrival_;
+  std::unique_ptr<QuickWindowCards> quick_window_cards_;
+  std::unique_ptr<GlancePromptCard> glance_prompt_;
+  std::optional<std::uint64_t> glance_return_generation_;
   std::uint64_t download_start_serial_ = 0;
   std::optional<Anchor> pending_focus_;
   ChromeHeader header_;

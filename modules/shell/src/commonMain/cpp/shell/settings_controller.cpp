@@ -18,15 +18,27 @@ void BrowserPort::SetAppearancePrefs(const AppearancePrefs& prefs) const {
                                 std::to_underlying(prefs.menu_material),
                                 prefs.flags.bits(),
                                 std::to_underlying(prefs.icon_pack),
-                                std::to_underlying(prefs.glass_mode)};
+                                std::to_underlying(prefs.glass_mode),
+                                std::to_underlying(prefs.window_material),
+                                0,
+                                std::to_underlying(prefs.browser_icon)};
   table_.set_appearance_prefs(table_.self, &value);
 }
 Result<void> Shell::SetAppearancePrefs(const AppearancePrefs& prefs,
                                        bool icon_pack_supplied) {
   auto result = store_.SetAppearancePrefs(
       prefs, icon_pack_supplied && browser_.CanEditAppearance());
-  if (result)
+  if (result) {
+    const auto& settings = store_.ui().settings;
+    if (settings.section == SettingsSection::kBrowserIcon &&
+        !prefs.flags.Has(AppearanceFlag::kBrowserIconAvailable)) {
+      if (settings.open)
+        OnSettingsSectionSelected(SettingsSection::kAppearance);
+      else
+        store_.SelectSettingsSection(SettingsSection::kAppearance);
+    }
     ScheduleRender();
+  }
   return result;
 }
 Result<void> Shell::ShowSettings(std::optional<SettingsSection> requested) {
@@ -35,11 +47,15 @@ Result<void> Shell::ShowSettings(std::optional<SettingsSection> requested) {
   const auto section = requested.value_or(store_.ui().settings.section);
   if (OnboardingActive())
     return Fail(ErrorCode::kInvalidArgument, "Onboarding is showing");
-  if (section > SettingsSection::kKeyboardShortcuts)
+  if (section > SettingsSection::kBrowserIcon)
     return Fail(ErrorCode::kInvalidArgument, "Invalid settings section");
   if (section == SettingsSection::kKeyboardShortcuts &&
       !browser_.CanEditShortcuts())
     return Fail(ErrorCode::kUnsupported, "Shortcut editing is unavailable");
+  if (section == SettingsSection::kBrowserIcon &&
+      !store_.appearance_prefs().flags.Has(
+          AppearanceFlag::kBrowserIconAvailable))
+    return Fail(ErrorCode::kUnsupported, "Browser icon selection unavailable");
   RecordShortcut(false);
   OnThemeEditorDismissed();
   OnWorkspaceEditorDismissed();
@@ -103,8 +119,11 @@ void Shell::OnSettingsDeactivated() {
 }
 void Shell::OnSettingsSectionSelected(SettingsSection section) {
   const auto& settings = store_.ui().settings;
-  if (section > SettingsSection::kKeyboardShortcuts || !settings.open ||
+  if (section > SettingsSection::kBrowserIcon || !settings.open ||
       section == settings.section ||
+      (section == SettingsSection::kBrowserIcon &&
+       !store_.appearance_prefs().flags.Has(
+           AppearanceFlag::kBrowserIconAvailable)) ||
       (section == SettingsSection::kKeyboardShortcuts &&
        !browser_.CanEditShortcuts()))
     return;
@@ -134,8 +153,12 @@ void Shell::OnAppearanceEdited(AppearanceEdit edit) {
   if (edit.option == AppearanceOption::kIconPack &&
       !store_.ui().settings.icon_pack_editable)
     return;
-  if (!store_.ui().settings.open ||
-      store_.ui().settings.section != SettingsSection::kAppearance ||
+  const auto section = edit.option == AppearanceOption::kNewTabBehavior
+                           ? SettingsSection::kGeneral
+                       : edit.option == AppearanceOption::kBrowserIcon
+                           ? SettingsSection::kBrowserIcon
+                           : SettingsSection::kAppearance;
+  if (!store_.ui().settings.open || store_.ui().settings.section != section ||
       !store_.ui().settings.appearance_editable)
     return;
   const auto prefs = EditAppearance(store_.appearance_prefs(), edit);
@@ -154,10 +177,17 @@ void Shell::OnSettingsLayoutSelected(LayoutChoice choice) {
 }
 void Shell::OnSettingsLayoutEdited(LayoutEdit edit) {
   const bool workspace_swipe = edit.option == LayoutOption::kWorkspaceSwipe;
-  if (!store_.ui().settings.open ||
-      store_.ui().settings.section != (workspace_swipe
-                                           ? SettingsSection::kWorkspaces
-                                           : SettingsSection::kAppearance) ||
+  const bool links =
+      edit.option == LayoutOption::kQuickWindowForExternalLinks ||
+      edit.option == LayoutOption::kQuickWindowGlobalShortcut ||
+      edit.option == LayoutOption::kGlanceShiftClick ||
+      edit.option == LayoutOption::kGlanceCrossSite;
+  const auto section = links             ? SettingsSection::kLinks
+                       : workspace_swipe ? SettingsSection::kWorkspaces
+                       : edit.option == LayoutOption::kMiddleClickSleep
+                           ? SettingsSection::kGeneral
+                           : SettingsSection::kAppearance;
+  if (!store_.ui().settings.open || store_.ui().settings.section != section ||
       !store_.ui().settings.layout_editable ||
       (workspace_swipe && !browser_.CanSwitchWorkspaces()) ||
       (edit.option == LayoutOption::kMiddleClickSleep &&

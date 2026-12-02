@@ -5,9 +5,11 @@
 #include <commctrl.h>
 // clang-format on
 
+#include <array>
 #include <span>
 #include <vector>
 
+#include "input_trace.hpp"
 #include "krypton/ui/core/result.hpp"
 #include "krypton/ui/layout/drag_regions.hpp"
 #include "krypton/ui/layout/frame_hit_test.hpp"
@@ -18,6 +20,7 @@ class NativeFrame {
  public:
   using SettingsChanged = void (*)(void*);
   using ActivationChanged = void (*)(void*, bool);
+  using FrameLoopChanged = void (*)(void*);
   NativeFrame() = default;
   ~NativeFrame();
   NativeFrame(const NativeFrame&) = delete;
@@ -39,16 +42,54 @@ class NativeFrame {
   void Reset() noexcept;
   void Update(std::span<const Rect> draggable,
               std::span<const Rect> controls,
-              bool fullscreen);
+              bool fullscreen,
+              Rect caption_strip = {});
+  void ObserveFrameLoop(FrameLoopChanged callback) noexcept {
+    frame_loop_changed_ = callback;
+  }
+  void ObservePresentation(SettingsChanged callback) noexcept {
+    presentation_changed_ = callback;
+  }
+  void SetDragHandles(std::array<Rect, 2> handles) noexcept {
+    drag_handles_ = handles;
+  }
+  void TraceCaptionInput(InputTrace& trace) noexcept { trace_ = &trace; }
+  void SetCaptionMutation(bool active) noexcept {
+    caption_mutating_ = active;
+    frame_change_traced_ = false;
+  }
+  [[nodiscard]] std::span<const Rect> DraggableRegions() const noexcept {
+    return draggable_;
+  }
+  [[nodiscard]] Rect InsideResizeBorder(Rect client) const noexcept {
+    return geometry_.resizable
+               ? client.Inset(geometry_.resize_x, geometry_.resize_y,
+                              geometry_.resize_x, geometry_.resize_y)
+               : client;
+  }
+  [[nodiscard]] float TopResizeInset() const noexcept {
+    return geometry_.resizable ? geometry_.resize_y : 0;
+  }
+  void SetCaptionButtons(std::array<Rect, 2> buttons) noexcept {
+    caption_buttons_ = buttons;
+  }
+  [[nodiscard]] bool InFrameLoop() const noexcept {
+    return moving_ || system_menu_;
+  }
 
  private:
   [[nodiscard]] Result<void> AttachChild(HWND child);
   void RefreshMetrics() noexcept;
+  [[nodiscard]] Point ClientPoint(LPARAM point) const noexcept;
+  [[nodiscard]] bool OverCaptionButtons(Point point) const noexcept;
   [[nodiscard]] FrameHit HitTest(LPARAM point) const noexcept;
+  [[nodiscard]] LRESULT CaptionButtonHit(WPARAM wparam,
+                                         LPARAM point) const noexcept;
   static LRESULT CALLBACK
       ParentProcedure(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR) noexcept;
   static LRESULT CALLBACK
       IslandProcedure(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR) noexcept;
+  void OnFrameLoop(UINT message);
   HWND parent_ = nullptr;
   void* context_ = nullptr;
   SettingsChanged settings_ = nullptr;
@@ -58,7 +99,19 @@ class NativeFrame {
   FrameGeometry geometry_;
   DragRegions drag_regions_;
   std::span<const Rect> draggable_;
-  std::vector<HWND> children_;
+  struct IslandChild {
+    HWND window;
+    std::uint64_t last_hit = 0;
+  };
+  std::vector<IslandChild> children_;
+  InputTrace* trace_ = nullptr;
+  bool caption_mutating_ = false, frame_change_traced_ = false;
+  Rect caption_strip_;
+  std::array<Rect, 2> caption_buttons_{};
+  std::array<Rect, 2> drag_handles_{};
+  FrameLoopChanged frame_loop_changed_ = nullptr;
+  SettingsChanged presentation_changed_ = nullptr;
+  bool moving_ = false, system_menu_ = false;
   bool hosted_ = false;
 };
 

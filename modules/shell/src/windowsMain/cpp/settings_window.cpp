@@ -12,6 +12,15 @@
 #include "native_input.hpp"
 
 namespace kr::win {
+namespace {
+constexpr std::array kLinkOptions{LayoutOption::kQuickWindowGlobalShortcut,
+                                  LayoutOption::kQuickWindowForExternalLinks,
+                                  LayoutOption::kGlanceShiftClick,
+                                  LayoutOption::kGlanceCrossSite};
+constexpr std::array kLinkLabels{
+    UiText::kSettingsQuickWindowGlobalShortcut, UiText::kSettingsQuickWindow,
+    UiText::kSettingsGlanceShiftClick, UiText::kSettingsGlanceCrossSite};
+}  // namespace
 
 SettingsWindow::~SettingsWindow() {
   input_target_.Reset();
@@ -363,8 +372,11 @@ void SettingsWindow::Hide() {
   hide_.Hide(native_, root_.DispatcherQueue(),
              [this, weak = std::weak_ptr<int>(lifetime_), window] {
                window.Hide();
-               if (!weak.expired())
+               if (!weak.expired()) {
+                 if (browser_icons_)
+                   browser_icons_->ReleasePreviews();
                  context_.hover_changed();
+               }
              });
 }
 
@@ -377,6 +389,8 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
       privacy_->InvalidateText();
   }
   if (!vm.settings.state.open) {
+    if (app_window_)
+      app_icon_.Update(app_window_, vm.settings.appearance.browser_icon);
     if (privacy_)
       privacy_->Render(vm.privacy_features, vm.text, false);
     if (visible_)
@@ -384,6 +398,7 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
     return;
   }
   Build();
+  app_icon_.Update(app_window_, vm.settings.appearance.browser_icon);
   hide_.BeforeShow();
   if (shown_section_ && *shown_section_ != vm.settings.state.section)
     SavePosition();
@@ -510,11 +525,27 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
                                       : xaml::Visibility::Collapsed);
   }
   has_content |= shortcuts_visible;
+  RenderLinks(vm.settings, vm.text, refresh_text);
+  const bool icons_visible =
+      vm.settings.state.section == SettingsSection::kBrowserIcon &&
+      vm.settings.state.appearance_editable &&
+      vm.settings.appearance.flags.Has(AppearanceFlag::kBrowserIconAvailable);
+  if (icons_visible && !browser_icons_) {
+    browser_icons_ = std::make_unique<BrowserIconSettings>(context_, style_);
+    content_.Children().InsertAt(3, browser_icons_->Root());
+  }
+  if (browser_icons_) {
+    const auto visibility =
+        icons_visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+    if (browser_icons_->Root().Visibility() != visibility)
+      browser_icons_->Root().Visibility(visibility);
+    if (icons_visible)
+      browser_icons_->Render(vm.settings.appearance.browser_icon, vm.text,
+                             refresh_text);
+  }
   empty_.Text(NativeText(UiText::kSettingsEmpty, vm.text));
   empty_.Visibility(has_content ? xaml::Visibility::Collapsed
                                 : xaml::Visibility::Visible);
-  if (appearance_ && !vm.settings.appearance_visible)
-    appearance_->Root().Visibility(xaml::Visibility::Collapsed);
   browser_->Render(vm.settings, vm.text, refresh_text,
                    vm.changed.HasAny(Dirty::kSpaces | Dirty::kSettings));
   const auto sections = SettingsSections();
@@ -539,16 +570,23 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
         title_.Text(label);
     }
   }
-  if (vm.settings.appearance_visible) {
-    if (!appearance_) {
-      appearance_ = std::make_unique<AppearanceSettings>(context_, style_);
-      content_.Children().InsertAt(3, appearance_->Root());
-    }
-    appearance_->Root().Visibility(vm.settings.state.appearance_editable ||
-                                           vm.settings.state.layout_editable
-                                       ? xaml::Visibility::Visible
-                                       : xaml::Visibility::Collapsed);
-    appearance_->Render(vm.settings, vm.text, vm.theme, refresh_text);
+  const bool general = vm.settings.state.section == SettingsSection::kGeneral;
+  if ((general || vm.settings.appearance_visible) && !appearance_) {
+    appearance_ = std::make_unique<AppearanceSettings>(context_, style_);
+    content_.Children().InsertAt(3, appearance_->Root());
+    content_.Children().InsertAt(4, appearance_->TabBehaviorRoot());
+  }
+  if (appearance_) {
+    appearance_->Root().Visibility(
+        vm.settings.appearance_visible &&
+                (vm.settings.state.appearance_editable ||
+                 vm.settings.state.layout_editable)
+            ? xaml::Visibility::Visible
+            : xaml::Visibility::Collapsed);
+    if (general || vm.settings.appearance_visible)
+      appearance_->Render(vm.settings, vm.text, vm.theme, refresh_text);
+    else
+      appearance_->TabBehaviorRoot().Visibility(xaml::Visibility::Collapsed);
   }
   const bool privacy = vm.settings.state.section == SettingsSection::kPrivacy;
   if (privacy && !privacy_) {
@@ -592,9 +630,14 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
                        nullptr, true);
   if (focus_target_) {
     content_.UpdateLayout();
-    if (!browser_->Focus(*focus_target_) && appearance_ &&
-        vm.settings.appearance_visible)
+    if (vm.settings.state.section == SettingsSection::kLinks) {
+      for (std::size_t i = 0; i < kLinkLabels.size(); ++i)
+        if (kLinkLabels[i] == *focus_target_ && link_rows_[i].toggle)
+          link_rows_[i].toggle.Focus(xaml::FocusState::Programmatic);
+    } else if (!browser_->Focus(*focus_target_) && appearance_ &&
+               (general || vm.settings.appearance_visible)) {
       appearance_->Focus(*focus_target_);
+    }
     focus_target_.reset();
   }
   if (!visible_ || open_serial_ != vm.settings.state.open_serial) {
@@ -608,6 +651,96 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
       previous.Focus(xaml::FocusState::Programmatic);
   }
 }
+void SettingsWindow::RenderLinks(const ShellViewModel::SettingsVm& vm,
+                                 const UiTextView& text,
+                                 bool refresh) {
+  const bool visible =
+      vm.state.section == SettingsSection::kLinks && vm.state.layout_editable;
+  if (visible && !links_) {
+    links_ = controls::StackPanel();
+    links_.Spacing(kTokens.settings.section_gap);
+    constexpr std::array groups{UiText::kSettingsQuickWindowGroup,
+                                UiText::kSettingsGlanceGroup};
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+      controls::StackPanel group;
+      group.Spacing(kTokens.settings.heading_gap);
+      link_headings_[i] =
+          Label(NativeText(groups[i], text), kTokens.settings.body_size);
+      link_headings_[i].FontWeight(kSemiBold);
+      link_headings_[i].Foreground(style_.text);
+      group.Children().Append(link_headings_[i]);
+      controls::StackPanel rows;
+      for (std::size_t j = i * 2; j < (i + 1) * 2; ++j) {
+        auto& row = link_rows_[j];
+        controls::Grid grid;
+        AddColumn(grid, 1, xaml::GridUnitType::Star);
+        AddColumn(grid, 0, xaml::GridUnitType::Auto);
+        grid.ColumnSpacing(kTokens.settings.row_inset);
+        grid.Padding({kTokens.settings.row_inset, kTokens.settings.row_padding,
+                      kTokens.settings.row_inset,
+                      kTokens.settings.row_padding});
+        controls::StackPanel labels;
+        labels.VerticalAlignment(xaml::VerticalAlignment::Center);
+        row.label = Label(L"", kTokens.settings.body_size);
+        row.label.TextWrapping(xaml::TextWrapping::Wrap);
+        row.label.Foreground(style_.text);
+        labels.Children().Append(row.label);
+        if (kLinkOptions[j] == LayoutOption::kGlanceCrossSite) {
+          link_note_ = Label(L"", kTokens.settings.body_size);
+          link_note_.TextWrapping(xaml::TextWrapping::Wrap);
+          link_note_.Foreground(style_.secondary);
+          labels.Children().Append(link_note_);
+        }
+        row.toggle = controls::ToggleSwitch();
+        style_.Toggle(row.toggle);
+        row.changed = row.toggle.Toggled(
+            winrt::auto_revoke,
+            [this, option = kLinkOptions[j]](const auto& sender, const auto&) {
+              if (!reconciling_)
+                context_.delegate.OnSettingsLayoutEdited(
+                    {option,
+                     sender.template as<controls::ToggleSwitch>().IsOn()});
+            });
+        controls::Grid::SetColumn(row.toggle, 1);
+        grid.Children().Append(labels);
+        grid.Children().Append(row.toggle);
+        rows.Children().Append(grid);
+      }
+      group.Children().Append(style_.Card(rows));
+      links_.Children().Append(group);
+    }
+    content_.Children().InsertAt(3, links_);
+    refresh = true;
+  }
+  if (!links_)
+    return;
+  const auto visibility =
+      visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+  if (links_.Visibility() != visibility)
+    links_.Visibility(visibility);
+  if (!visible)
+    return;
+  if (refresh) {
+    link_headings_[0].Text(NativeText(UiText::kSettingsQuickWindowGroup, text));
+    link_headings_[1].Text(NativeText(UiText::kSettingsGlanceGroup, text));
+    const auto note = NativeText(UiText::kSettingsGlanceCrossSiteDetail, text);
+    link_note_.Text(note);
+    xaml::Automation::AutomationProperties::SetHelpText(
+        link_rows_.back().toggle, note);
+  }
+  for (std::size_t i = 0; i < link_rows_.size(); ++i) {
+    auto& row = link_rows_[i];
+    if (refresh) {
+      const auto label = NativeText(kLinkLabels[i], text);
+      row.label.Text(label);
+      Accessible(row.toggle, label);
+    }
+    const bool enabled = LayoutOptionValue(vm.layout, kLinkOptions[i]);
+    if (row.toggle.IsOn() != enabled)
+      row.toggle.IsOn(enabled);
+  }
+}
+
 void SettingsWindow::SavePosition() {
   if (!shown_section_)
     return;

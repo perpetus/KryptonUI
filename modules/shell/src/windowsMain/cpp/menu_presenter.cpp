@@ -194,8 +194,9 @@ bool MenuPresenter::Contains(Point point) const noexcept try {
 
 void MenuPresenter::SetText(UiTextView text) {
   back_text_ = NativeText(UiText::kBack, text);
+  zoom_text_ = NativeText(UiText::kAppMenuZoom, text);
   if (app_menu_)
-    app_menu_->SetBackText(back_text_);
+    app_menu_->SetText(back_text_, zoom_text_);
 }
 
 MenuPresenter::~MenuPresenter() {
@@ -325,7 +326,7 @@ void MenuPresenter::Show(std::uint32_t request,
     if (!app_menu_)
       app_menu_ = std::make_unique<AppMenuPresenter>(parent_, context_,
                                                      [this] { on_closed_(); });
-    app_menu_->SetBackText(back_text_);
+    app_menu_->SetText(back_text_, zoom_text_);
     const bool on_toolbar = layout.toolbar_visible &&
                             (!layout.sidebar_visible ||
                              !layout.sidebar.Contains({anchor.x, anchor.y}));
@@ -333,7 +334,8 @@ void MenuPresenter::Show(std::uint32_t request,
     kind_ = kind;
     app_menu_->Show(request, tree, anchor, images, viewport, scale,
                     owner.RequestedTheme(), owner.FlowDirection(),
-                    kind == MenuKind::kSecurity, kind == MenuKind::kAction);
+                    kind == MenuKind::kSecurity, kind == MenuKind::kAction,
+                    kind == MenuKind::kApp);
     return;
   }
   if (menu_open_ && menu_ && menu_request_ == request) {

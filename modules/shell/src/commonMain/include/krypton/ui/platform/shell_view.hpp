@@ -158,6 +158,9 @@ class ShellViewDelegate {
   virtual void OnPinnedTabReset(TabId tab) = 0;
   [[nodiscard]] virtual bool CanPromoteQuickWindow() const noexcept = 0;
   virtual void OnQuickWindowPromoted() = 0;
+  virtual void OnQuickWindowNoticeDismissed(DownloadId download) = 0;
+  [[nodiscard]] virtual bool CanAnswerGlancePrompt() const noexcept = 0;
+  virtual void OnGlancePromptAnswered(GlanceIdentity identity, bool keep) = 0;
   // The sidebar's Clear button: close the active space's idle unpinned tabs.
   virtual void OnClearTabs() = 0;
   virtual void OnTabMuteToggled(TabId tab) = 0;
@@ -224,6 +227,7 @@ class ShellViewDelegate {
 
   virtual void OnSidebarRevealChanged(bool revealed) = 0;
   virtual void OnToolbarRevealChanged(bool revealed) = 0;
+  virtual void OnWindowTransparencyChanged(bool) {}
   virtual void OnNativeTitleBarChanged(
       const NativeTitleBarMetrics& metrics) = 0;
   // One of the sidebar's toggle buttons was pressed.
@@ -273,6 +277,22 @@ class ShellView {
                         const ImageStore& images,
                         MenuKind kind) = 0;
   virtual void DismissMenu(std::uint32_t request_id) = 0;
+  enum class TabRenameTrace {
+    kArmed,
+    kRequested,
+    kReplyAccepted,
+    kReplyStale,
+    kRequestUnavailable,
+    kPendingReply,
+    kPresentationChanged,
+    kInputOwnedElsewhere,
+    kAnchorUnavailable,
+    kOpened,
+    kAwaitingRelease,
+    kReleased,
+    kGestureCanceled
+  };
+  virtual void TraceTabRename(TabRenameTrace) {}
   virtual void CancelPendingTabRename() {}
   [[nodiscard]] virtual bool RequestTabRenameEditor(TabId,
                                                     TabId,

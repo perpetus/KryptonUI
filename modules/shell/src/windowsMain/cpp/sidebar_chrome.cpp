@@ -176,6 +176,10 @@ void SidebarChrome::RenderLibrary(const ShellViewModel& vm) {
     downloads_->Render(vm);
 }
 
+void SidebarChrome::SetMediaPresented(bool presented) {
+  media_->SetPresented(presented);
+}
+
 void SidebarChrome::RefreshHoverPopups() {
   const bool hovered = context_.pointer_over(library_->control);
   if (library_hovered_ != hovered) {
@@ -250,10 +254,11 @@ void SidebarChrome::SetIncognito(bool incognito) {
                                          : Visibility::Collapsed);
 }
 
-void SidebarChrome::SetIconOnly(bool icons) {
-  if (icons_ == icons)
+void SidebarChrome::SetIconOnly(bool icons, bool narrow) {
+  if (icons_ == icons && narrow_rail_ == narrow)
     return;
   icons_ = icons;
+  narrow_rail_ = narrow;
   dropdown_icon_->Root().Visibility(icons ? Visibility::Collapsed
                                           : Visibility::Visible);
   media_->SetCompact(icons);
@@ -285,8 +290,10 @@ void SidebarChrome::SetIconOnly(bool icons) {
     row->control.Padding(icons ? UniformThickness(0)
                                : Thickness{leading, 0, trailing, 0});
   }
-  workspace_->control.Height(icons ? kTokens.spacing.workspace_collapsed_height
-                                   : kTokens.spacing.workspace_height);
+  workspace_->control.Height(narrow ? kTokens.sidebar.narrow_rail_tile
+                             : icons
+                                 ? kTokens.spacing.workspace_collapsed_height
+                                 : kTokens.spacing.workspace_height);
   footer_.ColumnDefinitions().Clear();
   if (icons) {
     AddColumn(footer_, 1, xaml::GridUnitType::Star);
@@ -408,7 +415,10 @@ void SidebarChrome::Render(std::span<const SpaceVm> spaces) {
       SetToolTip(workspace_->control, name + L"\n" + switch_text_);
     }
     // A host glyph (symbol or emoji) wins; otherwise the pack's home icon.
-    const auto glyph = winrt::to_hstring(space.glyph);
+    const auto glyph =
+        narrow_rail_ && !incognito_
+            ? winrt::to_hstring(kTokens.sidebar.narrow_rail_space_glyph)
+            : winrt::to_hstring(space.glyph);
     workspace_symbol_ = !glyph.empty();
     if (workspace_glyph_.Text() != glyph) {
       workspace_glyph_.Text(glyph);

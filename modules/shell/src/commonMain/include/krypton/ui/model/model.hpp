@@ -200,6 +200,13 @@ enum class LayoutFlag : std::uint32_t {
   kWorkspaceSwipe = 1u << 16,
   kMiddleClickSleep = 1u << 17,
   kExternalLinksInMain = 1u << 18,
+  kGlanceShiftClickOff = 1u << 19,
+  kGlanceCrossSiteOff = 1u << 20,
+  kQuickWindowGlobalShortcutOff = 1u << 21,
+  kNarrowSidebarRail = 1u << 22,
+  kCompactPageBorders = 1u << 23,
+  kFramelessMode = 1u << 24,
+  kMinimalMargins = 1u << 25,
 };
 template <>
 inline constexpr bool kIsFlagEnum<LayoutFlag> = true;
@@ -209,6 +216,8 @@ struct LayoutPrefs {
   float sidebar_width = 0;  // 0: use the token default
   friend bool operator==(const LayoutPrefs&, const LayoutPrefs&) = default;
 };
+
+enum class PageMargins { kStandard, kCompact, kMinimal };
 
 // Values follow the reference layout controller. Sidebar presentation remains
 // independent, so switching orientation preserves the user's vertical layout.
@@ -347,6 +356,16 @@ enum class Disposition : std::uint32_t {
   kNewWindow = 3,
 };
 
+struct QuickWindowInfo {
+  SpaceId space;
+  std::string space_short_name, promote_shortcut, close_shortcut;
+  bool show_intro = false;
+  bool notices_available = false;
+  std::string profile_name, profile_glyph;
+  bool address_only = false;
+  bool operator==(const QuickWindowInfo&) const = default;
+};
+
 enum class WindowCommand : std::uint32_t {
   kMinimize = 0,
   kToggleMaximize = 1,
@@ -373,6 +392,8 @@ enum class MenuKind : std::uint32_t {
   kSecurity = 16,
   kDownload = 17,     // target: DownloadId
   kLibraryItem = 18,  // target: LibraryItemId
+  kQuickWindowSpaces = 19,
+  kQuickWindowProfiles = 20,
 };
 
 // Target of MenuKind::kSidebar; tab and folder rows keep their own menus.

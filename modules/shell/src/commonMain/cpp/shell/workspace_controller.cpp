@@ -55,8 +55,11 @@ Result<void> Shell::ShowTabRenameEditor(TabId tab, std::string_view title) {
       pending != gesture_tab_renames_.end()) {
     const auto generation = pending->second;
     gesture_tab_renames_.erase(pending);
-    if (generation != tab_rename_interaction_)
+    if (generation != tab_rename_interaction_) {
+      view_->TraceTabRename(ShellView::TabRenameTrace::kReplyStale);
       return {};
+    }
+    view_->TraceTabRename(ShellView::TabRenameTrace::kReplyAccepted);
   }
   if (!browser_.CanRenameTabs())
     return Fail(ErrorCode::kUnsupported, "Host cannot rename tabs");
@@ -84,9 +87,16 @@ bool Shell::OnTabRenameSubmitted(TabId tab, std::string_view title) {
 void Shell::OnTabRenameRequested(TabId tab) {
   if (const auto* split = store_.SplitForTab(tab))
     tab = split->active;
-  if (store_.FindTab(tab) && browser_.CanRequestTabRename() &&
-      gesture_tab_renames_.try_emplace(tab, tab_rename_interaction_).second)
-    browser_.RequestTabRename(tab);
+  if (!store_.FindTab(tab) || !browser_.CanRequestTabRename()) {
+    view_->TraceTabRename(ShellView::TabRenameTrace::kRequestUnavailable);
+    return;
+  }
+  if (!gesture_tab_renames_.try_emplace(tab, tab_rename_interaction_).second) {
+    view_->TraceTabRename(ShellView::TabRenameTrace::kPendingReply);
+    return;
+  }
+  view_->TraceTabRename(ShellView::TabRenameTrace::kRequested);
+  browser_.RequestTabRename(tab);
 }
 
 void Shell::OnTabRenameInteractionChanged() {

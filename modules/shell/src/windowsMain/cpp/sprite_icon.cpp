@@ -38,6 +38,8 @@ std::span<const std::string_view> ChunksFor(Sprite sprite) noexcept {
       return sprites::kLibraryRoutingSprite;
     case Sprite::kBoostIndicator:
       return sprites::kBoostIndicatorSprite;
+    case Sprite::kPlaybackNotes:
+      return sprites::kPlaybackNotesSprite;
     case Sprite::kHistory:
       break;
   }
@@ -53,7 +55,9 @@ SpriteIcon::SpriteIcon(Sprite sprite, double size)
     : chunks_(ChunksFor(sprite)),
       size_(size),
       frames_(sprite == Sprite::kBoostIndicator ? sprites::kBoostIndicatorFrames
-                                                : sprites::kFrames) {
+              : sprite == Sprite::kPlaybackNotes
+                  ? static_cast<int>(kTokens.media_controls.note_frames)
+                  : sprites::kFrames) {
   root_.Width(size);
   root_.Height(size);
   root_.IsHitTestVisible(false);

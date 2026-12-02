@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Color geometry and harmonies adapted from reference/desktop/src/zen/spaces/
-// ZenGradientGenerator.mjs. Coordinates are normalized so resizing does not
-// change a saved theme's colors.
+// Normalized coordinates preserve the saved colors when the editor resizes.
 #include "krypton/ui/presentation/theme_editor.hpp"
 
 #include <algorithm>
@@ -166,7 +164,7 @@ WorkspaceTheme ThemeFromAccent(Color color, ThemeScheme scheme) noexcept {
             : top == g ? (b - r) / delta + 2
                        : (r - g) / delta + 4;
     const float angle = hue * kTau / 6;
-    // Zen's calculateInitialPosition places ordinary colors by hue/saturation.
+    // Ordinary colors are placed by hue and saturation.
     // Only explicit-lightness presets lock brightness during later dragging.
     const float radius = s / 2;
     theme.points[0] = {ClampThemePoint({0.5f + radius * std::cos(angle),
@@ -177,7 +175,34 @@ WorkspaceTheme ThemeFromAccent(Color color, ThemeScheme scheme) noexcept {
   return theme;
 }
 
-bool EditWorkspaceTheme(WorkspaceTheme& t, const ThemeEdit& e) noexcept {
+bool EditWorkspaceTheme(WorkspaceTheme& t,
+                        const ThemeEdit& e,
+                        bool primary_only) noexcept {
+  if (primary_only) {
+    if (e.kind == ThemeEditKind::kAddPoint ||
+        e.kind == ThemeEditKind::kCycleHarmony ||
+        e.kind == ThemeEditKind::kSelectPoint ||
+        (e.kind == ThemeEditKind::kRemovePoint && t.point_count > 1))
+      return false;
+    auto primary = t;
+    primary.point_count = std::min(primary.point_count, 1u);
+    primary.harmony = ThemeHarmony::kFloating;
+    if (!EditWorkspaceTheme(primary, e))
+      return false;
+    if (t.point_count > 1) {
+      primary.point_count = t.point_count;
+      primary.harmony = t.harmony;
+      for (std::size_t i = 1; i < t.point_count; ++i)
+        primary.points[i] = t.points[i];
+    } else {
+      primary.point_count = std::min(primary.point_count, 1u);
+      primary.harmony = ThemeHarmony::kFloating;
+    }
+    if (primary == t)
+      return false;
+    t = primary;
+    return true;
+  }
   const auto before = t;
   switch (e.kind) {
     case ThemeEditKind::kMovePrimary:

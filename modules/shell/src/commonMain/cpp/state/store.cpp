@@ -5,6 +5,7 @@
 #include <limits>
 #include <utility>
 
+#include "krypton/ui/layout/shell_layout.hpp"
 #include "krypton/ui/model/workspace_symbols.hpp"
 
 namespace kr {
@@ -159,6 +160,18 @@ const SpaceProfile* Store::FindSpaceProfile(SpaceId id) const {
   return found == space_profiles_.end() ? nullptr : &*found;
 }
 
+void Store::SetQuickWindowInfo(QuickWindowInfo info) {
+  if (quick_window_info_ == info)
+    return;
+  const bool layout_changed =
+      info.address_only !=
+      (quick_window_info_ && quick_window_info_->address_only);
+  quick_window_info_ = std::move(info);
+  MarkDirty(Dirty::kNav | Dirty::kLibrary);
+  if (layout_changed)
+    MarkDirty(Dirty::kLayout);
+}
+
 void Store::SetNav(NavState nav) {
   loading_.SyncNavigation(active_tab_, nav.is_loading,
                           !nav_.is_loading || nav.full_url != nav_.full_url,
@@ -177,21 +190,34 @@ void Store::SetTheme(const Theme& theme) {
   MarkDirty(Dirty::kTheme);
 }
 
+void Store::SetWindowTransparency(bool enabled) {
+  if (ui_.window_transparency != enabled) {
+    ui_.window_transparency = enabled;
+    MarkDirty(Dirty::kTheme);
+  }
+}
+
 void Store::SetWindow(const WindowState& window) {
   window_ = window;
   MarkDirty(Dirty::kWindow);
 }
 
-void Store::SetLayoutPrefs(const LayoutPrefs& prefs) {
+bool Store::SetLayoutPrefs(const LayoutPrefs& prefs) {
   if (prefs_.flags.Has(LayoutFlag::kWorkspaceSwipe) !=
       prefs.flags.Has(LayoutFlag::kWorkspaceSwipe))
     ui_.workspace_swipe.Reset();
-  if (prefs_.flags != prefs.flags) {
+  auto previous_flags = prefs_.flags;
+  if (SingleFrameless(previous_flags) && SingleFrameless(prefs.flags))
+    previous_flags.Set(LayoutFlag::kCompactHideToolbar,
+                       prefs.flags.Has(LayoutFlag::kCompactHideToolbar));
+  const bool reset_reveals = previous_flags != prefs.flags;
+  if (reset_reveals) {
     ui_.sidebar_revealed = false;
     ui_.toolbar_revealed = false;
   }
   prefs_ = prefs;
   MarkDirty(Dirty::kLayout);
+  return reset_reveals;
 }
 
 bool Store::PutImage(ImageId id,

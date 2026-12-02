@@ -17,6 +17,7 @@
 #include "library_visuals.hpp"
 #include "media_slider.hpp"
 #include "native_theme.hpp"
+#include "sprite_icon.hpp"
 
 namespace kr::win {
 namespace {
@@ -53,6 +54,9 @@ struct MediaStack::Card {
   void SetText(UiTextView text);
   void Reveal(bool expanded, bool animate);
   void Tick(Clock::time_point now);
+  void UpdateNotes(bool visible, float scale);
+  void StopNotes() noexcept;
+  void ClearNotes();
   [[nodiscard]] bool Ticking() const noexcept {
     return playing && position_visible && duration > 0;
   }
@@ -63,6 +67,9 @@ struct MediaStack::Card {
 
   ViewContext& context;
   MediaId id;
+  // `frame` holds the card and, beside it, the playback notes. The notes rise
+  // above the focus button, outside the card's rounded clip.
+  controls::Grid frame, notes_layer;
   controls::Border root;
   controls::Grid main, info, progress, controls_row, playback;
   controls::StackPanel titles, buttons, devices;
@@ -70,6 +77,12 @@ struct MediaStack::Card {
   controls::Slider slider;
   controls::Grid focus_content;
   controls::Image favicon;
+  std::unique_ptr<SpriteIcon> notes;
+  composition::Visual notes_visual{nullptr};
+  composition::CompositionScopedBatch notes_fade{nullptr};
+  winrt::event_token notes_fade_token{};
+  std::shared_ptr<int> notes_lifetime = std::make_shared<int>(0);
+  bool notes_shown = false;
   media::Brush progress_brush{nullptr};
   std::unique_ptr<IconView> screen;
   std::unique_ptr<NativeButton> pip, close, focus, previous, play, next, mute,
@@ -93,6 +106,9 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
   root.CornerRadius(UniformCorners(kMedia.card_radius));
   root.BorderThickness(UniformThickness(1));
   root.Child(main);
+  notes_layer.IsHitTestVisible(false);
+  frame.Children().Append(root);
+  frame.Children().Append(notes_layer);
   for (int row = 0; row < 3; ++row)
     AddRow(main, 0, xaml::GridUnitType::Auto);
 
@@ -164,6 +180,10 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
   focus_content.Children().Append(favicon);
   focus_content.Children().Append(screen->Root());
   focus->control.Content(focus_content);
+  focus_content.Width(kMedia.button_size);
+  focus_content.Height(kMedia.button_size);
+  screen->Root().HorizontalAlignment(xaml::HorizontalAlignment::Center);
+  screen->Root().VerticalAlignment(xaml::VerticalAlignment::Center);
   focus->control.Width(kMedia.button_size);
   focus->control.Height(kMedia.button_size);
   focus->control.Margin(UniformThickness(0));
@@ -204,8 +224,7 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
   controls::Grid::SetRow(controls_row, 2);
   main.Children().Append(controls_row);
 
-  // Seeks commit when a drag ends, like Zen's change event; keyboard and
-  // clicks commit at once.
+  // Seeks commit when a drag ends; keyboard and clicks commit at once.
   pressed = [this](auto&&, auto&&) { dragging = true; };
   released = [this, &stack](auto&&, auto&&) {
     if (!dragging)
@@ -234,7 +253,7 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
   tapped = root.Tapped(
       winrt::auto_revoke,
       [this](auto&&, const xaml::Input::TappedRoutedEventArgs& args) {
-        // Like Zen: anywhere but a button or the position row shows the tab.
+        // Anywhere but a button or the position row shows the tab.
         const auto source = args.OriginalSource();
         if (IsWithin(source, progress))
           return;
@@ -249,12 +268,105 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
 }
 
 MediaStack::Card::~Card() {
+  notes_lifetime.reset();
+  StopNotes();
   slider.RemoveHandler(xaml::UIElement::PointerPressedEvent(),
                        winrt::box_value(pressed));
   slider.RemoveHandler(xaml::UIElement::PointerReleasedEvent(),
                        winrt::box_value(released));
   slider.RemoveHandler(xaml::UIElement::PointerCaptureLostEvent(),
                        winrt::box_value(released));
+}
+
+void MediaStack::Card::StopNotes() noexcept try {
+  if (!notes)
+    return;
+  if (notes_fade) {
+    notes_fade.Completed(notes_fade_token);
+    notes_fade = nullptr;
+  }
+  if (notes_visual) {
+    notes_visual.StopAnimation(L"Opacity");
+    notes_visual.Opacity(0);
+    notes_visual.IsVisible(false);
+  }
+  if (notes_shown)
+    (void)notes->Loop(false, kMedia.note_loop_ms);
+  else
+    notes->ShowFrame(0);
+  notes_shown = false;
+} catch (...) {
+}
+
+void MediaStack::Card::ClearNotes() {
+  if (!notes)
+    return;
+  StopNotes();
+  std::uint32_t index = 0;
+  if (notes_layer.Children().IndexOf(notes->Root(), index))
+    notes_layer.Children().RemoveAt(index);
+  notes_visual = nullptr;
+  notes.reset();
+}
+
+void MediaStack::Card::UpdateNotes(bool visible, float scale) {
+  if (!visible) {
+    if (notes_shown || notes_fade)
+      StopNotes();
+    return;
+  }
+  const bool show = playing && !muted;
+  if (show) {
+    if (!notes) {
+      notes = std::make_unique<SpriteIcon>(Sprite::kPlaybackNotes,
+                                           kMedia.button_size);
+      // Sit on the focus button's square, then rise above it.
+      const auto& element = notes->Root();
+      element.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+      element.VerticalAlignment(xaml::VerticalAlignment::Bottom);
+      element.Margin({1.0 + kMedia.card_padding_inline, 0, 0,
+                      1.0 + kMedia.card_padding_block});
+      element.Translation(
+          {0, kMedia.button_size * kMedia.note_top_fraction, 0});
+      notes_layer.Children().Append(element);
+      notes_visual =
+          xaml::Hosting::ElementCompositionPreview::GetElementVisual(element);
+      notes_visual.Opacity(0);
+    }
+    const auto ink = context.brushes.text.Color();
+    notes->SetColors({}, Color::FromArgb(ink.A, ink.R, ink.G, ink.B), scale);
+  }
+  if (notes_shown == show)
+    return;
+  if (notes_fade) {
+    notes_fade.Completed(notes_fade_token);
+    notes_fade = nullptr;
+  }
+  notes_shown = show;
+  if (show) {
+    notes_visual.IsVisible(true);
+    (void)notes->Loop(true, kMedia.note_loop_ms);
+  }
+  const auto compositor = notes_visual.Compositor();
+  auto fade = compositor.CreateScalarKeyFrameAnimation();
+  fade.InsertExpressionKeyFrame(0, L"this.StartingValue");
+  fade.InsertKeyFrame(1, show ? 1.0f : 0.0f,
+                      Bezier(compositor, kMedia.note_fade_easing));
+  fade.Duration(Ms(kMedia.note_fade_ms));
+  if (!show) {
+    notes_fade = compositor.CreateScopedBatch(
+        composition::CompositionBatchTypes::Animation);
+    notes_fade_token =
+        notes_fade.Completed([this, weak = std::weak_ptr<int>(notes_lifetime)](
+                                 auto&& sender, auto&&) {
+          if (!weak.expired() && notes_fade == sender)
+            StopNotes();
+        });
+    notes_visual.StartAnimation(L"Opacity", fade);
+    notes_fade.End();
+  } else {
+    notes_visual.StartAnimation(L"Opacity", fade);
+  }
 }
 
 std::unique_ptr<NativeButton> MediaStack::Card::Button(
@@ -412,6 +524,17 @@ MediaStack::MediaStack(ViewContext& context) : context_(context) {
   root_.Spacing(kMedia.stack_gap);
   root_.VerticalAlignment(xaml::VerticalAlignment::Bottom);
   root_.Visibility(xaml::Visibility::Collapsed);
+  note_loaded_ = root_.Loaded(winrt::auto_revoke, [this](auto&&, auto&&) {
+    if (const auto root = root_.XamlRoot())
+      note_root_changed_ = root.Changed(
+          winrt::auto_revoke, [this](auto&&, auto&&) { UpdateNotes(); });
+    UpdateNotes();
+  });
+  note_unloaded_ = root_.Unloaded(winrt::auto_revoke, [this](auto&&, auto&&) {
+    note_root_changed_.revoke();
+    if (cards_[0])
+      cards_[0]->StopNotes();
+  });
   spacer_.Height(0);
   spacer_.IsHitTestVisible(false);
   toolbar_button_ = IconButton(
@@ -450,6 +573,12 @@ MediaStack::MediaStack(ViewContext& context) : context_(context) {
 }
 
 MediaStack::~MediaStack() {
+  notes_lifetime_.reset();
+  if (watching_note_motion_)
+    note_settings_.AnimationsEnabledChanged(note_motion_changed_);
+  note_root_changed_.revoke();
+  note_loaded_.revoke();
+  note_unloaded_.revoke();
   entered_.revoke();
   exited_.revoke();
   button_entered_.revoke();
@@ -469,6 +598,7 @@ MediaStack::~MediaStack() {
 }
 
 void MediaStack::Render(const ShellViewModel& vm) {
+  notes_active_ = vm.header.window_active;
   chrome_visible_ =
       horizontal_ ? vm.layout.toolbar_visible : vm.layout.sidebar_visible;
   const auto& cards = vm.library.media;
@@ -481,11 +611,13 @@ void MediaStack::Render(const ShellViewModel& vm) {
       cards_[slot] = std::make_unique<Card>(context_, *this);
       cards_[slot]->SetText(text_);
       // Older cards sit above newer ones: slot 0 is last, at the bottom.
-      root_.Children().InsertAt(0, cards_[slot]->root);
+      root_.Children().InsertAt(0, cards_[slot]->frame);
     }
     // Tab activation can change which cards are shown without changing the
     // retained session. Reconcile the stack, but leave unchanged card content
     // and slider resources alone.
+    if (cards_[slot]->id != cards[slot].id)
+      cards_[slot]->ClearNotes();
     if (cards_[slot]->id != cards[slot].id ||
         vm.changed.HasAny(Dirty::kLibrary | Dirty::kTabs | Dirty::kImages |
                           Dirty::kTheme | Dirty::kText | Dirty::kLayout))
@@ -494,8 +626,11 @@ void MediaStack::Render(const ShellViewModel& vm) {
     cards_[slot]->Reveal(expanded_, false);
   }
   for (std::size_t slot = 0; slot < cards_.size(); ++slot)
-    if (cards_[slot])
-      Show(cards_[slot]->root, slot < count);
+    if (cards_[slot]) {
+      Show(cards_[slot]->frame, slot < count);
+      if (slot >= count)
+        cards_[slot]->ClearNotes();
+    }
   shown_ = count;
   dropdown_allowed_ =
       vm.layout.toolbar_visible && !vm.library.open && !vm.command_bar.open;
@@ -530,7 +665,7 @@ void MediaStack::Render(const ShellViewModel& vm) {
   UpdateClock();
   if (appeared && !horizontal_ &&
       context_.motion.Enabled(context_.brushes.high_contrast())) {
-    // Zen's showMediaControls: rise 10px into place while fading in.
+    // Rise into place while fading in.
     const auto compositor =
         xaml::Media::CompositionTarget::GetCompositorForCurrentThread();
     auto fade = compositor.CreateScalarKeyFrameAnimation();
@@ -550,7 +685,7 @@ void MediaStack::Render(const ShellViewModel& vm) {
 }
 
 void MediaStack::SetCompact(bool compact) {
-  // Zen hides media controls while the sidebar is collapsed.
+  // Media controls stay hidden while the sidebar is collapsed.
   compact_ = compact;
   UpdateVisibility();
   if (compact && !horizontal_)
@@ -569,6 +704,54 @@ void MediaStack::UpdateVisibility() {
           : 0;
   if (spacer_.Height() != reserved)
     spacer_.Height(reserved);
+  UpdateNotes();
+}
+
+void MediaStack::WatchNoteMotion() noexcept try {
+  if (note_settings_)
+    return;
+  note_settings_ = winrt::Windows::UI::ViewManagement::UISettings();
+  notes_motion_ = note_settings_.AnimationsEnabled();
+  const auto queue = root_.DispatcherQueue();
+  const std::weak_ptr<int> weak = notes_lifetime_;
+  note_motion_changed_ = note_settings_.AnimationsEnabledChanged(
+      [this, queue, weak](auto&& sender, auto&&) {
+        const bool enabled = sender.AnimationsEnabled();
+        queue.TryEnqueue([this, weak, enabled] {
+          if (weak.expired())
+            return;
+          notes_motion_ = enabled;
+          UpdateNotes();
+        });
+      });
+  watching_note_motion_ = true;
+} catch (...) {
+  notes_motion_ = false;
+}
+
+void MediaStack::UpdateNotes() noexcept try {
+  if (!shown_)
+    return;
+  auto& card = *cards_[0];
+  const auto root = root_.XamlRoot();
+  const bool visible = notes_presented_ && notes_active_ && chrome_visible_ &&
+                       !notes_obscured_ && root && root.IsHostVisible() &&
+                       (horizontal_ ? notes_popup_opened_ : !compact_);
+  if (visible && card.playing && !card.muted && kTokens.motion.enabled)
+    WatchNoteMotion();
+  card.UpdateNotes(
+      visible && notes_motion_ && !context_.brushes.high_contrast(),
+      visible ? static_cast<float>(root.RasterizationScale()) : 1);
+} catch (...) {
+  if (cards_[0])
+    cards_[0]->StopNotes();
+}
+
+void MediaStack::SetPresented(bool presented) {
+  if (notes_presented_ != presented) {
+    notes_presented_ = presented;
+    UpdateNotes();
+  }
 }
 
 void MediaStack::SetHorizontal(bool horizontal, const controls::Grid& sidebar) {
@@ -593,9 +776,12 @@ void MediaStack::SetHorizontal(bool horizontal, const controls::Grid& sidebar) {
       dropdown_.Content(dropdown_scroll_);
       dropdown_closed_ = dropdown_.Closed(
           winrt::auto_revoke, [this](auto&&, auto&&) { DropdownClosed(); });
-      dropdown_opened_ = dropdown_.Opened(
-          winrt::auto_revoke,
-          [this](auto&&, auto&&) { RefreshDropdownBackground(); });
+      dropdown_opened_ =
+          dropdown_.Opened(winrt::auto_revoke, [this](auto&&, auto&&) {
+            notes_popup_opened_ = dropdown_open_;
+            RefreshDropdownBackground();
+            UpdateNotes();
+          });
       dropdown_sized_ = dropdown_scroll_.SizeChanged(
           winrt::auto_revoke,
           [this](auto&&, auto&&) { RefreshDropdownBackground(); });
@@ -748,6 +934,8 @@ void MediaStack::CloseDropdown() noexcept try {
   if (!dropdown_open_)
     return;
   dropdown_open_ = false;
+  notes_popup_opened_ = false;
+  UpdateNotes();
   dropdown_keyboard_ = false;
   closing_ = true;
   dropdown_entered_.revoke();
@@ -824,6 +1012,8 @@ void MediaStack::RefreshPointerHover() noexcept try {
 }
 
 void MediaStack::DropdownClosed() noexcept try {
+  notes_popup_opened_ = false;
+  UpdateNotes();
   const bool dismissed = !closing_;
   closing_ = false;
   if (horizontal_) {
@@ -847,6 +1037,8 @@ void MediaStack::DropdownClosed() noexcept try {
 }
 
 void MediaStack::SetObscured(bool obscured) {
+  notes_obscured_ = obscured;
+  UpdateNotes();
   if (obscured)
     Expand(false);
   if (!root_.OpacityTransition())
@@ -872,8 +1064,8 @@ void MediaStack::Expand(bool expanded) noexcept {
     return;
   try {
     expanded_ = expanded;
-    // Like Zen's card ::after bridge, the expanded stack's gaps must retain
-    // hover. Leave the collapsed stack's transformed-away area noninteractive.
+    // The expanded stack's gaps must retain hover. Leave the collapsed stack's
+    // transformed-away area noninteractive.
     root_.Background(expanded ? context_.brushes.transparent
                               : media::Brush{nullptr});
     const bool animate =
@@ -922,7 +1114,7 @@ void MediaStack::Restack(bool animate) {
   }
   const double height = CardHeight();
   for (std::size_t slot = 0; slot < shown_; ++slot) {
-    const auto& root = cards_[slot]->root;
+    const auto& root = cards_[slot]->frame;
     // Collapsed, each card sits on the front card's spot, peeking out above
     // it; expanded, each takes its own place in the column.
     const float level = expanded_

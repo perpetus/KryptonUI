@@ -20,6 +20,9 @@ class AppearanceSettings {
   [[nodiscard]] const controls::StackPanel& Root() const noexcept {
     return root_;
   }
+  [[nodiscard]] const controls::StackPanel& TabBehaviorRoot() const noexcept {
+    return tab_behavior_;
+  }
   bool Focus(UiText key);
   void InvalidateText() noexcept { text_ready_ = false; }
 
@@ -31,6 +34,8 @@ class AppearanceSettings {
   struct SettingRow {
     controls::Grid grid{nullptr};
     controls::TextBlock label{nullptr};
+    controls::StackPanel labels{nullptr};
+    controls::TextBlock detail{nullptr};
     xaml::FrameworkElement control{nullptr};
     xaml::FrameworkElement input{nullptr};
     bool stacked = false;
@@ -50,16 +55,37 @@ class AppearanceSettings {
     controls::Primitives::ToggleButton::Checked_revoker checked;
   };
   controls::TextBlock Text(UiText key, bool heading = false);
-  controls::Grid Row(UiText key, const xaml::UIElement& control);
+  controls::Grid Row(UiText key,
+                     const xaml::UIElement& control,
+                     UiText description = UiText::kCount);
   void BuildLayouts(bool horizontal, controls::Grid group);
-  void ReflowLayouts(float available);
   void ReflowRows();
   ViewContext& context_;
   const SettingsStyle& style_;
-  std::array<controls::StackPanel, 4> sections_, groups_;
-  controls::StackPanel root_;
+  enum Section {
+    kTheme,
+    kLayout,
+    kSidebar,
+    kAddress,
+    kTabs,
+    kWindow,
+    kTabPreviews,
+    kSectionCount
+  };
+  std::array<controls::StackPanel, kSectionCount> sections_, groups_;
+  controls::StackPanel root_, frameless_, tab_behavior_, behavior_rows_;
+  controls::TextBlock pin_top_detail_{nullptr},
+      frameless_margins_detail_{nullptr};
   controls::ComboBox scheme_, material_, icon_pack_, search_bar_, new_tab_,
-      middle_click_;
+      middle_click_, page_margins_, window_material_;
+  std::array<controls::ComboBoxItem, 4> window_material_choices_{
+      nullptr, nullptr, nullptr, nullptr};
+  controls::Primitives::Selector::SelectionChanged_revoker
+      window_material_changed_;
+  std::array<controls::ComboBoxItem, 3> page_margin_choices_{nullptr, nullptr,
+                                                             nullptr};
+  controls::Primitives::Selector::SelectionChanged_revoker
+      page_margins_changed_;
   controls::Grid middle_click_row_{nullptr};
   controls::Primitives::Selector::SelectionChanged_revoker
       middle_click_changed_;
@@ -77,7 +103,7 @@ class AppearanceSettings {
       new_tab_changed_;
   controls::Grid horizontal_, vertical_, sidebar_width_row_;
   controls::NumberBox sidebar_width_;
-  controls::ToggleSwitch hover_images_, hover_memory_,
+  controls::ToggleSwitch hover_images_, hover_memory_, address_glow_,
       search_bar_menu_backdrop_;
   std::vector<LabelEntry> labels_;
   std::vector<SettingRow> rows_;
@@ -88,14 +114,11 @@ class AppearanceSettings {
                                                    nullptr, nullptr};
   std::array<controls::ComboBoxItem, kIconPackCount> icon_packs_{
       nullptr, nullptr, nullptr, nullptr, nullptr};
-  float layout_slot_width_ = 0;
-  std::size_t layout_columns_ = 0;
   bool reconciling_ = false, reflowing_rows_ = false, text_ready_ = false;
   controls::Primitives::Selector::SelectionChanged_revoker scheme_changed_,
       material_changed_, icon_pack_changed_;
   controls::NumberBox::ValueChanged_revoker width_changed_;
   controls::ToggleSwitch::Toggled_revoker images_changed_, memory_changed_,
-      search_bar_backdrop_changed_;
-  xaml::FrameworkElement::SizeChanged_revoker layouts_sized_;
+      search_bar_backdrop_changed_, glow_changed_;
 };
 }  // namespace kr::win

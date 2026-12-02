@@ -1,6 +1,7 @@
 #pragma once
 
 #include <winrt/Microsoft.UI.Dispatching.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include <array>
 #include <chrono>
@@ -12,12 +13,12 @@
 
 namespace kr::win {
 
-// Zen's sidebar media controls (ZenMediaController.mjs): one card per media
-// session or capture, newest in front, older ones peeking above it. Hovering
-// fans the stack out and reveals each card's title and position. Cards are
-// created on first use and reused; the position clock ticks only while the
-// stack is expanded and something plays. Horizontal layouts reuse the same
-// cards in a transient dropdown beneath the media toolbar button.
+// The sidebar media controls: one card per media session or capture, newest in
+// front, older ones peeking above it. Hovering fans the stack out and reveals
+// each card's title and position. Cards are created on first use and reused;
+// the position clock ticks only while the stack is expanded and something
+// plays. Horizontal layouts reuse the same cards in a transient dropdown
+// beneath the media toolbar button.
 class MediaStack {
  public:
   explicit MediaStack(ViewContext& context);
@@ -29,6 +30,7 @@ class MediaStack {
   void SetCompact(bool compact);
   void SetHorizontal(bool horizontal, const controls::Grid& sidebar);
   void SetObscured(bool obscured);
+  void SetPresented(bool presented);
   void SetText(UiTextView text);
   void RefreshPointerHover() noexcept;
   void DismissHover() noexcept;
@@ -54,6 +56,8 @@ class MediaStack {
   void Tick();
   void UpdateClock();
   void UpdateVisibility();
+  void UpdateNotes() noexcept;
+  void WatchNoteMotion() noexcept;
   void OpenDropdown(bool keyboard = false,
                     bool explicit_request = false) noexcept;
   void CloseDropdown() noexcept;
@@ -81,6 +85,15 @@ class MediaStack {
   std::array<std::unique_ptr<Card>, 3> cards_;  // front first
   std::size_t shown_ = 0;
   bool expanded_ = false, compact_ = false;
+  bool notes_presented_ = true, notes_active_ = false, notes_obscured_ = false,
+       notes_popup_opened_ = false, notes_motion_ = false;
+  std::shared_ptr<int> notes_lifetime_ = std::make_shared<int>(0);
+  winrt::Windows::UI::ViewManagement::UISettings note_settings_{nullptr};
+  winrt::event_token note_motion_changed_{};
+  bool watching_note_motion_ = false;
+  xaml::XamlRoot::Changed_revoker note_root_changed_;
+  xaml::FrameworkElement::Loaded_revoker note_loaded_;
+  xaml::FrameworkElement::Unloaded_revoker note_unloaded_;
   UiTextView text_;
   winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer clock_{nullptr};
   winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer close_timer_{nullptr};

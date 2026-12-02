@@ -248,6 +248,23 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
         callback(KR_WINDOW_CLOSE);
     });
   };
+  table_.dismiss_quick_window_notice = [](void* self,
+                                          KrDownloadId download) noexcept {
+    auto& mock = Self(self);
+    AtBoundary([&] {
+      if (download) {
+        if (KR_HAS_SLOT(&mock.ui_, KrShellUI, remove_download) &&
+            mock.ui_.remove_download)
+          mock.ui_.remove_download(mock.ui_.self, download);
+      } else {
+        mock.quick_intro_dismissed_ = true;
+        mock.PushQuickWindowInfo();
+      }
+    });
+  };
+  // The fixture has no automatically opened Glance prompt.
+  table_.answer_glance_prompt = [](void*, bool) noexcept {};
+  // The fixture has no on-disk download file to hand to the OS.
   table_.request_shortcuts = [](void* self) noexcept {
     static_cast<MockBrowser*>(self)->PushShortcuts();
   };
@@ -647,7 +664,7 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
     AtBoundary([&] {
       MockBrowser& mock = Self(self);
       if (prefs && KR_HAS_FIELD(prefs, KrLayoutPrefs, sidebar_width)) {
-        // Preserve all flag bits, including opt-in workspace swipe gestures.
+        // Preserve all flag bits, including the selected page margins.
         mock.options_.appearance.layout_flags = prefs->flags;
         mock.options_.appearance.sidebar_width = prefs->sidebar_width;
         mock.AppearanceChanged();
@@ -694,6 +711,14 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
       mock.options_.appearance.scheme =
           static_cast<ThemeScheme>(prefs->color_scheme);
       mock.options_.appearance.menu_material = prefs->menu_material;
+      mock.options_.appearance.window_material =
+          KR_HAS_FIELD(prefs, KrAppearancePrefs, window_material) &&
+                  prefs->window_material <= KR_WINDOW_MATERIAL_ACRYLIC
+              ? prefs->window_material
+              : std::uint32_t{KR_WINDOW_MATERIAL_SOLID};
+      if (KR_HAS_FIELD(prefs, KrAppearancePrefs, browser_icon) &&
+          prefs->browser_icon <= KR_BROWSER_ICON_COSMIC_GALAXY)
+        mock.options_.appearance.browser_icon = prefs->browser_icon;
       mock.options_.appearance.appearance_flags =
           prefs->flags &
           (KR_APPEARANCE_HIDE_HOVER_IMAGES | KR_APPEARANCE_HIDE_HOVER_MEMORY |
@@ -701,7 +726,8 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
            KR_APPEARANCE_SEARCH_BAR_FLOATING_ON_TYPE |
            KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP | KR_APPEARANCE_NEW_TAB_PAGE |
            KR_APPEARANCE_SWITCHER_AWAKE_ONLY |
-           KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS | KR_APPEARANCE_HIDE_SHADOWS);
+           KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS | KR_APPEARANCE_HIDE_SHADOWS |
+           KR_APPEARANCE_HIDE_ADDRESS_GLOW);
       if (KR_HAS_FIELD(prefs, KrAppearancePrefs, icon_pack) &&
           prefs->icon_pack <= KR_ICON_PACK_RADIX)
         mock.options_.appearance.icon_pack =
@@ -935,6 +961,23 @@ void MockBrowser::PushSpaces() const {
   ui_.set_spaces(ui_.self, spaces.data(), spaces.size(), sizeof(KrSpace),
                  active_space_);
   PushSpaceProfiles();
+  PushQuickWindowInfo();
+}
+
+void MockBrowser::PushQuickWindowInfo() const {
+  if (!attached_ || !KR_HAS_SLOT(&ui_, KrShellUI, set_quick_window_info) ||
+      !ui_.set_quick_window_info)
+    return;
+  const KrQuickWindowInfo info{.struct_size = sizeof(KrQuickWindowInfo),
+                               .space = active_space_,
+                               .space_short_name = {},
+                               .promote_shortcut = {},
+                               .close_shortcut = {},
+                               .show_intro = !quick_intro_dismissed_,
+                               .profile_name = {},
+                               .profile_glyph = {},
+                               .address_only = false};
+  ui_.set_quick_window_info(ui_.self, &info);
 }
 
 void MockBrowser::PushNav() const {
@@ -1234,7 +1277,8 @@ void MockBrowser::ApplyAppearance(const AppearancePrefs& preferences) {
 }
 
 void MockBrowser::ToggleCompactMode() {
-  options_.appearance.layout_flags ^= KR_LAYOUT_COMPACT_MODE;
+  options_.appearance.layout_flags ^=
+      KR_LAYOUT_COMPACT_MODE | KR_LAYOUT_FRAMELESS_MODE;
   AppearanceChanged();
 }
 
@@ -1773,6 +1817,8 @@ void MockBrowser::ShowMenu(std::uint32_t request_id,
         ui_.show_tab_rename_editor)
       menus[kRoot].insert(menus[kRoot].begin() + 3,
                           command(kCmdRenameTab, "Rename Tab"));
+  } else if (kind == KR_MENU_QUICK_WINDOW_SPACES) {
+    menus[kRoot] = menus[kSpaces];
   } else if (kind == KR_MENU_THEME) {
     menus[kRoot] = menus[kTheme];
   } else if (kind == KR_MENU_SETTINGS) {

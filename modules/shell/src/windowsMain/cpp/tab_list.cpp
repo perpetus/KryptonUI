@@ -50,7 +50,8 @@ bool OnRowButton(const IInspectable& source, const Grid& row) {
   for (auto element = source.try_as<xaml::DependencyObject>();
        element && element != row;
        element = media::VisualTreeHelper::GetParent(element)) {
-    if (element.try_as<controls::Primitives::ButtonBase>())
+    if (element.try_as<controls::Primitives::ButtonBase>() ||
+        element.try_as<controls::TextBox>())
       return true;
   }
   return false;
@@ -114,22 +115,108 @@ void TabList::EnsureTabRenameEditor() {
       winrt::auto_revoke, [this](auto&&, auto&&) { SubmitTabRename({}); });
 }
 
-void TabList::ShowTabRenameEditor(TabId tab,
+void TabList::EnsureInlineTabRenameEditor() {
+  if (inline_rename_)
+    return;
+  inline_rename_ = TextBox();
+  inline_rename_.MinWidth(0);
+  inline_rename_.MinHeight(0);
+  inline_rename_.Padding(UniformThickness(kTokens.tab_rename.inline_padding));
+  inline_rename_.VerticalAlignment(xaml::VerticalAlignment::Center);
+  inline_rename_.UseSystemFocusVisuals(false);
+  inline_rename_.IsSpellCheckEnabled(false);
+  inline_rename_.Template(xaml::Markup::XamlReader::Load(LR"(
+    <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     TargetType="TextBox">
+      <ScrollViewer x:Name="ContentElement" IsTabStop="False"
+                    HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                    VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                    Padding="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}" />
+    </ControlTemplate>)")
+                              .as<controls::ControlTemplate>());
+  Accessible(inline_rename_, rename_text_[0]);
+  const std::weak_ptr<int> weak = lifetime_;
+  inline_rename_lost_focus_ = inline_rename_.LostFocus(
+      winrt::auto_revoke, [this, weak](auto&&, auto&&) {
+        if (weak.expired() || !inline_rename_host_)
+          return;
+        if (const auto root = inline_rename_.XamlRoot();
+            !root || xaml::Input::FocusManager::GetFocusedElement(root) !=
+                         inline_rename_)
+          CloseTabRenameEditor();
+      });
+  inline_rename_key_ = inline_rename_.PreviewKeyDown(
+      winrt::auto_revoke,
+      [this](auto&&, const xaml::Input::KeyRoutedEventArgs& args) {
+        if (!inline_rename_host_ || inline_rename_composing_)
+          return;
+        if (args.Key() == VirtualKey::Enter) {
+          args.Handled(true);
+          SubmitTabRename(winrt::to_string(inline_rename_.Text()));
+        } else if (args.Key() == VirtualKey::Escape) {
+          args.Handled(true);
+          CloseTabRenameEditor();
+        }
+      });
+  inline_rename_right_tap_ = inline_rename_.RightTapped(
+      winrt::auto_revoke, [](auto&&, const auto& args) { args.Handled(true); });
+  inline_composition_started_ = inline_rename_.TextCompositionStarted(
+      winrt::auto_revoke,
+      [this](auto&&, auto&&) { inline_rename_composing_ = true; });
+  inline_composition_ended_ = inline_rename_.TextCompositionEnded(
+      winrt::auto_revoke,
+      [this](auto&&, auto&&) { inline_rename_composing_ = false; });
+}
+
+bool TabList::ShowTabRenameEditor(TabId tab,
                                   TabId anchor_id,
                                   std::string_view title) {
   const auto anchor = TabRenameAnchor(anchor_id);
   if (rename_open_ || !anchor || !anchor.IsLoaded() ||
       context_.bounds(anchor).empty() || !context_.delegate.OnTabRequested(tab))
-    return;
-  EnsureTabRenameEditor();
-  rename_title_.Text(winrt::to_hstring(title));
-  rename_reset_.IsEnabled(!title.empty());
-  rename_error_.Visibility(Visibility::Collapsed);
+    return false;
   rename_anchor_unloaded_ = anchor.Unloaded(
       winrt::auto_revoke, [this](auto&&, auto&&) { CloseTabRenameEditor(); });
   rename_tab_ = tab;
   rename_anchor_ = anchor_id;
   rename_open_ = true;
+  const auto record = records_.find(anchor_id);
+  if (record != records_.end() && record->second.row &&
+      record->second.row->title.Visibility() == Visibility::Visible) {
+    auto& row = *record->second.row;
+    try {
+      EnsureInlineTabRenameEditor();
+      inline_rename_.FontFamily(row.title.FontFamily());
+      inline_rename_.FontSize(row.title.FontSize());
+      inline_rename_.FontWeight(row.title.FontWeight());
+      inline_rename_.Foreground(row.title.Foreground());
+      inline_rename_.Margin(row.title.Margin());
+      inline_rename_.Text(title.empty() ? row.title.Text()
+                                        : winrt::to_hstring(title));
+      SetToolTip(inline_rename_, {});
+      Grid::SetColumn(inline_rename_, Grid::GetColumn(row.title));
+      Grid::SetColumnSpan(inline_rename_, Grid::GetColumnSpan(row.title));
+      inline_rename_host_ = row.grid;
+      inline_rename_label_ = row.title;
+      inline_rename_host_.Children().Append(inline_rename_);
+      inline_rename_label_.Visibility(Visibility::Collapsed);
+      if (inline_rename_.Focus(xaml::FocusState::Programmatic) &&
+          inline_rename_host_) {
+        inline_rename_.SelectAll();
+        return true;
+      }
+      CloseTabRenameEditor();
+      return false;
+    } catch (...) {
+      CloseTabRenameEditor();
+      throw;
+    }
+  }
+  EnsureTabRenameEditor();
+  rename_title_.Text(winrt::to_hstring(title));
+  rename_reset_.IsEnabled(!title.empty());
+  rename_error_.Visibility(Visibility::Collapsed);
   try {
     rename_editor_.ShowAt(anchor);
   } catch (...) {
@@ -139,6 +226,7 @@ void TabList::ShowTabRenameEditor(TabId tab,
     rename_anchor_ = {};
     throw;
   }
+  return true;
 }
 
 void TabList::CloseTabRenameEditor() noexcept {
@@ -147,8 +235,33 @@ void TabList::CloseTabRenameEditor() noexcept {
   rename_tab_ = {};
   rename_anchor_ = {};
   rename_anchor_unloaded_.revoke();
+  if (auto host = std::exchange(inline_rename_host_, nullptr)) {
+    bool owned_focus = false;
+    try {
+      if (const auto root = inline_rename_.XamlRoot())
+        owned_focus = xaml::Input::FocusManager::GetFocusedElement(root) ==
+                      inline_rename_;
+      auto label = std::exchange(inline_rename_label_, nullptr);
+      std::uint32_t index = 0;
+      if (host.Children().IndexOf(inline_rename_, index))
+        host.Children().RemoveAt(index);
+      label.Visibility(Visibility::Visible);
+    } catch (...) {
+    }
+    inline_rename_composing_ = false;
+    rename_open_ = false;
+    if (lifetime_) {
+      if (owned_focus)
+        context_.inline_tab_rename_ended();
+      context_.hover_changed();
+    }
+    return;
+  }
   try {
-    rename_editor_.Hide();
+    if (rename_editor_)
+      rename_editor_.Hide();
+    else
+      rename_open_ = false;
   } catch (...) {
     rename_open_ = false;
   }
@@ -159,6 +272,8 @@ void TabList::SubmitTabRename(std::string_view title) {
     return;
   if (context_.delegate.OnTabRenameSubmitted(rename_tab_, title))
     CloseTabRenameEditor();
+  else if (inline_rename_host_)
+    SetToolTip(inline_rename_, rename_text_[3]);
   else
     rename_error_.Visibility(Visibility::Visible);
 }
@@ -177,6 +292,13 @@ TabList::~TabList() {
 }
 
 void TabList::Render(const ShellViewModel& vm) {
+  const auto& single = kTokens.single_sidebar;
+  const auto padding =
+      vm.layout.toolbar_layout == ToolbarLayout::kSingle
+          ? Thickness{0, single.essentials_top, 0, single.essentials_bottom}
+          : UniformThickness(0);
+  if (favorites_.Root().Padding() != padding)
+    favorites_.Root().Padding(padding);
   folder_theme_ = vm.theme;
   const bool gray_sleeping =
       vm.gray_sleeping_tabs && !context_.brushes.high_contrast();
@@ -510,8 +632,20 @@ void TabList::SetListHovered(bool hovered) {
   UpdateClears();
 }
 
-void TabList::CancelPointerInteraction() {
-  CancelRenameGesture();
+void TabList::CancelRenameGesture() noexcept {
+  const auto press = std::exchange(rename_press_, {});
+  if (press.phase == RenamePressPhase::kArmed)
+    context_.tab_rename_trace(ShellView::TabRenameTrace::kGestureCanceled);
+}
+
+void TabList::CancelArmedRename() noexcept {
+  if (rename_press_.phase != RenamePressPhase::kPressed)
+    CancelRenameGesture();
+}
+
+void TabList::CancelPointerInteraction(bool cancel_rename) {
+  if (cancel_rename)
+    CancelRenameGesture();
   for (const auto& [key, row] : rows_)
     row->middle_target = {};
 }
@@ -557,8 +691,9 @@ void TabList::SizeHorizontalRow(TabRow& row) {
   // Rows in one container touch; containers and loose tabs keep their gaps.
   // Horizontal hit targets span the strip's height, so a maximized tab can
   // be clicked at the screen's top edge.
+  const auto inset = narrow_rail_ ? 0.0f : s.tab_inset;
   const Thickness margin =
-      !horizontal_ ? Thickness{s.tab_inset, s.tab_gap, s.tab_inset, s.tab_gap}
+      !horizontal_ ? Thickness{inset, s.tab_gap, inset, s.tab_gap}
       : grouped    ? Thickness{row.slot.first ? h.group_gap : 0.0f, 0,
                                row.slot.last ? h.group_gap : 0.0f, 0}
                    : Thickness{s.tab_inset, 0, s.tab_inset, 0};
@@ -567,10 +702,11 @@ void TabList::SizeHorizontalRow(TabRow& row) {
   const double strip = tabs_.ActualHeight();
   const double pad = grouped ? h.group_padding : 0.0;
   const double pill =
-      !horizontal_ ? s.tab_height
-                   : std::max(0.0, static_cast<double>(HorizontalTabHeight(
-                                       static_cast<float>(strip))) -
-                                       2 * pad);
+      !horizontal_
+          ? (narrow_rail_ ? kTokens.sidebar.narrow_rail_tile : s.tab_height)
+          : std::max(0.0, static_cast<double>(
+                              HorizontalTabHeight(static_cast<float>(strip))) -
+                              2 * pad);
   const auto show = [](const xaml::UIElement& element, bool visible) {
     const auto value = visible ? Visibility::Visible : Visibility::Collapsed;
     if (element.Visibility() != value)
@@ -682,10 +818,10 @@ void TabList::EnsureFlares(TabRow& row) {
   }
 }
 
-void TabList::SetAttachedActive(bool attached) {
-  if (attached_active_ == attached)
+void TabList::SetAttachedActive(TabLayout layout) {
+  if (attachment_layout_ == layout)
     return;
-  attached_active_ = attached;
+  attachment_layout_ = layout;
   for (auto& [id, record] : records_)
     if (record.row && record.row->data.active)
       UpdateTabRow(record, false);
@@ -796,10 +932,18 @@ void TabList::LayoutHorizontalRows() {
   }
 }
 
-void TabList::SetIconOnly(bool icons) {
-  if (icon_only_ == icons)
+void TabList::SetIconOnly(bool icons, bool narrow) {
+  if (icon_only_ == icons && narrow_rail_ == narrow)
     return;
   icon_only_ = icons;
+  narrow_rail_ = narrow;
+  if (new_tab_item_) {
+    const auto& s = kTokens.spacing;
+    const auto inset = narrow ? 0.0f : s.tab_inset;
+    new_tab_item_.Height(narrow ? kTokens.sidebar.narrow_rail_tile
+                                : s.tab_height);
+    new_tab_item_.Margin({inset, s.tab_gap, inset, s.tab_gap});
+  }
   for (auto& [id, record] : folder_records_) {
     if (record.row) {
       record.row->configured = false;
@@ -826,6 +970,8 @@ void TabList::SetText(UiTextView text) {
     rename_reset_.Content(winrt::box_value(rename_text_[2]));
     rename_error_.Text(rename_text_[3]);
   }
+  if (inline_rename_)
+    Accessible(inline_rename_, rename_text_[0]);
   picker_labels_ = {NativeText(UiText::kWorkspaceGlyph, text),
                     NativeText(UiText::kWorkspaceChooseIcon, text),
                     NativeText(UiText::kWorkspaceSearchIcons, text),
@@ -1281,15 +1427,22 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
       winrt::auto_revoke,
       [this, native = &row](
           auto&&, const xaml::Input::DoubleTappedRoutedEventArgs& args) {
-        if (!double_rename_ready_ || primary_rename_tap_ != native->id ||
-            !native->id || native->data.essential || IsDragging() ||
+        // WinUI recognizes the double tap across pointer release and capture
+        // transitions. Confirm its button and row using the current press.
+        if (!native->id || rename_press_.tab != native->id ||
+            native->data.essential || IsDragging() ||
             args.PointerDeviceType() != PointerDeviceType::Mouse ||
             OnRowButton(args.OriginalSource(), native->hit_target))
           return;
-        CancelRenameGesture();
-        CancelDrag();
         args.Handled(true);
-        context_.delegate.OnTabRenameRequested(native->id);
+        if (rename_press_.phase == RenamePressPhase::kReleased) {
+          rename_press_ = {};
+          context_.delegate.OnTabRenameRequested(native->id);
+        } else {
+          rename_press_.phase = RenamePressPhase::kArmed;
+          context_.tab_rename_trace(
+              ShellView::TabRenameTrace::kAwaitingRelease);
+        }
       });
   row.pressed = row.hit_target.PointerPressed(
       winrt::auto_revoke,
@@ -1307,8 +1460,12 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
             !buttons.IsRightButtonPressed() &&
             !buttons.IsMiddleButtonPressed() &&
             !OnRowButton(args.OriginalSource(), native->hit_target)) {
-          double_rename_ready_ = primary_rename_tap_ == native->id;
-          primary_rename_tap_ = native->id;
+          if (!native->data.essential) {
+            const auto origin = args.GetCurrentPoint(tabs_).Position();
+            rename_press_ = {
+                native->id, args.Pointer().PointerId(), {origin.X, origin.Y}};
+            context_.tab_rename_trace(ShellView::TabRenameTrace::kArmed);
+          }
         } else {
           CancelRenameGesture();
         }
@@ -1347,7 +1504,13 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
       [native = &row](auto&&, auto&&) { native->middle_target = {}; });
   row.canceled = row.hit_target.PointerCanceled(
       winrt::auto_revoke,
-      [native = &row](auto&&, auto&&) { native->middle_target = {}; });
+      [this, native = &row](auto&&,
+                            const xaml::Input::PointerRoutedEventArgs& args) {
+        native->middle_target = {};
+        if (rename_press_.tab == native->id &&
+            rename_press_.pointer == args.Pointer().PointerId())
+          CancelRenameGesture();
+      });
   row.entered = row.hit_target.PointerEntered(
       winrt::auto_revoke,
       [this, native = &row](auto&&, auto&&) { SetHovered(*native, true); });
@@ -1416,6 +1579,9 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
       data.active ? context_.brushes.text : context_.brushes.chrome_text;
   if (row.title.Foreground() != foreground)
     row.title.Foreground(foreground);
+  if (inline_rename_label_ == row.title &&
+      inline_rename_.Foreground() != foreground)
+    inline_rename_.Foreground(foreground);
   if (row.title.Text() != data.native_title) {
     row.title.Text(data.native_title);
     Accessible(row.background, data.native_title);
@@ -1531,8 +1697,11 @@ void TabList::ApplyRowContent(TabRow& row) {
                              ? Thickness{kTokens.spacing.tab_padding, 0,
                                          kTokens.spacing.tab_padding, 0}
                              : Thickness{inset, 0, 0, 0});
-  row.title.Visibility(content.centered ? Visibility::Collapsed
-                                        : Visibility::Visible);
+  if (content.centered && inline_rename_host_ == row.grid)
+    CloseTabRenameEditor();
+  row.title.Visibility(content.centered || inline_rename_host_ == row.grid
+                           ? Visibility::Collapsed
+                           : Visibility::Visible);
   UpdatePinnedReset(row, !content.centered && !row.folder &&
                              data.away_from_pin &&
                              context_.delegate.CanResetPinnedTabs());
@@ -1691,9 +1860,13 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
     append_folders();
     append(vm.pinned, pinned_header_);
     desired_.push_back(today_header_);
-    if (new_tab_item_ && vm.layout.tabs == TabLayout::kVertical)
+    const bool show_new =
+        new_tab_item_ && vm.layout.tabs == TabLayout::kVertical;
+    if (show_new && !narrow_rail_)
       desired_.push_back(new_tab_item_);
     append(vm.today, nullptr);
+    if (show_new && narrow_rail_)
+      desired_.push_back(new_tab_item_);
   }
   const bool order_changed = displayed_.size() != desired_.size() ||
                              !std::equal(displayed_.begin(), displayed_.end(),

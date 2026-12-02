@@ -22,7 +22,8 @@ struct PopupExtent {
     Rect anchor,
     PopupExtent desired,
     bool right_aligned,
-    const design::Tokens& tokens = design::kTokens) noexcept;
+    const design::Tokens& tokens = design::kTokens,
+    bool allow_anchor_overlap = false) noexcept;
 
 // Site tools start below the trigger with one panel gap toward the inline end.
 [[nodiscard]] Rect PlaceSiteToolsPopup(

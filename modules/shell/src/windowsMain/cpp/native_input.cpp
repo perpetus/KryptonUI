@@ -3,10 +3,27 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace kr::win {
+namespace {
+bool HasWindowClass(HWND window, std::wstring_view expected) noexcept {
+  wchar_t name[64]{};
+  const auto length = GetClassNameW(window, name, ARRAYSIZE(name));
+  return length > 0 &&
+         std::wstring_view(name, static_cast<std::size_t>(length)) == expected;
+}
+}  // namespace
+
+HWND FindSdkCaptionControls(HWND parent) noexcept {
+  for (HWND child = GetWindow(parent, GW_CHILD); child;
+       child = GetWindow(child, GW_HWNDNEXT))
+    if (HasWindowClass(child, L"ReunionWindowingCaptionControls"))
+      return child;
+  return nullptr;
+}
 
 // DesktopWindowXamlSource registers for its parent's caption input even when
 // its own island is hidden. Sharing the browser's parent lets each island
@@ -57,10 +74,23 @@ class IslandInputHost {
   IslandInputHost& operator=(const IslandInputHost&) = delete;
 
   [[nodiscard]] HWND Window() const noexcept { return window_; }
-  void Raise() const noexcept {
-    if (window_ && GetWindow(window_, GW_HWNDPREV))
-      SetWindowPos(window_, HWND_TOP, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  HWND Raise() const noexcept {
+    if (!window_ || !parent_)
+      return nullptr;
+    // Keep the SDK's sibling caption input and visuals above the common
+    // island host. Raising content within the host is still independent.
+    HWND after = HWND_TOP;
+    for (HWND child = GetWindow(parent_, GW_CHILD); child;
+         child = GetWindow(child, GW_HWNDNEXT)) {
+      if (HasWindowClass(child, L"InputNonClientPointerSource") ||
+          HasWindowClass(child, L"ReunionWindowingCaptionControls"))
+        after = child;
+    }
+    if (GetWindow(window_, GW_HWNDPREV) == after ||
+        !SetWindowPos(window_, after, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+      return nullptr;
+    return window_;
   }
   [[nodiscard]] static Result<std::shared_ptr<IslandInputHost>> Acquire(
       HWND parent) {
@@ -133,6 +163,10 @@ bool WithinOwnedWindow(HWND owner, HWND window) noexcept {
 }
 }  // namespace
 
+bool NativeInputRoot::Owns(HWND candidate) const noexcept {
+  return WithinOwnedWindow(window, candidate);
+}
+
 NativeInputTarget::~NativeInputTarget() {
   Reset();
 }
@@ -147,9 +181,8 @@ Result<HWND> NativeInputTarget::IslandParent(HWND browser) {
   return island_host_->Window();
 }
 
-void NativeInputTarget::Raise() const noexcept {
-  if (island_host_)
-    island_host_->Raise();
+HWND NativeInputTarget::Raise() const noexcept {
+  return island_host_ ? island_host_->Raise() : nullptr;
 }
 
 Result<void> NativeInputTarget::Initialize(

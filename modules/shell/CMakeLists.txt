@@ -166,13 +166,18 @@ target_compile_definitions(kr_shell_common PRIVATE KR_UI_BUILDING)
 
 if(KR_PLATFORM STREQUAL "windows")
   enable_language(RC)
+  set(KR_DEFAULT_ICON_PREVIEW "${PROJECT_SOURCE_DIR}/assets/krypton.png")
+  set(KR_BROWSER_ICON_PREVIEWS "${PROJECT_SOURCE_DIR}/design/browser-icons")
+  file(GLOB kr_browser_icon_previews CONFIGURE_DEPENDS "${KR_BROWSER_ICON_PREVIEWS}/*.png")
   configure_file("src/windowsMain/resources/krypton_ui.rc.in"
                  "${CMAKE_CURRENT_BINARY_DIR}/krypton_ui.rc" @ONLY)
+  set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/krypton_ui.rc"
+    PROPERTIES OBJECT_DEPENDS "${KR_DEFAULT_ICON_PREVIEW};${kr_browser_icon_previews}")
   target_sources(kr_shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/krypton_ui.rc")
   include(KryptonGlass)
   include(KryptonTheme)
   target_link_libraries(kr_shell PRIVATE kr::WindowsAppSDK dwmapi comctl32
-                        shlwapi shcore d2d1 d3d11 dxgi)
+    shlwapi shcore d2d1 d3d11 dxgi windowscodecs)
   # Loaded by path at runtime, from the module's own folder.
   add_custom_command(TARGET kr_shell POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different

@@ -80,6 +80,15 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
       AddColumn(root_, 1, xaml::GridUnitType::Star);
     columns_ = columns;
   }
+  const bool narrow = vm.layout.narrow_sidebar_rail;
+  const bool resize = narrow != narrow_rail_;
+  if (resize) {
+    narrow_rail_ = narrow;
+    row_height_ = narrow ? kTokens.sidebar.narrow_rail_tile
+                         : kTokens.spacing.favorite_height;
+    for (const auto& row : root_.RowDefinitions())
+      row.Height({row_height_, xaml::GridUnitType::Pixel});
+  }
   LayoutRows();
   ++generation_;
   std::size_t index = 0;
@@ -141,10 +150,7 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
           xaml::HorizontalAlignment::Center);
       tile.button->control.VerticalContentAlignment(
           xaml::VerticalAlignment::Center);
-      tile.button->control.Height(kTokens.spacing.favorite_height);
       tile.button->control.Margin(UniformThickness(0));
-      tile.button->control.CornerRadius(
-          UniformCorners(kTokens.radius.favorite));
       tile.button->control.Resources().Insert(
           winrt::box_value(L"ButtonBackgroundPointerOver"),
           context_.brushes.favorite_hover);
@@ -158,6 +164,11 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
           });
       tile.preview =
           std::make_unique<TabHoverCard>(context_, tile.button->control);
+    }
+    if (inserted || resize) {
+      tile.button->control.Height(row_height_);
+      tile.button->control.CornerRadius(UniformCorners(
+          narrow ? kTokens.radius.tab : kTokens.radius.favorite));
     }
     if (inserted || reflow || tile.index != index) {
       Grid::SetRow(tile.button->control, static_cast<int>(index / columns));
@@ -176,9 +187,9 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     }
     const auto fallback =
         tab.active ? context_.brushes.active : context_.brushes.favorite;
-    const auto background =
-        context_.glass.For(tile.button->control, GlassRole::kEssential,
-                           fallback, kTokens.radius.favorite);
+    const auto background = context_.glass.For(
+        tile.button->control, GlassRole::kEssential, fallback,
+        narrow ? kTokens.radius.tab : kTokens.radius.favorite);
     if (tile.button->control.Background() != background) {
       tile.button->control.Background(background);
       const bool glass = background != fallback;
@@ -277,7 +288,7 @@ void FavoritesGrid::LayoutRows() {
   while (root_.RowDefinitions().Size() > rows)
     root_.RowDefinitions().RemoveAtEnd();
   while (root_.RowDefinitions().Size() < rows)
-    AddRow(root_, kTokens.spacing.favorite_height, xaml::GridUnitType::Pixel);
+    AddRow(root_, row_height_, xaml::GridUnitType::Pixel);
   const auto visibility =
       cells == 0 ? xaml::Visibility::Collapsed : xaml::Visibility::Visible;
   if (root_.Visibility() != visibility)
@@ -313,7 +324,7 @@ Point FavoritesGrid::CellSize() const {
   const float gap = kTokens.spacing.favorite_gap;
   const float width =
       (static_cast<float>(root_.ActualWidth()) - gap * (columns - 1)) / columns;
-  return {std::max(0.0f, width), kTokens.spacing.favorite_height};
+  return {std::max(0.0f, width), row_height_};
 }
 
 Point FavoritesGrid::CellOrigin(std::size_t index) const {

@@ -1,6 +1,7 @@
 #include "multi_page_abi.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "krypton/ui/design/tokens.hpp"
@@ -80,7 +81,10 @@ KrGlanceState ToGlance(const GlanceState& state, std::size_t size) noexcept {
           state.identity.child.value,
           state.identity.generation,
           static_cast<KrGlancePhase>(state.phase),
-          state.departure.value};
+          state.departure.value,
+          state.prompt_due,
+          {state.prompt_bounds.x, state.prompt_bounds.y,
+           state.prompt_bounds.width, state.prompt_bounds.height}};
 }
 }  // namespace
 
@@ -115,10 +119,20 @@ MultiPageResult<SplitGroup> ReadSplit(const KrSplitGroup* input) {
 MultiPageResult<GlanceState> ReadGlance(const KrGlanceState* input) noexcept {
   if (!input || !KR_HAS_FIELD(input, KrGlanceState, departure))
     return std::unexpected(MultiPageError::kInvalidTransition);
-  const GlanceState state{
-      {TabId{input->parent}, TabId{input->child}, input->generation},
-      static_cast<GlancePhase>(input->phase),
-      TabId{input->departure}};
+  GlanceState state{.identity = {TabId{input->parent}, TabId{input->child},
+                                 input->generation},
+                    .phase = static_cast<GlancePhase>(input->phase),
+                    .departure = TabId{input->departure}};
+  if (state.phase == GlancePhase::kOpen &&
+      KR_HAS_FIELD(input, KrGlanceState, prompt_bounds) && input->prompt_due) {
+    const auto bounds = input->prompt_bounds;
+    if (std::isfinite(bounds.x) && std::isfinite(bounds.y) &&
+        std::isfinite(bounds.width) && std::isfinite(bounds.height) &&
+        bounds.width > 0 && bounds.height > 0) {
+      state.prompt_due = true;
+      state.prompt_bounds = {bounds.x, bounds.y, bounds.width, bounds.height};
+    }
+  }
   if (!IsValidGlance(state))
     return std::unexpected(MultiPageError::kInvalidTransition);
   return state;
@@ -437,7 +451,18 @@ void FillMultiPageUi(KrShellUI& ui) noexcept {
                    edit->parent_members});
       if (!result)
         return KR_ERR_INVALID_ARGUMENT;
-      *output = ToGlance(*result, output->struct_size);
+      // Older callers allocated only the prefix through departure.
+      const auto value = ToGlance(*result, output->struct_size);
+      output->parent = value.parent;
+      output->child = value.child;
+      output->generation = value.generation;
+      output->phase = value.phase;
+      output->departure = value.departure;
+      if (KR_HAS_FIELD(output, KrGlanceState, prompt_due))
+        output->prompt_due = value.phase == KR_GLANCE_OPEN && value.prompt_due;
+      if (KR_HAS_FIELD(output, KrGlanceState, prompt_bounds))
+        output->prompt_bounds =
+            value.phase == KR_GLANCE_OPEN ? value.prompt_bounds : KrRect{};
       return KR_OK;
     });
   };
