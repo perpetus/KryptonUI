@@ -654,9 +654,12 @@ void TabList::ResetPointerState() {
   CancelDrag();
   favorites_.ResetPointerState();
   CancelPointerInteraction();
-  for (const auto& [key, row] : rows_)
+  for (const auto& [key, row] : rows_) {
+    if (row->essential_audio)
+      row->essential_audio->CancelPress();
     if (row->clear)
       row->clear->hovered = false;
+  }
   SetListHovered(false);
   UpdateClears();
   DismissHover();
@@ -999,6 +1002,8 @@ void TabList::SetText(UiTextView text) {
     Accessible(row->agent_working, agent_working_text_);
     SetToolTip(row->agent_working, agent_working_text_);
     row->preview->SetText(text);
+    if (row->essential_audio)
+      row->essential_audio->SetText(mute_text_, unmute_text_);
     if (const auto& clear = row->clear) {
       clear->label.Text(clear_text_);
       Accessible(clear->control, clear_text_);
@@ -1160,6 +1165,8 @@ void TabList::BuildTabs() {
             row.rename_flyout.Hide();
           if (rename_anchor_ == row.id)
             CloseTabRenameEditor();
+          if (row.essential_audio)
+            row.essential_audio->Update({}, false, {});
           row.middle_target = {};
           row.hovered = false;
           row.today_header = false;
@@ -1206,6 +1213,10 @@ void TabList::BuildTabs() {
           folder != folder_records_.end() && folder->second.row == &row)
         folder->second.row = nullptr;
       const auto value = args.Item().as<foundation::IPropertyValue>();
+      if (row.essential_audio &&
+          (value.Type() != foundation::PropertyType::UInt64 ||
+           value.GetUInt64() != row.id.value))
+        row.essential_audio->Update({}, false, {});
       const bool same_folder =
           row.folder && value.Type() == foundation::PropertyType::Int64 &&
           row.folder.value == std::bit_cast<std::uint64_t>(value.GetInt64());
@@ -1722,6 +1733,17 @@ void TabList::ApplyRowContent(TabRow& row) {
                                                : Visibility::Collapsed);
   row.audio.control.Visibility(content.audio ? Visibility::Visible
                                              : Visibility::Collapsed);
+  const bool show_essential_audio = horizontal_ && data.essential && audio;
+  if (show_essential_audio && !row.essential_audio) {
+    row.essential_audio =
+        std::make_unique<EssentialAudioBadge>(context_, row.background);
+    Grid::SetColumn(row.essential_audio->Root(), 0);
+    row.grid.Children().Append(row.essential_audio->Root());
+  }
+  if (row.essential_audio)
+    row.essential_audio->Update(show_essential_audio ? row.id : TabId{},
+                                data.muted,
+                                data.muted ? unmute_text_ : mute_text_);
   row.close.control.IsHitTestVisible(content.close &&
                                      (data.active || row.hovered));
   row.close.control.IsTabStop(data.active && content.close);

@@ -133,6 +133,7 @@ struct TabRow {
   xaml::UIElement::PointerExited_revoker exited;
   NativeButton close;
   NativeButton audio;
+  std::unique_ptr<EssentialAudioBadge> essential_audio;
   winrt::hstring audio_text;
   xaml::UIElement::Tapped_revoker audio_tapped;
   xaml::UIElement::Tapped_revoker tapped;

@@ -3,6 +3,7 @@
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.Foundation.Numerics.h>
 
 #include <algorithm>
@@ -17,6 +18,98 @@ using namespace controls;
 namespace hosting = xaml::Hosting;
 using winrt::Microsoft::UI::Input::PointerUpdateKind;
 using winrt::Windows::Foundation::Numerics::float2;
+
+EssentialAudioBadge::EssentialAudioBadge(
+    ViewContext& context,
+    const xaml::FrameworkElement& menu_anchor)
+    : icon_(context.icons,
+            IconRole::kSpeaker,
+            kTokens.essential_audio_badge.glyph_size,
+            context.brushes.text) {
+  const auto& tokens = kTokens.essential_audio_badge;
+  auto& button = button_.control;
+  button = Button();
+  button.MinWidth(0);
+  button.MinHeight(0);
+  button.Width(tokens.size);
+  button.Height(tokens.size);
+  button.HorizontalAlignment(xaml::HorizontalAlignment::Center);
+  button.VerticalAlignment(xaml::VerticalAlignment::Center);
+  button.HorizontalContentAlignment(xaml::HorizontalAlignment::Center);
+  button.VerticalContentAlignment(xaml::VerticalAlignment::Center);
+  button.Padding(UniformThickness(0));
+  button.CornerRadius(UniformCorners(tokens.size / 2));
+  button.AllowFocusOnInteraction(false);
+  button.Visibility(xaml::Visibility::Collapsed);
+  // The badge is the line glyph alone, with no backing or ring in any state.
+  button.Background(context.brushes.transparent);
+  button.BorderThickness(UniformThickness(0));
+  const auto resources = button.Resources();
+  for (const auto key :
+       {L"ButtonBackground", L"ButtonBackgroundPointerOver",
+        L"ButtonBackgroundPressed", L"ButtonBorderBrush",
+        L"ButtonBorderBrushPointerOver", L"ButtonBorderBrushPressed"})
+    resources.Insert(winrt::box_value(key), context.brushes.transparent);
+  const media::TranslateTransform offset;
+  offset.X(tokens.trailing_offset);
+  offset.Y(-tokens.top_offset);
+  button.RenderTransform(offset);
+  button.Content(icon_.Root());
+
+  // ButtonBase handles primary press and release and owns pointer capture.
+  // Consume remaining pointer events and gestures before they reach a row.
+  const auto handled = [](auto&&, const auto& args) { args.Handled(true); };
+  pressed_ = button.PointerPressed(winrt::auto_revoke, handled);
+  released_ = button.PointerReleased(winrt::auto_revoke, handled);
+  tapped_ = button.Tapped(winrt::auto_revoke, handled);
+  double_tapped_ = button.DoubleTapped(winrt::auto_revoke, handled);
+  canceled_ = button.PointerCanceled(winrt::auto_revoke,
+                                     [this](auto&&, const auto& args) {
+                                       args.Handled(true);
+                                       CancelPress();
+                                     });
+  button_.click =
+      button.Click(winrt::auto_revoke, [this, &context](auto&&, auto&&) {
+        if (tab_)
+          context.delegate.OnTabMuteToggled(tab_);
+      });
+  button_.right_tapped = button.RightTapped(
+      winrt::auto_revoke,
+      [this, &context, menu_anchor](auto&&, const auto& args) {
+        args.Handled(true);
+        CancelPress();
+        if (tab_)
+          context.request_menu(MenuKind::kTab, tab_.value,
+                               context.bounds(menu_anchor));
+      });
+}
+
+void EssentialAudioBadge::Update(TabId tab,
+                                 bool muted,
+                                 const winrt::hstring& label) {
+  if (tab_ != tab) {
+    CancelPress();
+    tab_ = tab;
+    button_.control.Visibility(tab ? xaml::Visibility::Visible
+                                   : xaml::Visibility::Collapsed);
+  }
+  if (tab) {
+    icon_.SetRole(muted ? IconRole::kSpeakerOff : IconRole::kSpeaker);
+    if (button_.accessible_name != label)
+      SetButtonText(button_, label);
+  }
+}
+
+void EssentialAudioBadge::SetText(const winrt::hstring& mute,
+                                  const winrt::hstring& unmute) {
+  const auto& label = icon_.role() == IconRole::kSpeakerOff ? unmute : mute;
+  if (tab_ && button_.accessible_name != label)
+    SetButtonText(button_, label);
+}
+
+void EssentialAudioBadge::CancelPress() {
+  button_.control.ReleasePointerCaptures();
+}
 
 FavoritesGrid::FavoritesGrid(ViewContext& context) : context_(context) {
   root_.ColumnSpacing(kTokens.spacing.favorite_gap);
@@ -164,6 +257,7 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
           });
       tile.preview =
           std::make_unique<TabHoverCard>(context_, tile.button->control);
+      tile.cell.Children().Append(button);
     }
     if (inserted || resize) {
       tile.button->control.Height(row_height_);
@@ -171,8 +265,8 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
           narrow ? kTokens.radius.tab : kTokens.radius.favorite));
     }
     if (inserted || reflow || tile.index != index) {
-      Grid::SetRow(tile.button->control, static_cast<int>(index / columns));
-      Grid::SetColumn(tile.button->control, static_cast<int>(index % columns));
+      Grid::SetRow(tile.cell, static_cast<int>(index / columns));
+      Grid::SetColumn(tile.cell, static_cast<int>(index % columns));
       tile.index = index;
     }
     tile.seen = generation_;
@@ -248,8 +342,17 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
       if (tile.button->control.Content() != tile.button->glyph)
         tile.button->control.Content(tile.button->glyph);
     }
+    const bool show_audio = tab.audible || tab.muted;
+    if (show_audio && !tile.audio) {
+      tile.audio =
+          std::make_unique<EssentialAudioBadge>(context_, tile.button->control);
+      tile.cell.Children().Append(tile.audio->Root());
+    }
+    if (tile.audio)
+      tile.audio->Update(show_audio ? tab.id : TabId{}, tab.muted,
+                         tab.muted ? unmute_text_ : mute_text_);
     if (inserted)
-      root_.Children().Append(tile.button->control);
+      root_.Children().Append(tile.cell);
     ++index;
   }
   std::erase_if(tiles_, [&](auto& entry) {
@@ -258,7 +361,9 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     if (middle_target_ == entry.first)
       middle_target_ = {};
     std::uint32_t position;
-    if (root_.Children().IndexOf(entry.second.button->control, position))
+    if (entry.second.audio)
+      entry.second.audio->CancelPress();
+    if (root_.Children().IndexOf(entry.second.cell, position))
       root_.Children().RemoveAt(position);
     return true;
   });
@@ -355,14 +460,15 @@ void FavoritesGrid::BeginDrag(TabId dragged, bool accepts_tabs) {
 
 // Tiles move and hide on their composition visuals, never through the
 // Translation facade: XAML refuses a handoff visual for an element that uses
-// facades (and the reverse) with E_ACCESSDENIED, and the glass rim already
-// takes each tile's visual.
+// facades (and the reverse) with E_ACCESSDENIED. Move the cell so its button
+// and badge stay together.
 const winrt::Microsoft::UI::Composition::Visual& FavoritesGrid::VisualOf(
     Tile& tile) {
   if (!tile.visual) {
-    const auto& control = tile.button->control;
-    hosting::ElementCompositionPreview::SetIsTranslationEnabled(control, true);
-    tile.visual = hosting::ElementCompositionPreview::GetElementVisual(control);
+    hosting::ElementCompositionPreview::SetIsTranslationEnabled(tile.cell,
+                                                                true);
+    tile.visual =
+        hosting::ElementCompositionPreview::GetElementVisual(tile.cell);
   }
   return tile.visual;
 }
@@ -486,12 +592,20 @@ void FavoritesGrid::ClosePreviews() {
 
 void FavoritesGrid::ResetPointerState() {
   middle_target_ = {};
+  for (const auto& [id, tile] : tiles_)
+    if (tile.audio)
+      tile.audio->CancelPress();
   ClosePreviews();
 }
 
 void FavoritesGrid::SetText(UiTextView text) {
-  for (const auto& [id, tile] : tiles_)
+  mute_text_ = NativeText(UiText::kMuteTab, text);
+  unmute_text_ = NativeText(UiText::kUnmuteTab, text);
+  for (const auto& [id, tile] : tiles_) {
     tile.preview->SetText(text);
+    if (tile.audio)
+      tile.audio->SetText(mute_text_, unmute_text_);
+  }
 }
 
 bool FavoritesGrid::IsPreviewOpen() const {

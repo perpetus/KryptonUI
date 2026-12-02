@@ -11,10 +11,35 @@
 #include <utility>
 #include <vector>
 
+#include "icon_view.hpp"
 #include "tab_hover_card.hpp"
 #include "view_context.hpp"
 
 namespace kr::win {
+
+class EssentialAudioBadge {
+ public:
+  EssentialAudioBadge(ViewContext& context,
+                      const xaml::FrameworkElement& menu_anchor);
+
+  void Update(TabId tab, bool muted, const winrt::hstring& label);
+  void SetText(const winrt::hstring& mute, const winrt::hstring& unmute);
+  void CancelPress();
+
+  [[nodiscard]] const controls::Button& Root() const noexcept {
+    return button_.control;
+  }
+
+ private:
+  NativeButton button_;
+  IconView icon_;
+  TabId tab_;
+  xaml::UIElement::PointerPressed_revoker pressed_;
+  xaml::UIElement::PointerReleased_revoker released_;
+  xaml::UIElement::PointerCanceled_revoker canceled_;
+  xaml::UIElement::Tapped_revoker tapped_;
+  xaml::UIElement::DoubleTapped_revoker double_tapped_;
+};
 
 class FavoritesGrid {
  public:
@@ -51,8 +76,10 @@ class FavoritesGrid {
 
  private:
   struct Tile {
+    controls::Grid cell;
     std::unique_ptr<NativeButton> button;
     std::unique_ptr<TabHoverCard> preview;
+    std::unique_ptr<EssentialAudioBadge> audio;
     bool dimmed = false;
     controls::Image image{nullptr};
     // Created on the tile's first drag. Drags move and hide tiles through it.
@@ -78,6 +105,8 @@ class FavoritesGrid {
   controls::Grid root_;
   xaml::UIElement::RightTapped_revoker context_menu_;
   xaml::Input::PointerEventHandler middle_released_{nullptr};
+  winrt::hstring mute_text_ = NativeText(UiText::kMuteTab);
+  winrt::hstring unmute_text_ = NativeText(UiText::kUnmuteTab);
   TabId middle_target_;
   std::uint32_t middle_pointer_ = 0;
   std::vector<TabId> order_;
