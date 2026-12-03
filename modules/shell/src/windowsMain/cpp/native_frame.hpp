@@ -50,8 +50,12 @@ class NativeFrame {
   void ObservePresentation(SettingsChanged callback) noexcept {
     presentation_changed_ = callback;
   }
-  void SetDragHandles(std::array<Rect, 2> handles) noexcept {
-    drag_handles_ = handles;
+  [[nodiscard]] bool SetDragHandles(const std::array<Rect, 2>& bands,
+                                    std::span<const Rect> controls);
+  void ClearDragHandles() noexcept;
+  [[nodiscard]] std::span<const Rect> DragHandleRegions(
+      std::size_t index) const noexcept {
+    return drag_handles_[index];
   }
   void TraceCaptionInput(InputTrace& trace) noexcept { trace_ = &trace; }
   void SetCaptionMutation(bool active) noexcept {
@@ -66,9 +70,6 @@ class NativeFrame {
                ? client.Inset(geometry_.resize_x, geometry_.resize_y,
                               geometry_.resize_x, geometry_.resize_y)
                : client;
-  }
-  [[nodiscard]] float TopResizeInset() const noexcept {
-    return geometry_.resizable ? geometry_.resize_y : 0;
   }
   void SetCaptionButtons(std::array<Rect, 2> buttons) noexcept {
     caption_buttons_ = buttons;
@@ -97,6 +98,7 @@ class NativeFrame {
   POINT origin_{};
   float scale_ = 1;
   FrameGeometry geometry_;
+  std::vector<Rect> drag_candidates_;
   DragRegions drag_regions_;
   std::span<const Rect> draggable_;
   struct IslandChild {
@@ -106,9 +108,9 @@ class NativeFrame {
   std::vector<IslandChild> children_;
   InputTrace* trace_ = nullptr;
   bool caption_mutating_ = false, frame_change_traced_ = false;
-  Rect caption_strip_;
   std::array<Rect, 2> caption_buttons_{};
-  std::array<Rect, 2> drag_handles_{};
+  DragRegions drag_handle_partition_;
+  std::array<std::vector<Rect>, 2> drag_handles_;
   FrameLoopChanged frame_loop_changed_ = nullptr;
   SettingsChanged presentation_changed_ = nullptr;
   bool moving_ = false, system_menu_ = false;

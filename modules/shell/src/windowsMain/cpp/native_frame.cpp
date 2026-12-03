@@ -138,9 +138,8 @@ void NativeFrame::Reset() noexcept {
   context_ = nullptr;
   settings_ = nullptr;
   activation_ = nullptr;
-  caption_strip_ = {};
   caption_buttons_ = {};
-  drag_handles_ = {};
+  ClearDragHandles();
   moving_ = system_menu_ = false;
   draggable_ = {};
   geometry_ = {};
@@ -178,8 +177,33 @@ void NativeFrame::Update(std::span<const Rect> draggable,
                          bool fullscreen,
                          Rect caption_strip) {
   geometry_.fullscreen = fullscreen;
-  caption_strip_ = caption_strip;
-  draggable_ = drag_regions_.Update(draggable, controls);
+  if (caption_strip.empty()) {
+    draggable_ = drag_regions_.Update(draggable, controls);
+  } else {
+    drag_candidates_.assign(draggable.begin(), draggable.end());
+    drag_candidates_.push_back(caption_strip);
+    draggable_ = drag_regions_.Update(drag_candidates_, controls);
+  }
+}
+
+bool NativeFrame::SetDragHandles(const std::array<Rect, 2>& bands,
+                                 std::span<const Rect> controls) {
+  bool changed = false;
+  for (std::size_t i = 0; i < bands.size(); ++i) {
+    const auto regions =
+        drag_handle_partition_.Update(std::span(&bands[i], 1), controls);
+    auto& previous = drag_handles_[i];
+    if (!std::ranges::equal(previous, regions)) {
+      previous.assign(regions.begin(), regions.end());
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+void NativeFrame::ClearDragHandles() noexcept {
+  for (auto& regions : drag_handles_)
+    regions.clear();
 }
 
 Point NativeFrame::ClientPoint(LPARAM point) const noexcept {
@@ -189,13 +213,10 @@ Point NativeFrame::ClientPoint(LPARAM point) const noexcept {
 
 FrameHit NativeFrame::HitTest(LPARAM point) const noexcept {
   const Point client = ClientPoint(point);
-  // A captions-only strip is above the sidebar; its underlying controls
-  // cannot exclude the strip from native window dragging.
-  if (!geometry_.fullscreen && caption_strip_.Contains(client))
-    return HitTestFrame(geometry_, client, std::span(&caption_strip_, 1));
-  for (const auto& band : drag_handles_)
-    if (band.Contains(client))
-      return HitTestFrame(geometry_, client, std::span(&band, 1));
+  for (const auto& regions : drag_handles_)
+    if (std::ranges::any_of(
+            regions, [client](Rect region) { return region.Contains(client); }))
+      return HitTestFrame(geometry_, client, regions);
   return HitTestFrame(geometry_, client, draggable_);
 }
 

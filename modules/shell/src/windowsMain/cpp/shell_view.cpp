@@ -562,6 +562,7 @@ class WinUIShellView final : public ShellView {
       }
       const bool caption_metrics_changed =
           layout_.native_titlebar != vm.layout.native_titlebar;
+      const auto previous_sidebar_client_band = FloatingSidebarClientBand();
       layout_ = vm.layout;
       if (caption_metrics_changed)
         TraceCaption(CaptionTrace::kCaptionMetricsChanged);
@@ -581,8 +582,17 @@ class WinUIShellView final : public ShellView {
       const bool top_visible = layout_.toolbar_visible || caption_bar_;
       const bool sync_captions =
           caption_bar_ || (layout_.horizontal_compact() && top_visible);
-      frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_,
-                    presented_ ? layout_.caption_strip : Rect{});
+      if (FloatingSidebarClientBand() != previous_sidebar_client_band) {
+        if (placement_anchors_pending_)
+          PublishCaptionInput(caption_input_blocked_);
+        else
+          InvalidateChromePlacement();
+      }
+      if (placement_anchors_pending_)
+        frame_.Update({}, {}, fullscreen_);
+      else
+        frame_.Update(layout_.drag_area(), drag_exclusions_, fullscreen_,
+                      presented_ ? layout_.caption_strip : Rect{});
       if (caption_bar_ != previous_caption_bar)
         trace_.Record(
             InputTraceEvent::kCaption, GetFocus(), focus_.generation(),
@@ -910,9 +920,6 @@ class WinUIShellView final : public ShellView {
                     onboarding_caption_region_, true);
       anchors_dirty_ = true;
     }
-    if (!rendered_ ||
-        vm.changed.HasAny(Dirty::kLayout | Dirty::kWindow | Dirty::kOnboarding))
-      ConfigureDragHandles(vm.onboarding.open);
     if (!rendered_ || vm.changed.Has(Dirty::kTheme)) {
       const auto& tokens = kTokens.window_handles;
       const auto brush =
@@ -1778,7 +1785,7 @@ class WinUIShellView final : public ShellView {
       sdk_move_size_ = false;
       HideDragHandles();
       drag_handle_bands_ = {};
-      frame_.SetDragHandles({});
+      frame_.ClearDragHandles();
       PublishCaptionInput(false);
       if (auto* row = context_.download_press)
         row->CancelPress();
@@ -2487,7 +2494,14 @@ class WinUIShellView final : public ShellView {
     PostTask([this, weak] {
       if (weak.expired())
         return;
-      hover_refresh_queued_ = false;
+      {
+        struct ResetQueued {
+          bool& queued;
+          ~ResetQueued() { queued = false; }
+        } reset{hover_refresh_queued_};
+        if (placement_anchors_pending_)
+          PublishAnchors();
+      }
       tabs_.RefreshPointerHover();
       if (menu_.OwnsInput() || (tab_switcher_ && tab_switcher_->OwnsInput()))
         tabs_.DismissHover();
@@ -2615,6 +2629,23 @@ class WinUIShellView final : public ShellView {
            (boost_editor_ && boost_editor_->OwnsInput()) || flyouts_open;
   }
 
+  Rect FloatingSidebarClientBand() const {
+    if (!layout_.sidebar_visible || !layout_.sidebar_overlays ||
+        layout_.toolbar_layout != ToolbarLayout::kSingle)
+      return {};
+    const auto sidebar = layout_.sidebar;
+    // The single-sidebar header starts below its top margin. Leave that
+    // margin available to the window frame, and protect the whole control
+    // row even before XAML has arranged its individual controls.
+    const float top = sidebar.y + kTokens.spacing.sidebar_padding / 2;
+    const float bottom =
+        std::min(sidebar.bottom(),
+                 std::max({top + layout_.chrome_row_height,
+                           client_.y + layout_.native_titlebar.height,
+                           sidebar.y + kTokens.window_handles.top_hit_height}));
+    return {sidebar.x, top, sidebar.width, bottom - top};
+  }
+
   void PublishCaptionInput(bool blocked) {
     if (hosted_ || !titlebar_.Enabled())
       return;
@@ -2622,37 +2653,42 @@ class WinUIShellView final : public ShellView {
     caption_regions_.clear();
     std::array<Rect, 2> overlay{};
     caption_input_blocked_ = blocked;
-    if (presented_ && !fullscreen_ && !layout_.quick && !onboarding_ &&
-        !caption_input_blocked_) {
+    const bool chrome_input =
+        presented_ && !fullscreen_ && !layout_.quick && !onboarding_;
+    const bool caption_input =
+        chrome_input && !placement_anchors_pending_ && !blocked;
+    const auto inside = frame_.InsideResizeBorder(client_);
+    const auto intersect = [](Rect a, Rect b) {
+      const auto left = std::max(a.x, b.x), top = std::max(a.y, b.y);
+      return Rect{left, top, std::min(a.right(), b.right()) - left,
+                  std::min(a.bottom(), b.bottom()) - top};
+    };
+    const auto sidebar_client =
+        chrome_input ? intersect(FloatingSidebarClientBand(), inside) : Rect{};
+    const auto exclusions = NativeCaptionBands();
+    if (caption_input) {
       if (layout_.sidebar_visible && layout_.sidebar_overlays)
         overlay[0] = layout_.sidebar;
       if (layout_.toolbar_visible && layout_.toolbar_overlays)
         overlay[1] = layout_.toolbar;
       if (caption_bar_)
         overlay[1] = layout_.caption_strip;
-      const auto inside = frame_.InsideResizeBorder(client_);
-      const auto intersect = [](Rect a, Rect b) {
-        const auto left = std::max(a.x, b.x), top = std::max(a.y, b.y);
-        return Rect{left, top, std::min(a.right(), b.right()) - left,
-                    std::min(a.bottom(), b.bottom()) - top};
-      };
       const auto add = [&](Rect region) {
         const auto fit = intersect(region, inside);
         if (!fit.empty())
           caption_candidates_.push_back(fit);
       };
-      if (caption_bar_)
-        add(layout_.caption_strip);
-      for (const auto& band : drag_handle_bands_)
-        add(band);
+      for (std::size_t i = 0; i < drag_handle_bands_.size(); ++i)
+        for (const auto& region : frame_.DragHandleRegions(i))
+          add(region);
       for (const auto& region : frame_.DraggableRegions())
         for (const auto& surface : overlay)
           if (!surface.empty())
             add(intersect(region, surface));
-      auto exclusions = NativeCaptionBands();
       caption_exclusions_.assign(exclusions.begin(), exclusions.end());
-      // Earlier candidates (particularly the top strip) win ties. Keep
-      // overlapping sidebar and top-bar regions out of the SDK's input list.
+      if (!sidebar_client.empty())
+        caption_exclusions_.push_back(sidebar_client);
+      // Keep overlapping caption regions out of the SDK's input list.
       for (const auto& region : caption_candidates_) {
         const auto parts = caption_partition_.Update(std::span(&region, 1),
                                                      caption_exclusions_);
@@ -2661,17 +2697,19 @@ class WinUIShellView final : public ShellView {
         caption_exclusions_.insert(caption_exclusions_.end(), parts.begin(),
                                    parts.end());
       }
-      // The SDK input surface also covers the interactive parts of a compact
-      // bar that extend below the standard caption band.
-      std::array<Rect, 4> reserved{
-          exclusions[0],
-          exclusions[1],
-          {client_.x, client_.y, client_.width, inside.y - client_.y},
-          {client_.x, inside.bottom(), client_.width,
-           client_.bottom() - inside.bottom()}};
-      const auto toolbar_input = intersect(overlay[1], inside);
-      const auto pass =
-          caption_partition_.Update(std::span(&toolbar_input, 1), reserved);
+    }
+    if (caption_input || !sidebar_client.empty()) {
+      // The SDK can restore its default caption on interaction. Keep a
+      // passthrough region for the visible sidebar controls even while
+      // placement or popup ownership temporarily suppresses custom dragging.
+      const auto top_input =
+          overlay[1].empty() ? drag_handle_bands_[1] : overlay[1];
+      const std::array passthrough{
+          caption_input ? intersect(top_input, inside) : Rect{},
+          !sidebar_client.empty() ? sidebar_client
+          : caption_input         ? intersect(drag_handle_bands_[0], inside)
+                                  : Rect{}};
+      const auto pass = caption_partition_.Update(passthrough, exclusions);
       TraceCaptionRegionUpdate(
           titlebar_.SetCaptionRegions(caption_regions_, pass));
     } else {
@@ -2686,9 +2724,9 @@ class WinUIShellView final : public ShellView {
                        : CaptionTrace::kSdkRegionsCleared);
   }
 
-  void ConfigureDragHandles(bool onboarding) {
+  void ConfigureDragHandles() {
     std::array<Rect, 2> bands{};
-    if (presented_ && !fullscreen_ && !layout_.quick && !onboarding) {
+    if (presented_ && !fullscreen_ && !layout_.quick && !onboarding_) {
       const std::array surfaces{
           layout_.sidebar_visible ? layout_.sidebar : Rect{},
           caption_bar_              ? layout_.caption_strip
@@ -2696,17 +2734,18 @@ class WinUIShellView final : public ShellView {
                                     : Rect{}};
       const auto& style = kTokens.window_handles;
       const auto caption = NativeCaptionBands();
+      const auto inside = frame_.InsideResizeBorder(client_);
       for (std::size_t i = 0; i < bands.size(); ++i) {
         const auto surface = surfaces[i];
         if (surface.empty() || !placed_chrome_[i])
           continue;
-        float top = std::max(surface.y, client_.y + frame_.TopResizeInset());
+        float top = std::max(surface.y, inside.y);
         if (i == 0 && layout_.sidebar_overlays &&
             layout_.toolbar_layout == ToolbarLayout::kSingle &&
             layout_.caption_overlay)
           top = std::max(top, client_.y + kTokens.compact.edge_distance);
-        float left = surface.x;
-        float right = surface.right();
+        float left = std::max(surface.x, inside.x);
+        float right = std::min(surface.right(), inside.right());
         if (top < caption[0].bottom()) {
           left = std::max(left, caption[0].right());
           right = std::min(right, caption[1].x);
@@ -2718,22 +2757,20 @@ class WinUIShellView final : public ShellView {
             right = std::min(right,
                              surface.right() - kTokens.spacing.splitter_width);
         }
-        const Rect band{left, top, right - left,
-                        std::min(style.top_hit_height, surface.bottom() - top)};
-        if (band.empty())
-          continue;
-        bands[i] = band;
-        const auto island = placed_chrome_[i]->island;
-        auto& handle = i == 0 ? sidebar_surface_.DragHandle()
-                              : toolbar_surface_.DragHandle();
-        handle.Place(band.Offset(-island.x, -island.y));
+        bands[i] = {
+            left, top, right - left,
+            std::min(style.top_hit_height,
+                     std::min(surface.bottom(), inside.bottom()) - top)};
       }
     }
-    if (drag_handle_bands_ == bands)
+    if (drag_handle_bands_ == bands &&
+        drag_handle_exclusions_ == drag_exclusions_)
       return;
+    const bool changed = frame_.SetDragHandles(bands, drag_exclusions_);
     drag_handle_bands_ = bands;
-    frame_.SetDragHandles(bands);
-    QueueHoverRefresh();
+    drag_handle_exclusions_ = drag_exclusions_;
+    if (changed)
+      QueueHoverRefresh();
   }
 
   void HideDragHandles() {
@@ -2745,14 +2782,34 @@ class WinUIShellView final : public ShellView {
 
   void RefreshDragHandles(Point point, bool owns_pointer) {
     const bool active = presented_ && !horizontal_deactivated_ && !fullscreen_;
-    const bool over_sidebar =
-        active && owns_pointer && drag_handle_bands_[0].Contains(point);
-    const bool over_toolbar =
-        active && owns_pointer && drag_handle_bands_[1].Contains(point);
     const bool animate = active && motion_.Enabled(brushes_.high_contrast());
+    const auto refresh = [&](std::size_t index, HoverHandle& handle,
+                             bool eligible) {
+      const auto regions = frame_.DragHandleRegions(index);
+      const auto region = std::ranges::find_if(
+          regions, [point](Rect part) { return part.Contains(point); });
+      const bool over =
+          eligible && placed_chrome_[index] && region != regions.end();
+      const auto& style = kTokens.window_handles;
+      const bool show = over && region->height >= style.thickness &&
+                        region->width >= 2 * style.inset + style.thickness;
+      if (show) {
+        const auto island = placed_chrome_[index]->island;
+        const auto bounds = region->Offset(-island.x, -island.y);
+        if (auto& placed = placed_drag_handles_[index]; placed != bounds) {
+          handle.Place(bounds);
+          placed = bounds;
+        }
+      }
+      handle.Show(show, animate);
+      return over;
+    };
+    const bool eligible = active && owns_pointer;
+    const bool over_toolbar =
+        refresh(1, toolbar_surface_.DragHandle(), eligible);
+    const bool over_sidebar =
+        refresh(0, sidebar_surface_.DragHandle(), eligible && !over_toolbar);
     top_handle_hovered_ = over_sidebar || over_toolbar;
-    sidebar_surface_.DragHandle().Show(over_sidebar && !over_toolbar, animate);
-    toolbar_surface_.DragHandle().Show(over_toolbar, animate);
     splitter_.RefreshHover(active);
   }
 
@@ -3138,6 +3195,20 @@ class WinUIShellView final : public ShellView {
     applied = geometry;
   }
 
+  void InvalidateChromePlacement() {
+    anchors_dirty_ = true;
+    if (placement_anchors_pending_)
+      return;
+    placement_anchors_pending_ = true;
+    // Until both islands have settled, leave their input in the client path.
+    // The native resize and system caption hits remain available.
+    frame_.Update({}, {}, fullscreen_);
+    frame_.ClearDragHandles();
+    drag_handle_bands_ = {};
+    PublishCaptionInput(caption_input_blocked_);
+    QueueHoverRefresh();
+  }
+
   void PlaceIsland(const hosting::DesktopWindowXamlSource& source,
                    const Grid& root,
                    const media::LinearGradientBrush& gradient,
@@ -3154,6 +3225,10 @@ class WinUIShellView final : public ShellView {
     // Hide that surface too; host messages already drive edge-hover reveals.
     const auto index = source == source_ ? 0u : 1u;
     if (!visible || region.empty()) {
+      if (placed_chrome_[index]) {
+        placed_chrome_[index].reset();
+        InvalidateChromePlacement();
+      }
       const bool hold_focus = reveal_animated_[index] || reveal_closing_[index];
       if (!hold_focus)
         ReleaseFocus(WindowOf(source), return_focus_, parent_);
@@ -3180,7 +3255,6 @@ class WinUIShellView final : public ShellView {
                   if (weak.expired())
                     return;
                   bridge.Hide();
-                  placed_chrome_[index].reset();
                   if (index == 1 && !caption_bar_ &&
                       layout_.toolbar_layout == ToolbarLayout::kSingle)
                     trace_.Record(
@@ -3202,6 +3276,7 @@ class WinUIShellView final : public ShellView {
                          reveal_closing_[index] ||
                          root.Visibility() != xaml::Visibility::Visible;
     if (showing) {
+      InvalidateChromePlacement();
       hide.BeforeShow();
       root.Visibility(xaml::Visibility::Visible);
       root.IsHitTestVisible(true);
@@ -3240,13 +3315,12 @@ class WinUIShellView final : public ShellView {
     const winrt::Windows::Graphics::RectInt32 pixels{left, top, width, height};
     const auto bridge = source.SiteBridge();
     if (showing || previous->pixels != pixels) {
+      InvalidateChromePlacement();
       bridge.MoveAndResize(pixels);
       if (sync_captions)
         trace_.Record(InputTraceEvent::kCaption, window, focus_.generation(),
                       static_cast<std::uint64_t>(CaptionTrace::kStripPlaced));
     }
-    placed_chrome_[index] =
-        ChromePlacement{window, island, pixels, scale, flares};
     if (index == 1)
       ClipCaption(window, island, scale, width, height, toolbar_caption_region_,
                   false, flares);
@@ -3278,6 +3352,8 @@ class WinUIShellView final : public ShellView {
             InputTraceEvent::kCaption, window, focus_.generation(),
             static_cast<std::uint64_t>(CaptionTrace::kStripPresented));
     }
+    placed_chrome_[index] =
+        ChromePlacement{window, island, pixels, scale, flares};
   }
 
   Rect Bounds(const xaml::FrameworkElement& element) const {
@@ -3289,6 +3365,10 @@ class WinUIShellView final : public ShellView {
     for (const auto& target : NativeInputTarget::Roots()) {
       if (!input_.Owns(target.window) || target.XamlRoot() != root)
         continue;
+      for (std::size_t i = 0; i < placed_chrome_.size(); ++i)
+        if (target.window == input_targets_[i].Window() &&
+            (!presented_ || !placed_chrome_[i] || island_hide_[i].IsParked()))
+          return {};
       POINT origin{};
       if (!ClientToScreen(target.window, &origin) ||
           !ScreenToClient(parent_, &origin))
@@ -3332,6 +3412,12 @@ class WinUIShellView final : public ShellView {
     // placement after native layout, then publish bounds on the next pass.
     if (header_.RefreshPlacement())
       return;
+    // A first reveal may precede the root's initial XAML measure. Leave the
+    // client path in place until its existing LayoutUpdated handler runs.
+    if (placement_anchors_pending_ &&
+        ((placed_chrome_[0] && root_.ActualWidth() <= 0) ||
+         (placed_chrome_[1] && toolbar_root_.ActualWidth() <= 0)))
+      return;
     anchors_dirty_ = false;
     drag_exclusions_.clear();
     header_.AppendDragExclusions(drag_exclusions_, layout_);
@@ -3345,13 +3431,13 @@ class WinUIShellView final : public ShellView {
     for (const auto& anchor : anchors_)
       if (anchor.kind == AnchorKind::kElement &&
           anchor.id == static_cast<std::uint64_t>(Element::kAddress) &&
-          anchor.visible)
+          anchor.visible && !anchor.bounds.empty())
         address_anchor = anchor.bounds;
     command_bar_.SetAddressAnchor(address_anchor);
     for (const auto& anchor : anchors_)
       if (anchor.kind == AnchorKind::kElement &&
           anchor.id == static_cast<std::uint64_t>(Element::kAppMenu) &&
-          anchor.visible)
+          anchor.visible && !anchor.bounds.empty())
         menu_.Reanchor(anchor.bounds);
     if (layout_.tabs == TabLayout::kVertical)
       sidebar_.AppendAnchors(anchors_, layout_.sidebar_visible);
@@ -3364,6 +3450,20 @@ class WinUIShellView final : public ShellView {
         if (anchor.kind == AnchorKind::kTab && anchor.visible)
           drag_exclusions_.push_back(anchor.bounds);
     top_chrome_.AppendDragExclusions(drag_exclusions_, layout_.toolbar_visible);
+    if (const auto sidebar_client = FloatingSidebarClientBand();
+        !sidebar_client.empty())
+      drag_exclusions_.push_back(sidebar_client);
+    // Keep partially covered device pixels on the control side when the SDK
+    // converts these client DIP regions back to pixels.
+    for (auto& control : drag_exclusions_) {
+      if (control.empty())
+        continue;
+      const float left = std::floor(control.x * scale_) / scale_;
+      const float top = std::floor(control.y * scale_) / scale_;
+      const float right = std::ceil(control.right() * scale_) / scale_;
+      const float bottom = std::ceil(control.bottom() * scale_) / scale_;
+      control = {left, top, right - left, bottom - top};
+    }
     if (onboarding_) {
       // Onboarding owns input over the chrome under this strip.
       const auto card = onboarding_->CardBounds();
@@ -3379,13 +3479,18 @@ class WinUIShellView final : public ShellView {
                     presented_ ? layout_.caption_strip : Rect{});
     }
 
+    placement_anchors_pending_ = false;
+    ConfigureDragHandles();
     PublishCaptionInput(CaptionInputBlocked(HasOpenFlyouts()));
+    for (auto& anchor : anchors_)
+      if (anchor.bounds.empty())
+        anchor.visible = false;
     anchors_.push_back({AnchorKind::kElement,
                         static_cast<std::uint64_t>(Element::kSidebar),
-                        layout_.sidebar, layout_.sidebar_visible});
-    anchors_.push_back({AnchorKind::kElement,
-                        static_cast<std::uint64_t>(Element::kToolbar),
-                        layout_.toolbar, layout_.toolbar_visible});
+                        layout_.sidebar, placed_chrome_[0].has_value()});
+    anchors_.push_back(
+        {AnchorKind::kElement, static_cast<std::uint64_t>(Element::kToolbar),
+         layout_.toolbar, layout_.toolbar_visible && placed_chrome_[1]});
     delegate_.OnAnchorsChanged(anchors_);
   }
 
@@ -3444,7 +3549,10 @@ class WinUIShellView final : public ShellView {
   std::array<IslandHide, 3> island_hide_;
   std::optional<CaptionRegion> toolbar_caption_region_;
   std::array<std::optional<ChromePlacement>, 2> placed_chrome_;
+  bool placement_anchors_pending_ = false;
   std::array<Rect, 2> drag_handle_bands_{};
+  std::vector<Rect> drag_handle_exclusions_;
+  std::array<Rect, 2> placed_drag_handles_{};
   bool top_handle_hovered_ = false;
   float collapsed_chrome_height_ = 0;
   bool caption_bar_ = false;

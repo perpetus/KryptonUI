@@ -19,11 +19,12 @@ set(KR_DEPS_DIR "${PROJECT_SOURCE_DIR}/.deps" CACHE PATH
 # consumed by this native CMake build are downloaded; Base's MSBuild tasks
 # and the metapackage's unrelated feature components are not used here.
 set(KR_WINAPPSDK_PACKAGES
-  "Microsoft.Windows.CppWinRT|2.0.250303.1|955e3051b35db1c00177ed14ab6b7b995c3b32a53fdb6c184ea53b1dba66e439"
+  "Microsoft.Windows.CppWinRT|3.0.260818.1|a8993608ae9263a8288e1a1d9ee2684a5632f4acc59e1e89ddd86b3b889a7367"
   "Microsoft.WindowsAppSDK.Foundation|2.7.0|4131660bda7476eef751ce134c9847b5a79e4051809bffbf9dd171f4246afdf8"
   "Microsoft.WindowsAppSDK.InteractiveExperiences|2.7.0|5df51fd9e30a6093f737698ae8ad4e8d62d87f7081b00aa6a4ea0b893f03e1c2"
   "Microsoft.WindowsAppSDK.WinUI|2.7.0|027ecdc0c51a2d31fd25985616ef2e9438f02ee3e7b6e72fd0601ddb119688b4"
-  "Microsoft.Web.WebView2|1.0.3719.77|2f6be3a10a1a8d6d1fde986af4131dab344f8181fffe75590824e0f4b037ed73")
+  # WinUI 2.7.0 declares 1.0.3719.77 as an inclusive lower bound.
+  "Microsoft.Web.WebView2|1.0.4370.26|1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4")
 
 # The runtime the module bootstraps at startup; must match the packages above.
 set(KR_WINAPPSDK_RUNTIME_MAJOR_MINOR 0x00020007)
