@@ -332,6 +332,7 @@ void MenuPresenter::Show(std::uint32_t request,
                              !layout.sidebar.Contains({anchor.x, anchor.y}));
     const auto& owner = on_toolbar ? toolbar : sidebar;
     kind_ = kind;
+    app_menu_->SetShortcutSymbols(shortcut_symbols_);
     app_menu_->Show(request, tree, anchor, images, viewport, scale,
                     owner.RequestedTheme(), owner.FlowDirection(),
                     kind == MenuKind::kSecurity, kind == MenuKind::kAction,
@@ -598,7 +599,7 @@ void MenuPresenter::SetSubmenu(const MenuFlyoutSubItem& submenu,
     submenu.IsEnabled(item.enabled);
   UpdateIcon(submenu, item);
   const auto shortcut =
-      winrt::to_hstring(MenuShortcutSymbols(item.accelerator));
+      winrt::to_hstring(MenuShortcutLabel(item.accelerator, shortcut_symbols_));
   if (winrt::unbox_value_or<winrt::hstring>(submenu.Tag(), L"") != shortcut)
     submenu.Tag(winrt::box_value(shortcut));
   const auto accelerator = winrt::to_hstring(item.accelerator);
@@ -620,7 +621,7 @@ void MenuPresenter::SetItem(const MenuFlyoutItem& native,
   if (native.IsEnabled() != enabled)
     native.IsEnabled(enabled);
   const auto shortcut =
-      winrt::to_hstring(MenuShortcutSymbols(item.accelerator));
+      winrt::to_hstring(MenuShortcutLabel(item.accelerator, shortcut_symbols_));
   if (native.KeyboardAcceleratorTextOverride() != shortcut)
     native.KeyboardAcceleratorTextOverride(shortcut);
   const auto accelerator = winrt::to_hstring(item.accelerator);
@@ -646,6 +647,9 @@ void MenuPresenter::UpdateIcon(const MenuFlyoutSubItem& native,
 
 void MenuPresenter::StyleItem(const controls::Control& item, bool submenu) {
   SetMenuItemResources(item);
+  item.Resources().Insert(
+      winrt::box_value(L"MenuFlyoutItemKeyboardAcceleratorTextForeground"),
+      context_.brushes.muted);
   const bool checkable = !!item.try_as<ToggleMenuFlyoutItem>();
   const auto index = submenu ? 2u : (checkable ? 1u : 0u);
   if (item_template_failed_[index])

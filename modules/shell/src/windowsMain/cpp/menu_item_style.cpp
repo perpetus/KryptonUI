@@ -101,8 +101,8 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
         LR"(
       <TextBlock x:Name="KeyboardAcceleratorTextBlock" Grid.Column="2"
         Text="{TemplateBinding KeyboardAcceleratorTextOverride}" Margin="$ICON_GAP"
-        Foreground="{TemplateBinding Foreground}" FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE"
-        Opacity="$SHORTCUT_OPACITY" FlowDirection="LeftToRight"
+        Foreground="{ThemeResource MenuFlyoutItemKeyboardAcceleratorTextForeground}"
+        FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE" FlowDirection="LeftToRight"
         VerticalAlignment="Center" Visibility="Collapsed"
         AutomationProperties.AccessibilityView="Raw"/>)";
   } else {
@@ -110,8 +110,9 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
         LR"(
       <TextBlock x:Name="KeyboardAcceleratorTextBlock" Grid.Column="2"
         Text="{TemplateBinding Tag}" Margin="$ICON_GAP"
-        Foreground="{TemplateBinding Foreground}" FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE"
-        Opacity="$SHORTCUT_OPACITY" FlowDirection="LeftToRight" VerticalAlignment="Center"
+        Foreground="{ThemeResource MenuFlyoutItemKeyboardAcceleratorTextForeground}"
+        FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE" FlowDirection="LeftToRight"
+        VerticalAlignment="Center"
         AutomationProperties.AccessibilityView="Raw"/>)";
   }
   source +=
@@ -145,8 +146,6 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
   replace(L"$SHORTCUT_FAMILY",
           winrt::to_hstring(kTokens.app_menu.shortcut_family));
   replace(L"$SHORTCUT_SIZE", std::to_wstring(kTokens.app_menu.shortcut_size));
-  replace(L"$SHORTCUT_OPACITY",
-          std::to_wstring(kTokens.app_menu.accelerator_opacity));
   if (submenu) {
     constexpr std::wstring_view original = L"CheckGlyph";
     constexpr std::wstring_view native = L"SubItemChevron";

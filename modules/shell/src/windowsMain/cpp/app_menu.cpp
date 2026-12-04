@@ -274,11 +274,11 @@ Button AppMenuPresenter::Command(const MenuItem& item,
                                                    item.accelerator + ")")));
   }
   const auto make_shortcut = [&] {
-    auto hint = Label(winrt::to_hstring(MenuShortcutSymbols(item.accelerator)),
+    auto hint = Label(winrt::to_hstring(MenuShortcutLabel(item.accelerator,
+                                                          shortcut_symbols_)),
                       t.shortcut_size);
     hint.FontFamily(media::FontFamily(winrt::to_hstring(t.shortcut_family)));
-    hint.Foreground(context_.brushes.text);
-    hint.Opacity(t.accelerator_opacity);
+    hint.Foreground(context_.brushes.muted);
     hint.FlowDirection(xaml::FlowDirection::LeftToRight);
     hint.VerticalAlignment(xaml::VerticalAlignment::Center);
     xaml::Automation::AutomationProperties::SetAccessibilityView(

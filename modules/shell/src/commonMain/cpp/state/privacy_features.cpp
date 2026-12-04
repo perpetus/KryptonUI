@@ -20,7 +20,8 @@ Result<void> PrivacyFeaturesState::Upsert(PrivacyFeature value) {
   else
     *it = std::move(value);
   pending.erase(id);
-  if (confirmation == id)
+  if (confirmation == id &&
+      (!Editable(id) || Find(id)->flags.Has(PrivacyFeatureFlag::kEnabled)))
     confirmation.reset();
   failed = false;
   ++revision;

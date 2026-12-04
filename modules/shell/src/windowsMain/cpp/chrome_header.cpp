@@ -146,14 +146,17 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   ContextFor(*reload_, MenuKind::kReload);
   const auto navigation_resources = navigation_.Resources();
   for (const auto* key :
-       {L"ButtonBackground", L"ButtonBackgroundPointerOver",
-        L"ButtonBackgroundPressed", L"ButtonBackgroundDisabled",
-        L"ButtonBorderBrush", L"ButtonBorderBrushPointerOver",
-        L"ButtonBorderBrushPressed", L"ButtonBorderBrushDisabled"})
+       {L"ButtonBackground", L"ButtonBackgroundDisabled", L"ButtonBorderBrush",
+        L"ButtonBorderBrushPointerOver", L"ButtonBorderBrushPressed",
+        L"ButtonBorderBrushDisabled"})
     navigation_resources.Insert(winrt::box_value(winrt::hstring(key)),
                                 context_.brushes.transparent);
   navigation_resources.Insert(winrt::box_value(L"ButtonForegroundDisabled"),
                               context_.brushes.chrome_muted);
+  navigation_resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
+                              context_.brushes.hover);
+  navigation_resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"),
+                              context_.brushes.pressed);
   for (const auto* item : {back_.get(), forward_.get(), reload_.get()}) {
     item->control.Background(context_.brushes.transparent);
     navigation_.Children().Append(item->control);

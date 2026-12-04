@@ -63,7 +63,8 @@ enum class AppearanceFlag : std::uint32_t {
   kNewTabAgentChat = 1u << 9,
   kAgentChatAvailable = 1u << 10,
   kHideAddressGlow = 1u << 11,
-  kBrowserIconAvailable = 1u << 12
+  kBrowserIconAvailable = 1u << 12,
+  kShortcutSymbols = 1u << 13
 };
 template <>
 inline constexpr bool kIsFlagEnum<AppearanceFlag> = true;
@@ -124,7 +125,8 @@ enum class AppearanceOption {
   kGraySleepingTabs,
   kShowShadows,
   kWindowMaterial,
-  kBrowserIcon
+  kBrowserIcon,
+  kShortcutSymbols
 };
 [[nodiscard]] constexpr bool IsNativeWindowMaterial(
     WindowMaterialKind material) noexcept {

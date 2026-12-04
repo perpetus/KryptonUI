@@ -96,6 +96,8 @@ static_assert(std::to_underlying(BrowserIcon::kCosmicGalaxy) ==
               KR_BROWSER_ICON_COSMIC_GALAXY);
 static_assert(std::to_underlying(AppearanceFlag::kBrowserIconAvailable) ==
               KR_APPEARANCE_BROWSER_ICON_AVAILABLE);
+static_assert(std::to_underlying(AppearanceFlag::kShortcutSymbols) ==
+              KR_APPEARANCE_SHORTCUT_SYMBOLS);
 static_assert(std::to_underlying(MenuKind::kQuickWindowProfiles) ==
               KR_MENU_QUICK_WINDOW_PROFILES);
 static_assert(std::to_underlying(SettingsSection::kKeyboardShortcuts) ==
@@ -819,7 +821,8 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 KR_APPEARANCE_HIDE_SHADOWS | KR_APPEARANCE_NEW_TAB_AGENT_CHAT |
                 KR_APPEARANCE_AGENT_CHAT_AVAILABLE |
                 KR_APPEARANCE_HIDE_ADDRESS_GLOW |
-                KR_APPEARANCE_BROWSER_ICON_AVAILABLE)),
+                KR_APPEARANCE_BROWSER_ICON_AVAILABLE |
+                KR_APPEARANCE_SHORTCUT_SYMBOLS)),
            .icon_pack = static_cast<IconPack>(icon_pack),
            .glass_mode = static_cast<GlassMode>(glass_mode),
            .window_material = static_cast<WindowMaterialKind>(window_material),

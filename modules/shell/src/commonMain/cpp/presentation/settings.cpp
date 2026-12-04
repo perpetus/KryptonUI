@@ -294,6 +294,11 @@ SearchBarBehavior SelectedSearchBarBehavior(
 Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
                                        AppearanceEdit edit) noexcept {
   switch (edit.option) {
+    case AppearanceOption::kShortcutSymbols:
+      if (edit.value > 1)
+        return Fail(ErrorCode::kInvalidArgument, "Invalid shortcut style");
+      prefs.flags.Set(AppearanceFlag::kShortcutSymbols, edit.value != 0);
+      break;
     case AppearanceOption::kShowAddressGlow:
       if (edit.value > 1)
         return Fail(ErrorCode::kInvalidArgument,

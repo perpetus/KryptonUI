@@ -634,6 +634,8 @@ enum class UiText : std::size_t {
   kBrowserIconIcyChrome,
   kBrowserIconCosmicGalaxy,
   kSettingsUiVersionLabel,
+  kShortcutSymbols,
+  kShortcutSymbolsHelp,
   kCount,
 };
 
@@ -1384,6 +1386,10 @@ inline constexpr std::array<UiTextDefault,
         {"browsericonicychrome", "Icy chrome"},
         {"browsericoncosmicgalaxy", "Cosmic galaxy"},
         {"settings_ui_version_label", "UI"},
+        {"shortcut_symbols", "Show shortcuts as symbols"},
+        {"shortcut_symbols_help",
+         "Show \u2318 \u2325 \u21E7 instead of Ctrl, Alt and Shift in menus "
+         "and settings."},
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

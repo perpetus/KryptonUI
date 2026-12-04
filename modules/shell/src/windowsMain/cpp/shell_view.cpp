@@ -729,12 +729,15 @@ class WinUIShellView final : public ShellView {
         }
       }
     }
+    menu_.SetShortcutSymbols(
+        vm.settings.appearance.flags.Has(AppearanceFlag::kShortcutSymbols));
     if (vm.settings.state.open && !settings_)
       settings_ = std::make_unique<SettingsWindow>(parent_, context_);
     if (settings_ &&
         (vm.changed.Has(Dirty::kSettings) || vm.changed.Has(Dirty::kTheme) ||
          vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kText) ||
-         vm.changed.Has(Dirty::kAgent) || !rendered_))
+         vm.changed.Has(Dirty::kAgent) ||
+         vm.changed.Has(Dirty::kPrivacyFeatures) || !rendered_))
       settings_->Render(vm);
     images_.Drop(vm.dropped_images);
     if (vm.changed.Has(Dirty::kImages))

@@ -3,8 +3,7 @@
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 
 #include <algorithm>
-
-#include "krypton/ui/platform/platform.hpp"
+#include <utility>
 
 namespace kr::win {
 namespace {
@@ -17,23 +16,6 @@ controls::TextBlock Wrapped(bool heading = false) {
   if (heading)
     label.FontWeight(kSemiBold);
   return label;
-}
-// The coroutine owns the dialog. The borrowed delegate is used only while the
-// settings lifetime token is alive, including during window teardown.
-winrt::fire_and_forget Confirm(controls::ContentDialog dialog,
-                               std::weak_ptr<int> lifetime,
-                               ShellViewDelegate* delegate,
-                               PrivacyFeatureId id) {
-  bool accepted = false;
-  try {
-    accepted =
-        co_await dialog.ShowAsync() == controls::ContentDialogResult::Primary;
-  } catch (const winrt::hresult_error&) {
-    platform::WriteDefaultLog(LogLevel::kWarning,
-                              "Optional feature confirmation could not open");
-  }
-  if (!lifetime.expired())
-    delegate->OnPrivacyFeatureConfirmed(id, accepted);
 }
 }  // namespace
 PrivacySettings::PrivacySettings(ViewContext& context)
@@ -78,8 +60,34 @@ PrivacySettings::PrivacySettings(ViewContext& context,
 }
 PrivacySettings::~PrivacySettings() {
   lifetime_.reset();
-  if (dialog_)
+}
+winrt::fire_and_forget PrivacySettings::ShowConfirmation(
+    controls::ContentDialog dialog,
+    std::weak_ptr<int> lifetime) {
+  try {
+    co_await dialog.ShowAsync();
+  } catch (const winrt::hresult_error&) {
+    if (!lifetime.expired())
+      FinishConfirmation(dialog, false);
+  }
+}
+void PrivacySettings::FinishConfirmation(const controls::ContentDialog& dialog,
+                                         bool accepted) {
+  if (dialog_ != dialog)
+    return;
+  const auto finished = std::exchange(confirmation_, std::nullopt);
+  dialog_closed_.revoke();
+  dialog_ = nullptr;
+  dialog_closing_ = false;
+  if (finished)
+    context_.delegate.OnPrivacyFeatureConfirmed(*finished, accepted);
+  context_.hover_changed();
+}
+void PrivacySettings::CloseStaleConfirmation() {
+  if (!confirmation_ && dialog_ && !dialog_closing_) {
+    dialog_closing_ = true;
     dialog_.Hide();
+  }
 }
 void PrivacySettings::Reconcile(const PrivacyFeaturesVm& vm, UiTextView text) {
   for (auto it = rows_.begin(); it != rows_.end();) {
@@ -156,10 +164,13 @@ void PrivacySettings::Reconcile(const PrivacyFeaturesVm& vm, UiTextView text) {
       }
       row.details.Children().Append(row.manage);
       row.toggled = row.toggle.Toggled(
-          winrt::auto_revoke, [this, id = feature.id](auto&& sender, auto&&) {
-            if (!reconciling_)
-              context_.delegate.OnPrivacyFeatureChanged(
-                  id, sender.template as<controls::ToggleSwitch>().IsOn());
+          winrt::auto_revoke, [this, &row, id = feature.id](auto&&, auto&&) {
+            const bool requested = row.toggle.IsOn();
+            if (reconciling_ || requested == row.enabled)
+              return;
+            // Reflect only the host-published state, including during consent.
+            row.toggle.IsOn(row.enabled);
+            context_.delegate.OnPrivacyFeatureChanged(id, requested);
           });
       row.clicked = row.manage.Click(
           winrt::auto_revoke, [this, id = feature.id](auto&&, auto&&) {
@@ -181,7 +192,8 @@ void PrivacySettings::Reconcile(const PrivacyFeaturesVm& vm, UiTextView text) {
     row.title.Text(winrt::to_hstring(feature.title));
     if (!styled_)
       row.toggle.Header(winrt::box_value(row.title.Text()));
-    row.toggle.IsOn(feature.flags.Has(PrivacyFeatureFlag::kEnabled));
+    row.enabled = feature.flags.Has(PrivacyFeatureFlag::kEnabled);
+    row.toggle.IsOn(row.enabled);
     row.toggle.IsEnabled(item.editable);
     row.summary.Text(winrt::to_hstring(feature.summary));
     row.risk.Text(NativeText(item.risk_caption, text));
@@ -212,18 +224,16 @@ void PrivacySettings::Reconcile(const PrivacyFeaturesVm& vm, UiTextView text) {
 }
 void PrivacySettings::Render(const PrivacyFeaturesVm& vm,
                              UiTextView text,
-                             bool refresh_text) {
+                             bool refresh_text,
+                             bool active) {
   const bool refresh = !text_ready_ || refresh_text || revision_ != vm.revision;
   root_.Visibility(vm.visible && !vm.rows.empty()
                        ? xaml::Visibility::Visible
                        : xaml::Visibility::Collapsed);
-  if (!vm.visible || !vm.confirmation) {
-    if (dialog_) {
-      dialog_.Hide();
-      dialog_ = nullptr;
-    }
+  if (!vm.visible || !vm.confirmation || confirmation_ != vm.confirmation->id)
     confirmation_.reset();
-  }
+  if (active)
+    CloseStaleConfirmation();
   if (!vm.visible)
     return;
   if (refresh) {
@@ -247,10 +257,15 @@ void PrivacySettings::Render(const PrivacyFeaturesVm& vm,
     revision_ = vm.revision;
     text_ready_ = true;
   }
-  if (vm.confirmation && confirmation_ != vm.confirmation->id) {
+  if (vm.confirmation && !dialog_) {
     const auto& feature = *vm.confirmation;
+    const auto root = root_.XamlRoot();
+    if (!active || !root) {
+      context_.delegate.OnPrivacyFeatureConfirmed(feature.id, false);
+      return;
+    }
     dialog_ = controls::ContentDialog();
-    dialog_.XamlRoot(root_.XamlRoot());
+    dialog_.XamlRoot(root);
     dialog_.RequestedTheme(root_.ActualTheme());
     dialog_.FlowDirection(root_.FlowDirection());
     dialog_.Title(winrt::box_value(NativeText(UiText::kPrivacyConfirm, text)));
@@ -270,7 +285,15 @@ void PrivacySettings::Render(const PrivacyFeaturesVm& vm,
     dialog_.CloseButtonText(NativeText(UiText::kPrivacyCancel, text));
     dialog_.DefaultButton(controls::ContentDialogButton::Close);
     confirmation_ = feature.id;
-    Confirm(dialog_, lifetime_, &context_.delegate, feature.id);
+    const std::weak_ptr<int> weak = lifetime_;
+    dialog_closed_ = dialog_.Closed(
+        winrt::auto_revoke, [this, weak](const auto& sender, const auto& args) {
+          if (!weak.expired())
+            FinishConfirmation(
+                sender,
+                args.Result() == controls::ContentDialogResult::Primary);
+        });
+    ShowConfirmation(dialog_, weak);
   }
 }
 }  // namespace kr::win

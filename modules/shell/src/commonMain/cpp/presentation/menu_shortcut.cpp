@@ -70,4 +70,8 @@ std::string MenuShortcutSymbols(std::string_view shortcut) {
   result += shortcut;
   return result;
 }
+
+std::string MenuShortcutLabel(std::string_view shortcut, bool symbols) {
+  return symbols ? MenuShortcutSymbols(shortcut) : std::string(shortcut);
+}
 }  // namespace kr

@@ -12,6 +12,7 @@ class AppMenuPresenter {
   AppMenuPresenter(HWND parent, ViewContext& context, Task on_closed);
   ~AppMenuPresenter();
   void Close(bool release = true) noexcept;
+  void SetShortcutSymbols(bool symbols) { shortcut_symbols_ = symbols; }
   void SetText(const winrt::hstring& back, const winrt::hstring& zoom) {
     back_text_ = back;
     zoom_text_ = zoom;
@@ -94,6 +95,7 @@ class AppMenuPresenter {
   bool site_info_ = false;
   bool translation_ = false;
   bool app_ = false;
+  bool shortcut_symbols_ = false;
   float scale_ = 1;
   std::unique_ptr<NativeButton> site_close_;
   std::vector<std::unique_ptr<NativeButton>> buttons_;

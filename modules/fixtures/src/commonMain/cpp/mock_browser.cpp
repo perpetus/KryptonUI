@@ -727,7 +727,7 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
            KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP | KR_APPEARANCE_NEW_TAB_PAGE |
            KR_APPEARANCE_SWITCHER_AWAKE_ONLY |
            KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS | KR_APPEARANCE_HIDE_SHADOWS |
-           KR_APPEARANCE_HIDE_ADDRESS_GLOW);
+           KR_APPEARANCE_HIDE_ADDRESS_GLOW | KR_APPEARANCE_SHORTCUT_SYMBOLS);
       if (KR_HAS_FIELD(prefs, KrAppearancePrefs, icon_pack) &&
           prefs->icon_pack <= KR_ICON_PACK_RADIX)
         mock.options_.appearance.icon_pack =

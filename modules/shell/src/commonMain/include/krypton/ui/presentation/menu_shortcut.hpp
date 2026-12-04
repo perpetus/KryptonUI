@@ -8,4 +8,8 @@ namespace kr {
 // and the host still owns dispatch. The primary modifier uses the requested
 // Mac Command symbol, including for Windows Ctrl bindings.
 [[nodiscard]] std::string MenuShortcutSymbols(std::string_view shortcut);
+
+// The host supplies localized Windows shortcut labels.
+[[nodiscard]] std::string MenuShortcutLabel(std::string_view shortcut,
+                                            bool symbols);
 }  // namespace kr

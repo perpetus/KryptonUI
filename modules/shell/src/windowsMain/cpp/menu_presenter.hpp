@@ -43,6 +43,7 @@ class MenuPresenter {
   [[nodiscard]] bool OwnsInput() const noexcept;
   [[nodiscard]] bool Contains(Point point) const noexcept;
   void SetText(UiTextView text);
+  void SetShortcutSymbols(bool symbols) { shortcut_symbols_ = symbols; }
   void InstallStyle(const xaml::FrameworkElement& root);
 
  private:
@@ -98,6 +99,7 @@ class MenuPresenter {
   bool refreshing_glass_ = false;
   bool menu_open_ = false;
   bool menu_opened_for_input_ = false;
+  bool shortcut_symbols_ = false;
   std::uint32_t menu_request_ = 0;
   std::uint64_t menu_generation_ = 0;
   MenuKind kind_ = MenuKind::kApp;

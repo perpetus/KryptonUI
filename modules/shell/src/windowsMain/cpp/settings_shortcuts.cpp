@@ -68,6 +68,35 @@ ShortcutSettings::ShortcutSettings(ViewContext& context,
   status_.TextWrapping(xaml::TextWrapping::Wrap);
   xaml::Automation::AutomationProperties::SetLiveSetting(
       status_, xaml::Automation::Peers::AutomationLiveSetting::Polite);
+  controls::Grid display;
+  display.Padding(UniformThickness(tokens.row_inset));
+  display.ColumnSpacing(tokens.control_gap);
+  AddColumn(display, 1, xaml::GridUnitType::Star);
+  AddColumn(display, 0, xaml::GridUnitType::Auto);
+  controls::StackPanel labels;
+  labels.Spacing(tokens.label_gap);
+  symbols_title_.FontSize(tokens.body_size);
+  symbols_title_.Foreground(style_.text);
+  symbols_title_.TextWrapping(xaml::TextWrapping::Wrap);
+  symbols_help_.FontSize(tokens.description_size);
+  symbols_help_.Foreground(style_.secondary);
+  symbols_help_.TextWrapping(xaml::TextWrapping::Wrap);
+  labels.Children().Append(symbols_title_);
+  labels.Children().Append(symbols_help_);
+  style_.Toggle(symbols_toggle_);
+  xaml::Automation::AutomationProperties::SetLabeledBy(symbols_toggle_,
+                                                       symbols_title_);
+  controls::Grid::SetColumn(symbols_toggle_, 1);
+  display.Children().Append(labels);
+  display.Children().Append(symbols_toggle_);
+  root_.Children().Append(style_.Card(display));
+  symbols_toggled_ =
+      symbols_toggle_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
+        const bool enabled = symbols_toggle_.IsOn();
+        if (enabled != symbols_)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kShortcutSymbols, enabled ? 1u : 0u});
+      });
   root_.Children().Append(search_);
   root_.Children().Append(reset_all_);
   root_.Children().Append(status_);
@@ -87,9 +116,20 @@ ShortcutSettings::ShortcutSettings(ViewContext& context,
 }
 
 void ShortcutSettings::Render(const BrowserSettingsState& settings,
+                              bool symbols,
+                              bool editable,
                               UiTextView text,
                               bool refresh_text) {
+  const bool changed = std::exchange(symbols_, symbols) != symbols;
+  if (symbols_toggle_.IsOn() != symbols_)
+    symbols_toggle_.IsOn(symbols_);
+  if (symbols_toggle_.IsEnabled() != editable)
+    symbols_toggle_.IsEnabled(editable);
   if (refresh_text || !revision_) {
+    symbols_title_.Text(NativeText(UiText::kShortcutSymbols, text));
+    symbols_help_.Text(NativeText(UiText::kShortcutSymbolsHelp, text));
+    xaml::Automation::AutomationProperties::SetHelpText(symbols_toggle_,
+                                                        symbols_help_.Text());
     const auto search = NativeText(UiText::kShortcutSearch, text);
     search_.PlaceholderText(search);
     Accessible(search_, search);
@@ -105,7 +145,7 @@ void ShortcutSettings::Render(const BrowserSettingsState& settings,
     rejected_text_ = NativeText(UiText::kShortcutRejected, text);
     defaults_text_ = NativeText(UiText::kShortcutDefaults, text);
   }
-  if (revision_ == settings.shortcuts_revision && !refresh_text)
+  if (revision_ == settings.shortcuts_revision && !refresh_text && !changed)
     return;
   std::size_t index = 0;
   bool compatible = true;
@@ -226,10 +266,10 @@ void ShortcutSettings::BuildRows(std::span<const ShortcutCommand> commands) {
 void ShortcutSettings::RefreshRow(Row& row) {
   const auto& cmd = row.command;
   row.label.Text(winrt::to_hstring(cmd.label));
-  row.keys.Text(recording_ == &row ? record_text_
-                : cmd.binding.empty()
-                    ? unassigned_text_
-                    : winrt::to_hstring(MenuShortcutSymbols(cmd.binding)));
+  row.keys.Text(recording_ == &row    ? record_text_
+                : cmd.binding.empty() ? unassigned_text_
+                                      : winrt::to_hstring(MenuShortcutLabel(
+                                            cmd.binding, symbols_)));
   const auto spoken =
       cmd.binding.empty() ? unassigned_text_ : winrt::to_hstring(cmd.binding);
   Accessible(row.binding, row.label.Text() + L", " +
@@ -238,7 +278,7 @@ void ShortcutSettings::RefreshRow(Row& row) {
   for (const auto& binding : cmd.defaults) {
     if (!defaults.empty())
       defaults += ", ";
-    defaults += MenuShortcutSymbols(binding);
+    defaults += MenuShortcutLabel(binding, symbols_);
   }
   row.defaults.Text(defaults_text_ + L": " + winrt::to_hstring(defaults));
   Show(row.defaults, !defaults.empty());

@@ -157,6 +157,8 @@ void Shell::OnAppearanceEdited(AppearanceEdit edit) {
                            ? SettingsSection::kGeneral
                        : edit.option == AppearanceOption::kBrowserIcon
                            ? SettingsSection::kBrowserIcon
+                       : edit.option == AppearanceOption::kShortcutSymbols
+                           ? SettingsSection::kKeyboardShortcuts
                            : SettingsSection::kAppearance;
   if (!store_.ui().settings.open || store_.ui().settings.section != section ||
       !store_.ui().settings.appearance_editable)

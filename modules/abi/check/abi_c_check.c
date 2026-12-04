@@ -23,6 +23,8 @@ _Static_assert(KR_ACTION_COPY_LINK == 6,
 
 _Static_assert(KR_SETTINGS_ABOUT == 7 && KR_SETTINGS_WORKSPACES == 8,
                "settings section values remain append-only");
+_Static_assert(KR_APPEARANCE_SHORTCUT_SYMBOLS == (1u << 13),
+               "shortcut style uses an append-only appearance flag");
 _Static_assert(offsetof(KrSettingsSnapshot, struct_size) == 0,
                "sized settings snapshot");
 _Static_assert(offsetof(KrSettingsSnapshot, base_product) ==

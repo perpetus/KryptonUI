@@ -200,10 +200,15 @@ void SettingsWindow::Build() {
   activated_ = window_.Activated(
       winrt::auto_revoke,
       [this, weak](auto&&, const xaml::WindowActivatedEventArgs& args) {
-        if (weak.expired() || !visible_ ||
-            args.WindowActivationState() !=
-                xaml::WindowActivationState::Deactivated ||
-            DialogOpen())
+        if (weak.expired() || !visible_)
+          return;
+        if (args.WindowActivationState() !=
+            xaml::WindowActivationState::Deactivated) {
+          if (privacy_)
+            privacy_->CloseStaleConfirmation();
+          return;
+        }
+        if (DialogOpen())
           return;
         // Opening and programmatic focus handoffs can also deactivate WinUI.
         // Only an actual outside press should light-dismiss this window.
@@ -392,7 +397,7 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
     if (app_window_)
       app_icon_.Update(app_window_, vm.settings.appearance.browser_icon);
     if (privacy_)
-      privacy_->Render(vm.privacy_features, vm.text, false);
+      privacy_->Render(vm.privacy_features, vm.text, false, false);
     if (visible_)
       Hide();
     return;
@@ -517,7 +522,10 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
   }
   if (shortcuts_) {
     if (shortcuts_visible)
-      shortcuts_->Render(*vm.settings.browser, vm.text, refresh_text);
+      shortcuts_->Render(
+          *vm.settings.browser,
+          vm.settings.appearance.flags.Has(AppearanceFlag::kShortcutSymbols),
+          vm.settings.state.appearance_editable, vm.text, refresh_text);
     else
       shortcuts_->Cancel();
     shortcuts_->Root().Visibility(shortcuts_visible
@@ -594,7 +602,8 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
     content_.Children().InsertAt(3, privacy_->Root());
   }
   if (privacy_) {
-    privacy_->Render(vm.privacy_features, vm.text, refresh_text);
+    privacy_->Render(vm.privacy_features, vm.text, refresh_text,
+                     visible_ && Owns(GetForegroundWindow()));
     privacy_->Root().Visibility(privacy && !vm.privacy_features.rows.empty()
                                     ? xaml::Visibility::Visible
                                     : xaml::Visibility::Collapsed);

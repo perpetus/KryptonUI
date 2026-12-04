@@ -15,11 +15,13 @@ class PrivacySettings {
   ~PrivacySettings();
   PrivacySettings(const PrivacySettings&) = delete;
   PrivacySettings& operator=(const PrivacySettings&) = delete;
-  void Render(const PrivacyFeaturesVm& vm, UiTextView text, bool refresh_text);
+  void Render(const PrivacyFeaturesVm& vm,
+              UiTextView text,
+              bool refresh_text,
+              bool active = true);
   void InvalidateText() noexcept { text_ready_ = false; }
-  [[nodiscard]] bool DialogOpen() const {
-    return dialog_ && dialog_.IsLoaded();
-  }
+  void CloseStaleConfirmation();
+  [[nodiscard]] bool DialogOpen() const { return static_cast<bool>(dialog_); }
   [[nodiscard]] const controls::StackPanel& Root() const noexcept {
     return root_;
   }
@@ -37,7 +39,11 @@ class PrivacySettings {
     controls::HyperlinkButton manage;
     controls::ToggleSwitch::Toggled_revoker toggled;
     controls::Primitives::ButtonBase::Click_revoker clicked;
+    bool enabled = false;
   };
+  winrt::fire_and_forget ShowConfirmation(controls::ContentDialog dialog,
+                                          std::weak_ptr<int> lifetime);
+  void FinishConfirmation(const controls::ContentDialog& dialog, bool accepted);
   void Reconcile(const PrivacyFeaturesVm& vm, UiTextView text);
   ViewContext& context_;
   SettingsStyle style_;
@@ -52,8 +58,9 @@ class PrivacySettings {
   std::unordered_map<PrivacyFeatureId, std::unique_ptr<Row>> rows_;
   controls::ContentDialog dialog_{nullptr};
   std::optional<PrivacyFeatureId> confirmation_;
+  controls::ContentDialog::Closed_revoker dialog_closed_;
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   std::uint64_t revision_ = ~std::uint64_t{0};
-  bool reconciling_ = false, text_ready_ = false;
+  bool reconciling_ = false, text_ready_ = false, dialog_closing_ = false;
 };
 }  // namespace kr::win
