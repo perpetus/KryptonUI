@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-// Layer ordering/stops follow ZenGradientGenerator.mjs::getGradient.
 #include "theme_backdrop.hpp"
 
 #include <winrt/Windows.Foundation.Collections.h>
@@ -24,8 +23,28 @@ void Stops(const std::array<media::GradientStop, 4>& stops,
 ThemeBackdrop::ThemeBackdrop() {
   root_.IsHitTestVisible(false);
   root_.FlowDirection(xaml::FlowDirection::LeftToRight);
-  root_.Children().Append(gradient_layers_);
   root_.Children().Append(smooth_);
+}
+
+void ThemeBackdrop::ShowFallback(const ThemeGradient* gradient) {
+  if (!gradient || !gradient->layer_count) {
+    if (gradient_layers_)
+      gradient_layers_.Visibility(xaml::Visibility::Collapsed);
+    return;
+  }
+  if (!gradient_layers_) {
+    gradient_layers_ = controls::Grid();
+    root_.Children().InsertAt(0, gradient_layers_);
+  }
+  for (auto& layer : layers_)
+    if (layer.element)
+      layer.element.Visibility(xaml::Visibility::Collapsed);
+  for (std::size_t i = 0; i < gradient->layer_count; ++i)
+    if (gradient->layers[i].kind == ThemeGradientKind::kRadial)
+      Radial(i, gradient->layers[i]);
+    else
+      Linear(i, gradient->layers[i]);
+  gradient_layers_.Visibility(xaml::Visibility::Visible);
 }
 
 void ThemeBackdrop::EnsureLayer(std::size_t index, bool radial) {
@@ -99,18 +118,25 @@ Color ThemeBackdrop::ColorAt(const ThemeVm& theme,
 void ThemeBackdrop::Render(const ThemeVm& theme,
                            Rect client,
                            Rect region,
-                           bool high_contrast) {
+                           bool high_contrast,
+                           std::optional<Placement> placement) {
   Render(GradientOf(theme, client),
          theme.workspace_theme ? theme.workspace_theme->texture : 0.0f, client,
-         region, high_contrast);
+         region, high_contrast, placement);
 }
 
 void ThemeBackdrop::Render(const ThemeGradient& gradient,
                            float texture,
                            Rect client,
                            Rect region,
-                           bool high_contrast) {
+                           bool high_contrast,
+                           std::optional<Placement> placement) {
   if (high_contrast || region.empty() || client.empty()) {
+    if (renderer_) {
+      smooth_.Background(nullptr);
+      renderer_.reset();
+      last_.reset();
+    }
     root_.Visibility(xaml::Visibility::Collapsed);
     return;
   }
@@ -118,40 +144,54 @@ void ThemeBackdrop::Render(const ThemeGradient& gradient,
   float scale = 1;
   if (const auto xaml_root = root_.XamlRoot())
     scale = static_cast<float>(xaml_root.RasterizationScale());
-  if (last_ && *last_ == gradient && texture_ == texture && region_ == region &&
-      client_ == client && scale_ == scale)
+  if (placement)
+    scale = placement->scale;
+  const auto snap = [scale](float offset) {
+    return std::floor(offset * scale + 0.5f);
+  };
+  const auto origin =
+      placement ? placement->pixel_origin
+                : Point{snap(region.x - client.x), snap(region.y - client.y)};
+  const bool gradient_changed = !last_ || *last_ != gradient ||
+                                region_ != region || client_ != client ||
+                                scale_ != scale || pixel_origin_ != origin;
+  if (!gradient_changed && texture_ == texture)
     return;
   last_ = gradient;
   client_ = client;
   region_ = region;
   texture_ = texture;
   scale_ = scale;
-  base_.Color(NativeColor(gradient.base));
-  root_.Background(base_);
-  gradient_layers_.Visibility(xaml::Visibility::Visible);
-  for (auto& layer : layers_)
-    if (layer.element)
-      layer.element.Visibility(xaml::Visibility::Collapsed);
-  for (std::size_t i = 0; i < gradient.layer_count; ++i)
-    if (gradient.layers[i].kind == ThemeGradientKind::kRadial)
-      Radial(i, gradient.layers[i]);
-    else
-      Linear(i, gradient.layers[i]);
-  smooth_.Visibility(xaml::Visibility::Collapsed);
-  if (gradient.layer_count && !smoothing_unavailable_) {
-    try {
-      if (!renderer_) {
-        renderer_ =
-            std::make_unique<ThemeGradientRenderer>(root_, gradient_layers_);
-        smooth_.Background(renderer_->Brush());
+  pixel_origin_ = origin;
+  if (gradient_changed) {
+    base_.Color(NativeColor(gradient.base));
+    root_.Background(base_);
+    if (!gradient.layer_count) {
+      if (renderer_) {
+        smooth_.Background(nullptr);
+        renderer_.reset();
       }
-      renderer_->Render(gradient, client, region, scale);
-      smooth_.Visibility(xaml::Visibility::Visible);
-    } catch (...) {
-      // A graphics initialization failure must never hide the native theme.
-      smoothing_unavailable_ = true;
-      renderer_.reset();
-      smooth_.Background(nullptr);
+      smooth_.Visibility(xaml::Visibility::Collapsed);
+      ShowFallback(nullptr);
+    } else if (smoothing_unavailable_) {
+      ShowFallback(&gradient);
+    } else {
+      try {
+        if (!renderer_) {
+          renderer_ = std::make_unique<ThemeGradientRenderer>(
+              root_,
+              [this](const ThemeGradient* failed) { ShowFallback(failed); });
+          smooth_.Background(renderer_->Brush());
+        }
+        renderer_->Render(gradient, client, region, origin, scale);
+        smooth_.Visibility(xaml::Visibility::Visible);
+      } catch (...) {
+        // A graphics initialization failure must never hide the native theme.
+        smoothing_unavailable_ = true;
+        renderer_.reset();
+        smooth_.Background(nullptr);
+        ShowFallback(&gradient);
+      }
     }
   }
   if (texture > 0 && !grain_image_) {

@@ -165,6 +165,8 @@ add_dependencies(kr_shell_common kr_onboarding_icons)
 target_compile_definitions(kr_shell_common PRIVATE KR_UI_BUILDING)
 
 if(KR_PLATFORM STREQUAL "windows")
+  set_property(SOURCE "src/windowsMain/cpp/settings_browser.cpp" APPEND
+    PROPERTY COMPILE_DEFINITIONS "KR_UI_VERSION=\"${PROJECT_VERSION}\"")
   enable_language(RC)
   set(KR_DEFAULT_ICON_PREVIEW "${PROJECT_SOURCE_DIR}/assets/krypton.png")
   set(KR_BROWSER_ICON_PREVIEWS "${PROJECT_SOURCE_DIR}/design/browser-icons")
@@ -175,7 +177,6 @@ if(KR_PLATFORM STREQUAL "windows")
     PROPERTIES OBJECT_DEPENDS "${KR_DEFAULT_ICON_PREVIEW};${kr_browser_icon_previews}")
   target_sources(kr_shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/krypton_ui.rc")
   include(KryptonGlass)
-  include(KryptonTheme)
   target_link_libraries(kr_shell PRIVATE kr::WindowsAppSDK dwmapi comctl32
     shlwapi shcore d2d1 d3d11 dxgi windowscodecs)
   # Loaded by path at runtime, from the module's own folder.

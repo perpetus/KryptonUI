@@ -38,7 +38,10 @@ bool SidebarChrome::FocusNative(Element target) {
 SidebarChrome::SidebarChrome(ViewContext& context,
                              ChromeHeader& header,
                              const xaml::UIElement& tabs)
-    : context_(context), gesture_(context, root_) {
+    : context_(context),
+      tabs_(tabs),
+      media_slot_(header.MediaSlot()),
+      gesture_(context, root_) {
   root_.Background(context_.brushes.transparent);
   root_.Padding(Thickness{kTokens.spacing.sidebar_padding, 0,
                           kTokens.spacing.sidebar_padding, 0});
@@ -106,14 +109,6 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   new_tab_->icon.reset(new_tab_icon.release());
   // The tab list places this stable control immediately below its separator.
   append(tabs, 5);
-  // Media cards and the downloads stack lie over the tab list's foot; the
-  // spacer row below it keeps the collapsed cards clear of the last tab.
-  media_ = std::make_unique<MediaStack>(context_);
-  header.MediaSlot().Children().Append(media_->ToolbarButton());
-  Grid::SetRowSpan(media_->Root(), 2);
-  Canvas::SetZIndex(media_->Root(), 1);
-  append(media_->Root(), 5);
-  append(media_->Spacer(), 6);
   AddColumn(footer_, 0, xaml::GridUnitType::Auto);
   AddColumn(footer_, 1, xaml::GridUnitType::Star);
   AddColumn(footer_, 0, xaml::GridUnitType::Auto);
@@ -160,24 +155,56 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   library_cell_.Children().Append(library_->control);
   footer_.Children().Append(library_cell_);
   footer_.Children().Append(create_->control);
-  downloads_ = std::make_unique<DownloadStack>(context_, library_->control,
-                                               tabs, *media_, media_->Spacer());
-  library_cell_.Children().Append(downloads_->Badge());
-  Grid::SetRowSpan(downloads_->List(), 2);
-  Canvas::SetZIndex(downloads_->List(), 2);
-  append(downloads_->List(), 5);
   append(footer_, 7);
 }
 
 void SidebarChrome::RenderLibrary(const ShellViewModel& vm) {
-  media_->Render(vm);
-  if (vm.changed.HasAny(Dirty::kLibrary | Dirty::kImages | Dirty::kTheme |
-                        Dirty::kText | Dirty::kLayout | Dirty::kWindow))
+  if (!media_ && !vm.library.media.empty()) {
+    // The spacer keeps collapsed cards clear of the last tab.
+    media_ = std::make_unique<MediaStack>(context_);
+    media_slot_.Children().Append(media_->ToolbarButton());
+    Grid::SetRow(media_->Root(), 5);
+    Grid::SetRowSpan(media_->Root(), 2);
+    Canvas::SetZIndex(media_->Root(), 1);
+    root_.Children().Append(media_->Root());
+    Grid::SetRow(media_->Spacer(), 6);
+    root_.Children().Append(media_->Spacer());
+    media_->SetCompact(icons_);
+    media_->SetHorizontal(horizontal_library_, root_);
+    media_->SetPresented(media_presented_);
+    media_->SetText(vm.text);
+    if (downloads_)
+      downloads_->SetMediaStack(*media_);
+  }
+  if (media_)
+    media_->Render(vm);
+
+  const bool new_downloads = !downloads_ && !vm.library.stack.empty();
+  if (new_downloads) {
+    downloads_ =
+        std::make_unique<DownloadStack>(context_, library_->control, tabs_);
+    library_cell_.Children().Append(downloads_->Badge());
+    Grid::SetRow(downloads_->List(), 5);
+    Grid::SetRowSpan(downloads_->List(), 2);
+    Canvas::SetZIndex(downloads_->List(), 2);
+    root_.Children().Append(downloads_->List());
+    downloads_->SetCompact(icons_);
+    downloads_->SetHorizontal(horizontal_library_, root_);
+    downloads_->SetText(vm.text);
+    if (media_)
+      downloads_->SetMediaStack(*media_);
+  }
+  if (downloads_ &&
+      (new_downloads ||
+       vm.changed.HasAny(Dirty::kLibrary | Dirty::kImages | Dirty::kTheme |
+                         Dirty::kText | Dirty::kLayout | Dirty::kWindow)))
     downloads_->Render(vm);
 }
 
 void SidebarChrome::SetMediaPresented(bool presented) {
-  media_->SetPresented(presented);
+  media_presented_ = presented;
+  if (media_)
+    media_->SetPresented(presented);
 }
 
 void SidebarChrome::RefreshHoverPopups() {
@@ -191,27 +218,32 @@ void SidebarChrome::RefreshHoverPopups() {
     else
       library_sprite_->ShowFrame(0);
   }
-  downloads_->RefreshPointerHover();
-  media_->RefreshPointerHover();
+  if (downloads_)
+    downloads_->RefreshPointerHover();
+  if (media_)
+    media_->RefreshPointerHover();
 }
 
 void SidebarChrome::DismissHoverPopups(const xaml::FrameworkElement& keep) {
-  if (keep != downloads_->List())
+  if (downloads_ && keep != downloads_->List())
     downloads_->DismissHover();
-  if (keep != media_->Root())
+  if (media_ && keep != media_->Root())
     media_->DismissHover();
 }
 
 bool SidebarChrome::HasActiveHoverPopup() const noexcept {
-  return downloads_->HasActivePopup() || media_->HasActivePopup();
+  return (downloads_ && downloads_->HasActivePopup()) ||
+         (media_ && media_->HasActivePopup());
 }
 
 void SidebarChrome::SetLibraryPlacement(bool horizontal,
                                         const controls::Grid& toolbar_slot) {
   if (horizontal_library_ == horizontal)
     return;
-  downloads_->SetHorizontal(horizontal, root_);
-  media_->SetHorizontal(horizontal, root_);
+  if (downloads_)
+    downloads_->SetHorizontal(horizontal, root_);
+  if (media_)
+    media_->SetHorizontal(horizontal, root_);
   const auto& old = horizontal_library_ ? toolbar_slot : footer_;
   std::uint32_t index;
   if (old.Children().IndexOf(library_cell_, index))
@@ -261,8 +293,10 @@ void SidebarChrome::SetIconOnly(bool icons, bool narrow) {
   narrow_rail_ = narrow;
   dropdown_icon_->Root().Visibility(icons ? Visibility::Collapsed
                                           : Visibility::Visible);
-  media_->SetCompact(icons);
-  downloads_->SetCompact(icons);
+  if (media_)
+    media_->SetCompact(icons);
+  if (downloads_)
+    downloads_->SetCompact(icons);
   workspace_scroll_.Visibility(icons ? Visibility::Collapsed
                                      : Visibility::Visible);
   const auto padding = icons ? kTokens.sidebar.collapsed_padding
@@ -324,8 +358,10 @@ void SidebarChrome::SetText(UiTextView text) {
   SetButtonText(*new_tab_, NativeText(UiText::kNewTab, text));
   SetButtonText(*library_, NativeText(UiText::kLibrary, text));
   SetButtonText(*create_, NativeText(UiText::kCreate, text));
-  media_->SetText(text);
-  downloads_->SetText(text);
+  if (media_)
+    media_->SetText(text);
+  if (downloads_)
+    downloads_->SetText(text);
   if (!active_space_)
     SetButtonText(*workspace_, NativeText(UiText::kWorkspace, text));
   SetToolTip(workspace_->control,

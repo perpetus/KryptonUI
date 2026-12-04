@@ -144,18 +144,18 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   ContextFor(*back_, MenuKind::kBackHistory);
   ContextFor(*forward_, MenuKind::kForwardHistory);
   ContextFor(*reload_, MenuKind::kReload);
+  const auto navigation_resources = navigation_.Resources();
+  for (const auto* key :
+       {L"ButtonBackground", L"ButtonBackgroundPointerOver",
+        L"ButtonBackgroundPressed", L"ButtonBackgroundDisabled",
+        L"ButtonBorderBrush", L"ButtonBorderBrushPointerOver",
+        L"ButtonBorderBrushPressed", L"ButtonBorderBrushDisabled"})
+    navigation_resources.Insert(winrt::box_value(winrt::hstring(key)),
+                                context_.brushes.transparent);
+  navigation_resources.Insert(winrt::box_value(L"ButtonForegroundDisabled"),
+                              context_.brushes.chrome_muted);
   for (const auto* item : {back_.get(), forward_.get(), reload_.get()}) {
     item->control.Background(context_.brushes.transparent);
-    for (const auto* key :
-         {L"ButtonBackground", L"ButtonBackgroundPointerOver",
-          L"ButtonBackgroundPressed", L"ButtonBackgroundDisabled",
-          L"ButtonBorderBrush", L"ButtonBorderBrushPointerOver",
-          L"ButtonBorderBrushPressed", L"ButtonBorderBrushDisabled"})
-      item->control.Resources().Insert(winrt::box_value(winrt::hstring(key)),
-                                       context_.brushes.transparent);
-    item->control.Resources().Insert(
-        winrt::box_value(L"ButtonForegroundDisabled"),
-        context_.brushes.chrome_muted);
     navigation_.Children().Append(item->control);
   }
 
@@ -1141,7 +1141,7 @@ void ChromeHeader::ReconcileActions(
     } else if (auto bitmap = Bitmap(action.icon)) {
       auto image = current.try_as<controls::Image>();
       if (!image) {
-        // Extension icons arrive as Chromium's toolbar image: the 16 DIP
+        // Extension icons arrive as the host's toolbar image: the 16 DIP
         // icon centred in padding. Show the whole image unscaled so the icon
         // matches the glyphs beside it.
         image = controls::Image();

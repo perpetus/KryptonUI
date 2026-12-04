@@ -63,6 +63,7 @@ class BrowserToolWindow {
   };
   void Build();
   void Dismiss();
+  void HideWindow();
   void ReleaseImages();
   void Reconcile(const BrowserToolsVm& vm);
   void UpdateRow(Record& record);

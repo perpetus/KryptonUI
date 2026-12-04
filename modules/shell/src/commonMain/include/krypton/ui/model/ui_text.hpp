@@ -633,6 +633,7 @@ enum class UiText : std::size_t {
   kBrowserIconRosePink,
   kBrowserIconIcyChrome,
   kBrowserIconCosmicGalaxy,
+  kSettingsUiVersionLabel,
   kCount,
 };
 
@@ -1382,6 +1383,7 @@ inline constexpr std::array<UiTextDefault,
         {"browsericonrosepink", "Rose pink"},
         {"browsericonicychrome", "Icy chrome"},
         {"browsericoncosmicgalaxy", "Cosmic galaxy"},
+        {"settings_ui_version_label", "UI"},
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

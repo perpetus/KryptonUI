@@ -64,12 +64,8 @@ class IconView {
     winrt::Microsoft::UI::Composition::Vector3KeyFrameAnimation scale{nullptr};
     const design::icon_packs::PackIcon* icon = nullptr;
   };
-  struct CachedPath {
-    const design::icon_packs::PackIcon* icon;
-    xaml::Shapes::Path path{nullptr};
-  };
   void Apply(bool animate);
-  void Paint(Layer& layer);
+  void Paint(Layer& layer, const design::icon_packs::PackIcon& icon);
   void PaintBrush(Layer& layer) const;
   void Settle();
   Layer MakeLayer() const;
@@ -80,7 +76,6 @@ class IconView {
   media::Brush brush_;
   controls::Grid root_;
   std::array<Layer, 2> layers_;
-  std::vector<CachedPath> paths_;
   std::size_t front_ = 0;
 };
 

@@ -3,6 +3,7 @@
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 
+#include <array>
 #include <unordered_map>
 
 #include "krypton/ui/presentation/view_model.hpp"
@@ -64,6 +65,9 @@ class Brushes {
   std::unordered_map<std::uint32_t,
                      winrt::Microsoft::UI::Xaml::Media::SolidColorBrush>
       colors_;
+  // Controls retain their own brush references when an old tint is evicted.
+  std::array<std::uint32_t, 256> brush_order_{};
+  std::size_t next_brush_ = 0;
 };
 
 }  // namespace kr::win

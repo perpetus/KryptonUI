@@ -226,10 +226,15 @@ void Brushes::InstallFlyoutShadowStyle(
 }
 
 media::SolidColorBrush Brushes::For(Color color) {
-  const auto [entry, inserted] = colors_.try_emplace(color.argb, nullptr);
-  if (inserted)
-    entry->second = media::SolidColorBrush(NativeColor(color));
-  return entry->second;
+  if (const auto entry = colors_.find(color.argb); entry != colors_.end())
+    return entry->second;
+  const media::SolidColorBrush brush(NativeColor(color));
+  if (colors_.size() == brush_order_.size())
+    colors_.erase(brush_order_[next_brush_]);
+  colors_.emplace(color.argb, brush);
+  brush_order_[next_brush_] = color.argb;
+  next_brush_ = (next_brush_ + 1) % brush_order_.size();
+  return brush;
 }
 
 }  // namespace kr::win

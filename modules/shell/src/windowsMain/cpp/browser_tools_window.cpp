@@ -264,15 +264,22 @@ void BrowserToolWindow::Build() {
 void BrowserToolWindow::Dismiss() {
   if (!visible_)
     return;
-  visible_ = false;
-  const auto window = app_window_;
-  hide_.Hide(input_target_.Window(), root_.DispatcherQueue(),
-             [window] { window.Hide(); });
-  ReleaseImages();
+  HideWindow();
   if (tasks_)
     context_.delegate.OnTaskManagerDismissed();
   else
     context_.delegate.OnSitePermissionsDismissed();
+}
+void BrowserToolWindow::HideWindow() {
+  visible_ = false;
+  const auto window = app_window_;
+  hide_.Hide(input_target_.Window(), root_.DispatcherQueue(),
+             [this, weak = std::weak_ptr<int>(lifetime_), window] {
+               window.Hide();
+               if (!weak.expired())
+                 context_.hover_changed();
+             });
+  ReleaseImages();
 }
 void BrowserToolWindow::ReleaseImages() {
   for (auto& [id, record] : records_)
@@ -584,13 +591,8 @@ void BrowserToolWindow::Render(const ShellViewModel& vm) {
   if (!open) {
     if (app_window_)
       app_icon_.Update(app_window_, vm.settings.appearance.browser_icon);
-    if (visible_) {
-      visible_ = false;
-      const auto window = app_window_;
-      hide_.Hide(input_target_.Window(), root_.DispatcherQueue(),
-                 [window] { window.Hide(); });
-      ReleaseImages();
-    }
+    if (visible_)
+      HideWindow();
     return;
   }
   Build();

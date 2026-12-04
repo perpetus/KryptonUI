@@ -759,12 +759,32 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
         control = SettingsControl::kProfile;
         r.value.Text(winrt::to_hstring(value.profile_name));
         break;
-      case SettingsEntryKind::kVersion:
-        r.value.Text(winrt::to_hstring(value.version));
+      case SettingsEntryKind::kVersion: {
         r.title.Text(winrt::to_hstring(value.product));
-        r.description.Text(Text(UiText::kSettingsBuild) + L": " +
-                           winrt::to_hstring(value.build));
+        const bool detailed =
+            !value.base_product.empty() && !value.base_version.empty() &&
+            !value.engine_product.empty() && !value.engine_version.empty() &&
+            !value.platform.empty();
+        r.value.Visibility(detailed ? xaml::Visibility::Collapsed
+                                    : xaml::Visibility::Visible);
+        r.description.IsTextSelectionEnabled(detailed);
+        if (detailed) {
+          r.description.Text(winrt::to_hstring(value.base_product) + L" " +
+                             winrt::to_hstring(value.base_version) + L" (" +
+                             winrt::to_hstring(value.engine_product) + L" " +
+                             winrt::to_hstring(value.engine_version) + L")\n" +
+                             winrt::to_hstring(value.product) + L" " +
+                             winrt::to_hstring(value.version) + L" \u00b7 " +
+                             Text(UiText::kSettingsUiVersionLabel) + L" " +
+                             winrt::to_hstring(KR_UI_VERSION) + L" \u00b7 " +
+                             winrt::to_hstring(value.platform));
+        } else {
+          r.value.Text(winrt::to_hstring(value.version));
+          r.description.Text(Text(UiText::kSettingsBuild) + L": " +
+                             winrt::to_hstring(value.build));
+        }
         break;
+      }
       case SettingsEntryKind::kSearch: {
         control = SettingsControl::kSearch;
         bool changed =

@@ -1,17 +1,18 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "krypton/ui/presentation/theme_gradient.hpp"
 #include "xaml_factory.hpp"
 
 namespace kr::win {
-// Renders only when requested. GPU work runs on a sleeping graphics worker;
-// the UI thread only updates the request and attaches the completed surface.
+// Rasterizes on the thread pool. The UI thread maps and swaps WinUI surfaces.
 class ThemeGradientRenderer {
  public:
-  ThemeGradientRenderer(const xaml::FrameworkElement& element,
-                        const xaml::UIElement& fallback);
+  ThemeGradientRenderer(
+      const xaml::FrameworkElement& element,
+      std::move_only_function<void(const ThemeGradient*)> fallback);
   ~ThemeGradientRenderer();
   ThemeGradientRenderer(const ThemeGradientRenderer&) = delete;
   ThemeGradientRenderer& operator=(const ThemeGradientRenderer&) = delete;
@@ -20,6 +21,7 @@ class ThemeGradientRenderer {
   void Render(const ThemeGradient& gradient,
               Rect client,
               Rect region,
+              Point pixel_origin,
               float scale);
 
  private:

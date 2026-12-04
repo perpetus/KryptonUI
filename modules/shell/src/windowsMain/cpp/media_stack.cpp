@@ -759,7 +759,7 @@ void MediaStack::SetHorizontal(bool horizontal, const controls::Grid& sidebar) {
     return;
   CloseDropdown();
   Expand(false);
-  dismissed_hover_ = true;
+  dismissed_hover_ |= shown_ != 0;
   if (horizontal) {
     if (!dropdown_) {
       dropdown_ = controls::Flyout();

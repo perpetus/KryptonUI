@@ -367,10 +367,12 @@ NativeTitleBar::RegionUpdate NativeTitleBar::SetCaptionRegions(
 }
 
 void NativeTitleBar::PassInputThrough() noexcept {
-  ApplyInputRegions();
+  // AppWindow can reset regions when its caption state or size changes.
+  ApplyInputRegions(true);
 }
 
-NativeTitleBar::RegionUpdate NativeTitleBar::ApplyInputRegions() noexcept try {
+NativeTitleBar::RegionUpdate NativeTitleBar::ApplyInputRegions(
+    bool verify) noexcept try {
   if (!input_ || !bar_)
     return RegionUpdate::kUnchanged;
   const auto px = [this](float dip) {
@@ -386,8 +388,11 @@ NativeTitleBar::RegionUpdate NativeTitleBar::ApplyInputRegions() noexcept try {
       if (width > 0 && height > 0)
         region_pixels_.push_back({left, top, width, height});
     }
-    if (applied == region_pixels_)
-      return false;
+    if (applied == region_pixels_) {
+      if (!verify || applied.empty() ||
+          std::ranges::equal(input_.GetRegionRects(kind), applied))
+        return false;
+    }
     if (region_pixels_.empty())
       input_.ClearRegionRects(kind);
     else

@@ -309,6 +309,13 @@ LRESULT CALLBACK NativeFrame::ParentProcedure(HWND window,
     if (hit != FrameHit::kClient)
       return NativeHit(hit);
   }
+  if (message == WM_NCLBUTTONDBLCLK && wparam == HTCAPTION &&
+      !frame->OverCaptionButtons(frame->ClientPoint(lparam)) &&
+      frame->HitTest(lparam) == FrameHit::kCaption) {
+    // A blank title area uses the native maximize/restore default before
+    // the host can consume the double-click as a client mouse event.
+    return DefWindowProcW(window, message, wparam, lparam);
+  }
   if (message == WM_NCDESTROY) {
     RemoveWindowSubclass(window, ParentProcedure, id);
     frame->parent_ = nullptr;

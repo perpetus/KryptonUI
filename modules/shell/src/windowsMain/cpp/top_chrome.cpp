@@ -19,13 +19,11 @@ void Remove(const controls::Grid& parent, const xaml::UIElement& element) {
 }
 }  // namespace
 
-TopChrome::TopChrome(ViewContext& context, ChromeHeader& header, TabList& tabs)
-    : context_(context), header_(header), tabs_(tabs) {
-  AddRow(root_, 0, xaml::GridUnitType::Pixel);
-  AddRow(root_, 0, xaml::GridUnitType::Pixel);
-  // Remaining height, such as the vertical layout's top strip, still shows the
-  // theme backdrop.
-  AddRow(root_, 1, xaml::GridUnitType::Star);
+TopChrome::TopChrome(ViewContext& context,
+                     ChromeHeader& header,
+                     TabList& tabs,
+                     const controls::Grid& root)
+    : context_(context), header_(header), tabs_(tabs), root_(root) {
   root_.Children().Append(header_.Toolbar());
   root_.Children().Append(strip_);
   AddColumn(strip_, 1, xaml::GridUnitType::Star);

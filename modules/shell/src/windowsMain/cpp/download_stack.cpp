@@ -39,14 +39,8 @@ constexpr std::array<std::pair<float, float>, 6> kEntryEasing{{
 
 DownloadStack::DownloadStack(ViewContext& context,
                              const controls::Button& library_button,
-                             const xaml::UIElement& tabs,
-                             MediaStack& media,
-                             const xaml::FrameworkElement& media_spacer)
-    : context_(context),
-      library_button_(library_button),
-      tabs_(tabs),
-      media_(media),
-      media_spacer_(media_spacer) {
+                             const xaml::UIElement& tabs)
+    : context_(context), library_button_(library_button), tabs_(tabs) {
   list_.Orientation(controls::Orientation::Vertical);
   list_.Spacing(kStack.entry_gap);
   list_.Padding({0, kStack.padding_top, 0, 0});
@@ -125,6 +119,11 @@ DownloadStack::~DownloadStack() {
   tick_.revoke();
   if (close_timer_)
     close_timer_.Stop();
+}
+
+void DownloadStack::SetMediaStack(MediaStack& media) {
+  media_ = &media;
+  media_->SetObscured(open_ && !horizontal_);
 }
 
 void DownloadStack::EnsureEntries() {
@@ -215,7 +214,7 @@ void DownloadStack::SetHorizontal(bool horizontal,
   if (horizontal_ == horizontal)
     return;
   Close();
-  dismissed_hover_ = true;
+  dismissed_hover_ |= shown_ != 0;
   if (horizontal) {
     if (clip_) {
       clip_.StopAnimation(L"BottomInset");
@@ -358,8 +357,8 @@ void DownloadStack::Open() noexcept try {
     if (dropdown_.XamlRoot() != library_button_.XamlRoot())
       dropdown_.XamlRoot(library_button_.XamlRoot());
     dropdown_.ShowAt(library_button_, options);
-  } else {
-    media_.SetObscured(true);
+  } else if (media_) {
+    media_->SetObscured(true);
   }
   if (!open_)
     return;
@@ -393,8 +392,9 @@ void DownloadStack::Close() noexcept try {
   if (horizontal_) {
     closing_ = true;
     dropdown_.Hide();
-  } else
-    media_.SetObscured(false);
+  } else if (media_) {
+    media_->SetObscured(false);
+  }
   if (dropdown_presenter_) {
     dropdown_entered_.revoke();
     dropdown_exited_.revoke();
@@ -562,11 +562,11 @@ void DownloadStack::UpdateClip() noexcept try {
   }
   // The list is bottom-aligned over the media row; the tabs end above it.
   // Cut where the first entry starts, past the list's top padding.
+  const float spacer =
+      media_ ? static_cast<float>(media_->Spacer().ActualHeight()) : 0;
   const float covered =
-      open_ ? std::max(0.0f,
-                       static_cast<float>(list_.ActualHeight()) -
-                           static_cast<float>(media_spacer_.ActualHeight()) -
-                           kStack.mask_overshoot)
+      open_ ? std::max(0.0f, static_cast<float>(list_.ActualHeight()) - spacer -
+                                 kStack.mask_overshoot)
             : 0.0f;
   if (covered == clipped_)
     return;

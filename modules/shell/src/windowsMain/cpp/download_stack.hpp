@@ -20,9 +20,7 @@ class DownloadStack {
  public:
   DownloadStack(ViewContext& context,
                 const controls::Button& library_button,
-                const xaml::UIElement& tabs,
-                MediaStack& media,
-                const xaml::FrameworkElement& media_spacer);
+                const xaml::UIElement& tabs);
   ~DownloadStack();
   DownloadStack(const DownloadStack&) = delete;
   DownloadStack& operator=(const DownloadStack&) = delete;
@@ -31,6 +29,7 @@ class DownloadStack {
   void SetCompact(bool compact);
   void SetHorizontal(bool horizontal, const controls::Grid& sidebar);
   void SetText(UiTextView text);
+  void SetMediaStack(MediaStack& media);
   void RefreshPointerHover() noexcept;
   void DismissHover() noexcept;
   [[nodiscard]] bool HasActivePopup() const noexcept {
@@ -62,8 +61,7 @@ class DownloadStack {
   ViewContext& context_;
   controls::Button library_button_;
   xaml::UIElement tabs_;
-  MediaStack& media_;
-  xaml::FrameworkElement media_spacer_;
+  MediaStack* media_ = nullptr;
   controls::StackPanel list_;
   controls::Flyout dropdown_{nullptr};
   controls::FlyoutPresenter dropdown_presenter_{nullptr};

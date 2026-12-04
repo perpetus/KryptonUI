@@ -65,12 +65,36 @@ void FillSettingsUi(KrShellUI& ui) {
         !Valid(value->product) || !Valid(value->version) ||
         !Valid(value->build))
       return KR_ERR_INVALID_ARGUMENT;
-    return Call([&] {
+    return Call([&]() -> Result<void> {
+      const auto base_product =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, base_product)
+              ? value->base_product
+              : KrStr{};
+      const auto base_version =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, base_version)
+              ? value->base_version
+              : KrStr{};
+      const auto engine_product =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, engine_product)
+              ? value->engine_product
+              : KrStr{};
+      const auto engine_version =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, engine_version)
+              ? value->engine_version
+              : KrStr{};
+      const auto platform = KR_HAS_FIELD(value, KrSettingsSnapshot, platform)
+                                ? value->platform
+                                : KrStr{};
+      if (!Valid(base_product) || !Valid(base_version) ||
+          !Valid(engine_product) || !Valid(engine_version) || !Valid(platform))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid About details");
       return static_cast<Shell*>(self)->SetBrowserSettings(
           {value->revision, value->controls, value->managed, value->actions,
            value->startup, value->ask_download_location,
            Copy(value->profile_name), Copy(value->download_location),
-           Copy(value->product), Copy(value->version), Copy(value->build)});
+           Copy(value->product), Copy(value->version), Copy(value->build),
+           Copy(base_product), Copy(base_version), Copy(engine_product),
+           Copy(engine_version), Copy(platform)});
     });
   };
   ui.set_local_models = [](void* self,

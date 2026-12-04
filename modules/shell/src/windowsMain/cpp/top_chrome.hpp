@@ -9,14 +9,16 @@ namespace kr::win {
 // orientations.
 class TopChrome {
  public:
-  TopChrome(ViewContext& context, ChromeHeader& header, TabList& tabs);
+  TopChrome(ViewContext& context,
+            ChromeHeader& header,
+            TabList& tabs,
+            const controls::Grid& root);
   ~TopChrome();
   void SetLayout(const ShellLayout& layout, const controls::Grid& sidebar);
   void SetText(UiTextView text);
   [[nodiscard]] bool FocusNative(Element target);
   void AppendDragExclusions(std::vector<Rect>& controls, bool visible) const;
   void AppendAnchors(std::vector<Anchor>& anchors, bool visible) const;
-  [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
 
  private:
   void PositionNewTab();

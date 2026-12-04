@@ -93,7 +93,7 @@ void SpriteIcon::SetColors(Color stroke, Color fill, float scale, bool glow) {
     Load();
   }
   glow_enabled_ = glow;
-  if (glow && glow_scale_ != scale)
+  if (glow && glow_scale_ != scale && (glow_visual_ || CurrentFrame() != 0))
     LoadGlow();
   if (glow_visual_)
     glow_visual_.IsVisible(glow);
@@ -271,6 +271,8 @@ bool SpriteIcon::Play(int from,
   ShowFrame(end);
   if (from == to || milliseconds <= 0)
     return true;
+  if (glow_enabled_ && glow_scale_ != scale_)
+    LoadGlow();
   const auto compositor =
       media::CompositionTarget::GetCompositorForCurrentThread();
   const auto step_easing = compositor.CreateStepEasingFunction(1);

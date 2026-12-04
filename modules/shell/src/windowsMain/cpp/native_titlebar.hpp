@@ -87,7 +87,7 @@ class NativeTitleBar {
   void AllowHostFullscreen() noexcept;
   void PublishMetrics();
   void PassInputThrough() noexcept;
-  RegionUpdate ApplyInputRegions() noexcept;
+  RegionUpdate ApplyInputRegions(bool verify = false) noexcept;
   void RevokeCaptionInput() noexcept;
   HWND parent_ = nullptr;
   HANDLE non_rude_marker_ = nullptr;

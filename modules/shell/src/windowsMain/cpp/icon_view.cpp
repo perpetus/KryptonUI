@@ -81,7 +81,7 @@ IconView::IconView(IconSet& set,
   throw winrt::hresult_error(
       error.code(),
       winrt::to_hstring(std::format(
-          "Chrome icon (pack {}, role {}, size {}): {}",
+          "Toolbar icon (pack {}, role {}, size {}): {}",
           static_cast<std::size_t>(set.pack()), static_cast<std::size_t>(role),
           size, winrt::to_string(error.message()))));
 }
@@ -101,24 +101,20 @@ IconView::Layer IconView::MakeLayer() const {
   return layer;
 }
 
-void IconView::Paint(Layer& layer) {
+void IconView::Paint(Layer& layer, const packs::PackIcon& icon) {
+  if (layer.icon == &icon)
+    return;
   std::string_view stage = "canvas size";
   try {
-    const auto& icon = *layer.icon;
     layer.canvas.Width(icon.width);
     layer.canvas.Height(icon.height);
     stage = "parse native path";
-    auto cached = std::ranges::find(paths_, layer.icon, &CachedPath::icon);
-    if (cached == paths_.end()) {
-      paths_.push_back({layer.icon, Parse(icon.data)});
-      cached = paths_.end() - 1;
-    }
-    if (layer.path != cached->path) {
-      stage = "attach native path";
-      layer.canvas.Children().Clear();
-      layer.path = cached->path;
-      layer.canvas.Children().Append(layer.path);
-    }
+    const auto path = Parse(icon.data);
+    stage = "attach native path";
+    layer.canvas.Children().Clear();
+    layer.canvas.Children().Append(path);
+    layer.path = path;
+    layer.icon = &icon;
     if (icon.stroke > 0) {
       layer.path.StrokeThickness(icon.stroke);
       layer.path.StrokeStartLineCap(media::PenLineCap::Round);
@@ -178,15 +174,14 @@ void IconView::Apply(bool animate) {
   // Initial shapes have nothing visible to crossfade. Keep construction off
   // the compositor and retain the second layer only after an actual swap.
   animate = animate && root_.IsLoaded();
-  const auto* icon = &Lookup(set_.pack(), role_);
+  const auto& icon = Lookup(set_.pack(), role_);
   auto& front = layers_[front_];
   if (!animate && layers_[1].box)
     Settle();
-  if (front.icon == icon)
+  if (front.icon == &icon)
     return;
   if (!animate || !front.icon) {
-    front.icon = icon;
-    Paint(front);
+    Paint(front, icon);
     return;
   }
   // Crossfade: the old shape shrinks and fades as the new one grows in.
@@ -196,8 +191,7 @@ void IconView::Apply(bool animate) {
     back = MakeLayer();
     root_.Children().Append(back.box);
   }
-  back.icon = icon;
-  Paint(back);
+  Paint(back, icon);
   const auto compositor =
       xaml::Hosting::ElementCompositionPreview::GetElementVisual(root_)
           .Compositor();

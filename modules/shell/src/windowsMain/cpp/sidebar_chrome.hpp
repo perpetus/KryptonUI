@@ -43,6 +43,8 @@ class SidebarChrome {
 
  private:
   ViewContext& context_;
+  xaml::UIElement tabs_;
+  controls::Grid media_slot_;
   controls::Grid root_, footer_, library_cell_;
   bool horizontal_library_ = false;
   controls::StackPanel workspace_icons_;
@@ -57,6 +59,7 @@ class SidebarChrome {
   WorkspaceGesture gesture_;
   bool workspace_swipe_enabled_ = false;
   bool library_hovered_ = false;
+  bool media_presented_ = true;
   bool incognito_ = false, workspace_symbol_ = false;
   std::unique_ptr<NativeButton> workspace_, new_tab_, library_, create_;
   std::unordered_map<SpaceId, std::unique_ptr<NativeButton>> space_buttons_;

@@ -116,13 +116,23 @@ void MockBrowser::PushSettings() {
       !KR_HAS_SLOT(&ui_, KrShellUI, set_settings_snapshot) ||
       !ui_.set_settings_snapshot)
     return;
-  const KrSettingsSnapshot snapshot{
-      sizeof(KrSettingsSnapshot), ++settings_revision_,
-      settings_controls_,         settings_managed_,
-      settings_actions_,          settings_startup_,
-      settings_ask_download_,     Borrow("Preview profile (sample data)"),
-      Borrow(settings_download_), Borrow("Krypton preview fixture"),
-      Borrow("Sample version"),   Borrow("UI fixture, not the browser host")};
+  const KrSettingsSnapshot snapshot{sizeof(KrSettingsSnapshot),
+                                    ++settings_revision_,
+                                    settings_controls_,
+                                    settings_managed_,
+                                    settings_actions_,
+                                    settings_startup_,
+                                    settings_ask_download_,
+                                    Borrow("Preview profile (sample data)"),
+                                    Borrow(settings_download_),
+                                    Borrow("Krypton preview fixture"),
+                                    Borrow("2.0.0"),
+                                    Borrow("UI fixture, not the browser host"),
+                                    Borrow("Sample base"),
+                                    Borrow("2.0.0"),
+                                    Borrow("Sample engine"),
+                                    Borrow("3.0.0"),
+                                    Borrow("Sample platform")};
   (void)ui_.set_settings_snapshot(ui_.self, &snapshot);
 }
 void MockBrowser::PushLocalModels() {

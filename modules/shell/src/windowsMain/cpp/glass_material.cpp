@@ -79,6 +79,14 @@ struct Scene : std::enable_shared_from_this<Scene> {
   UINT width = 0, height = 0, output_width = 0, output_height = 0;
   // Worker-only reusable snapshots.
   std::vector<GlassDraw> work_draws;
+
+  // Called with mutex held.
+  [[nodiscard]] bool HasLiveWork() const noexcept {
+    return !draws.empty() ||
+           std::ranges::any_of(resources, [](const auto& slot) {
+             return static_cast<bool>(slot);
+           });
+  }
 };
 // One event-driven worker per process. It wakes only for geometry changes and
 // host frames; Performance and steady Quality chrome never reach it.
@@ -148,7 +156,12 @@ class Worker {
       }
       std::erase_if(scenes_,
                     [](const auto& scene) { return scene->closed.load(); });
-      if (scenes_.empty()) {
+      const bool needs_gpu =
+          std::ranges::any_of(scenes_, [](const auto& scene) {
+            std::lock_guard scene_lock(scene->mutex);
+            return scene->graphics || scene->HasLiveWork();
+          });
+      if (!needs_gpu) {
         lock.unlock();
         gpu_.reset();
       }
@@ -226,6 +239,13 @@ class Worker {
     if (!scene.dirty.exchange(false))
       return;
     if (!gpu_) {
+      {
+        std::lock_guard lock(scene.mutex);
+        // No atlas or registered producer needs a device until live glass is
+        // requested again.
+        if (!scene.graphics && !scene.HasLiveWork())
+          return;
+      }
       auto device = std::make_unique<GlassGpu>();
       device->Initialize();
       gpu_ = std::move(device);
@@ -299,11 +319,14 @@ class Worker {
         std::lock_guard lock(scene.mutex);
         scene.surface = nullptr;
       }
+      scene.graphics = nullptr;
       scene.live_textures = {};
       scene.live = false;
       scene.notified_live = false;
       scene.output_width = scene.output_height = 0;
       scene.memory = 0;
+      if (scene.rendered.exchange(revision) != revision)
+        Notify(scene);
       return;
     }
     // Until the first host frame, elements show their fallback color.
@@ -632,6 +655,15 @@ struct GlassMaterials::Impl {
       Request(scene->imported.exchange(false));
       return;
     }
+    if (!live || !surface) {
+      for (auto& [key, entry] : entries) {
+        entry.brush->Set(nullptr);
+        if (entry.native)
+          entry.native.Surface(nullptr);
+      }
+      Request(scene->imported.exchange(false));
+      return;
+    }
     for (std::size_t index = 0; index < draws.size(); ++index) {
       const auto found = entries.find(draw_keys[index]);
       if (found == entries.end())
@@ -639,10 +671,6 @@ struct GlassMaterials::Impl {
       auto& entry = found->second;
       if (!entry.brush->connected)
         continue;
-      if (!live || !surface) {
-        entry.brush->Set(nullptr);
-        continue;
-      }
       const auto& draw = draws[index];
       if (!entry.native)
         entry.native = scene->compositor.CreateSurfaceBrush();

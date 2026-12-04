@@ -232,6 +232,8 @@ struct BrowserSettingsSnapshot {
   std::uint32_t startup = 0;
   bool ask_download_location = false;
   std::string profile_name, download_location, product, version, build;
+  std::string base_product, base_version, engine_product, engine_version,
+      platform;
 };
 struct SettingsOperation {
   std::uint64_t request = 0;
