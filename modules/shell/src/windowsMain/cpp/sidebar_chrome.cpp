@@ -112,7 +112,7 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   AddColumn(footer_, 0, xaml::GridUnitType::Auto);
   AddColumn(footer_, 1, xaml::GridUnitType::Star);
   AddColumn(footer_, 0, xaml::GridUnitType::Auto);
-  // Zen's library button: an animated sprite that opens the library; the
+  // Library button: an animated sprite that opens the library; the
   // right-click menu keeps the host's library commands.
   library_ =
       IconButton(context_.brushes, L"", NativeText(UiText::kLibrary), [this] {
@@ -253,7 +253,7 @@ void SidebarChrome::SetLibraryPlacement(bool horizontal,
 }
 
 void SidebarChrome::SetLibraryIcon(const ThemeVm& theme, float scale) {
-  // Zen fills the button's sprite with the toolbar icon colour.
+  // Fill the button's sprite with the toolbar icon colour.
   const auto native = context_.brushes.chrome_icon.Color();
   const auto icon = Color::FromArgb(native.A, native.R, native.G, native.B);
   library_sprite_->SetColors(icon, icon, scale,

@@ -17,7 +17,7 @@
 
 namespace kr::win {
 
-// Zen's library (ZenLibrary.mjs): a panel that springs out from the
+// Library panel: a panel that springs out from the
 // sidebar's edge over the chrome, a rail of animated section tabs beside the
 // open section. It is a transient surface with its own island, created on
 // first open and hidden, not destroyed, when it closes.
@@ -84,7 +84,7 @@ class LibraryPanel {
   controls::Button::Click_revoker created_;
   std::unique_ptr<LibraryList> rows_, tiles_;
   std::unique_ptr<RoutingForm> routing_form_;
-  // Media opt-in: a pulsing skeleton behind Zen's explanation card.
+  // Media opt-in: a pulsing skeleton behind the explanation card.
   controls::Grid opt_in_{nullptr};
   controls::Canvas skeleton_{nullptr};
   winrt::Microsoft::UI::Composition::ScalarKeyFrameAnimation pulse_{nullptr};

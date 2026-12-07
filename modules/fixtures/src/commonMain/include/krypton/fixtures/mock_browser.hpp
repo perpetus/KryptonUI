@@ -32,7 +32,7 @@ enum class PreviewShortcut {
 // effective theme and layout through the public C contract.
 struct AppearancePrefs {
   ThemeScheme scheme = ThemeScheme::kSystem;
-  std::uint32_t layout_flags = 0;
+  std::uint32_t layout_flags = KR_LAYOUT_MINIMAL_MARGINS;
   float sidebar_width = 0;
   std::uint32_t menu_material = KR_MENU_MATERIAL_DEFAULT;
   std::uint32_t appearance_flags = 0;
@@ -74,7 +74,7 @@ struct MockHostCallbacks {
 };
 
 // A fake browser with spaces, tabs, favicons, suggestions and menus. It plays
-// Chromium's part of abi.h: it owns all browser state and pushes it into the
+// The browser-host side of abi.h: it owns all browser state and pushes it into the
 // UI, and it reacts to the intents the UI sends back.
 class MockBrowser {
  public:
@@ -125,6 +125,7 @@ class MockBrowser {
                       float scale_factor,
                       bool active,
                       bool maximized);
+  void SetContentRows(bool shown);
   void FocusAddress(bool select_all);
   void CloseActiveTab();
   // An explicit host update for the preview's bounded render benchmark.
@@ -199,6 +200,8 @@ class MockBrowser {
     return transparent_chrome_;
   }
   [[nodiscard]] float content_radius() const { return content_radius_; }
+  [[nodiscard]] float content_top_radius() const { return content_top_radius_; }
+  void SetTabPageColor(KrTabId id, KrColor color);
   [[nodiscard]] std::uint32_t address_flags() const noexcept {
     return address_flags_;
   }
@@ -297,6 +300,8 @@ class MockBrowser {
   void StartLoading(MockTab& tab);
   void PushLoadProgress(const MockTab& tab) const;
   void PushActions() const;
+  bool reverse_pinned_extensions_ = false;
+  bool reverse_menu_extensions_ = false;
   void InstallBrowserTools();
   void PushTasks();
   void PushTask(const MockTab& tab) const;
@@ -351,6 +356,7 @@ class MockBrowser {
   void PushSpaceProfiles() const;
   void Suggest(std::uint32_t request_id, std::string_view text);
   void AcceptSuggestion(std::size_t index, std::uint32_t disposition);
+  void DeleteSuggestion(std::size_t index);
   void ShowMenu(std::uint32_t request_id,
                 std::uint32_t kind,
                 std::uint64_t target);
@@ -486,6 +492,7 @@ class MockBrowser {
   bool bookmarked_ = false;
   bool system_dark_ = false;
   bool fullscreen_ = false;
+  bool content_rows_ = false;
   float window_width_ = 0;
   float window_height_ = 0;
   float window_scale_ = 1;
@@ -495,9 +502,13 @@ class MockBrowser {
   struct LastSuggestion {
     std::string text;
     KrTabId switch_to = 0;
+    bool deletable = false;
   };
   std::vector<LastSuggestion> last_suggestions_;
+  std::vector<std::string> removed_history_;
+  std::string suggestion_text_;
   std::uint32_t suggestion_request_ = 0;
+  std::uint64_t suggestion_generation_ = 0;
   std::optional<std::size_t> selected_suggestion_;
   KrTabId menu_target_ = 0;
   std::uint32_t menu_kind_ = KR_MENU_APP;
@@ -516,6 +527,7 @@ class MockBrowser {
   KrWorkspaceTheme background_theme_{};
   std::uint64_t background_theme_generation_ = 0;
   float content_radius_ = 0;
+  float content_top_radius_ = 0;
   KrShellMetrics shell_metrics_{};
   std::uint32_t address_flags_ = 0;
   KrAddressState address_state_{};

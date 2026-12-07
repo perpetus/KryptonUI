@@ -71,6 +71,8 @@ Rect SettingsWindowBounds(Rect owner, Rect work_area) noexcept {
 }
 std::span<const SettingsLayoutOption> SettingsLayoutOptions() noexcept {
   static constexpr std::array options{
+      SettingsLayoutOption{LayoutOption::kSeamlessToolbar,
+                           UiText::kSettingsSeamlessToolbar},
       SettingsLayoutOption{LayoutOption::kSidebarRight,
                            UiText::kSettingsSidebarRight},
       SettingsLayoutOption{LayoutOption::kCenteredAddress,
@@ -161,6 +163,9 @@ LayoutPrefs SelectLayout(LayoutPrefs prefs, LayoutChoice choice) noexcept {
 }
 LayoutPrefs EditLayout(LayoutPrefs prefs, LayoutEdit edit) noexcept {
   switch (edit.option) {
+    case LayoutOption::kSeamlessToolbar:
+      prefs.flags.Set(LayoutFlag::kSeamlessToolbar, edit.enabled);
+      break;
     case LayoutOption::kSidebarRight:
       prefs.flags.Set(LayoutFlag::kSidebarRight, edit.enabled);
       break;
@@ -224,6 +229,8 @@ LayoutPrefs EditLayout(LayoutPrefs prefs, LayoutEdit edit) noexcept {
 }
 bool LayoutOptionValue(const LayoutPrefs& prefs, LayoutOption option) noexcept {
   switch (option) {
+    case LayoutOption::kSeamlessToolbar:
+      return prefs.flags.Has(LayoutFlag::kSeamlessToolbar);
     case LayoutOption::kSidebarRight:
       return prefs.flags.Has(LayoutFlag::kSidebarRight);
     case LayoutOption::kCenteredAddress:
@@ -265,6 +272,11 @@ bool LayoutOptionAvailable(const LayoutPrefs& prefs,
                            LayoutOption option) noexcept {
   const bool vertical = TabLayoutOf(prefs.flags) == TabLayout::kVertical;
   const auto toolbar = BrowserLayoutOf(prefs.flags);
+  if (option == LayoutOption::kSeamlessToolbar)
+    return TabLayoutOf(prefs.flags) != TabLayout::kDynamic &&
+           (!vertical || toolbar != ToolbarLayout::kSingle) &&
+           CompactTarget(prefs.flags, toolbar) != CompactMode::kHideToolbar &&
+           CompactTarget(prefs.flags, toolbar) != CompactMode::kHideBoth;
   if (option == LayoutOption::kSidebarRight)
     return vertical;
   if (option == LayoutOption::kNarrowSidebarRail)

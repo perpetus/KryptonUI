@@ -55,7 +55,7 @@ Color SplitOutlineColor(const ThemeVm& theme) noexcept {
   const Color accent = theme.accent.WithAlpha(0xFF);
   if (theme.dark)
     return accent;
-  // hsl(from primary h s calc(l - 20)) in zen-split-view.css.
+  // Reduce the primary colour's HSL lightness by 20 percentage points.
   const float r = accent.r() / 255.0f, g = accent.g() / 255.0f,
               b = accent.b() / 255.0f;
   const float high = std::max({r, g, b}), low = std::min({r, g, b});
@@ -80,6 +80,7 @@ TabItemVm PresentMultiPageTab(const Store& store, const Tab& tab) {
   const auto* selected = store.FindTab(group->active);
   auto row = PresentTabItem(selected ? *selected : tab, active);
   row.id = SplitRepresentative(*group);
+  row.split_group = group->id;
   row.active = std::ranges::find(group->tabs(), active) != group->tabs().end();
   return row;
 }

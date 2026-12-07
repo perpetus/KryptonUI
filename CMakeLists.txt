@@ -14,7 +14,7 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(KryptonModules)
 
-# The C contract and every module are C++23 internally. Chromium only ever sees
+# The C contract is shared with the host. The C++23 modules expose only
 # modules/abi/include/krypton_ui/abi.h, which is plain C, so this choice never
 # leaks into the browser build.
 set(CMAKE_CXX_STANDARD 23)
@@ -32,7 +32,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 option(KR_BUILD_TESTS "Build the commonTest suites" ON)
 option(KR_BUILD_PREVIEW "Build the preview app for the active platform" ON)
-option(KR_RELEASE_MAX "Optimize the Windows UI with Chromium's Clang and ThinLTO" OFF)
+option(KR_RELEASE_MAX "Optimize the Windows UI with the host's Clang and ThinLTO" OFF)
 
 kr_resolve_platform()
 message(STATUS "KryptonUI platform: ${KR_PLATFORM}")

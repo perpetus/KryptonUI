@@ -1,7 +1,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Uses Zen's original GitHub and RSS paths from design/icons/logo-*.svg.
+// Uses the GitHub and RSS paths from design/icons/logo-*.svg.
 #pragma once
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 

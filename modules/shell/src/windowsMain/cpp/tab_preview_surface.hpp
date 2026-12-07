@@ -7,7 +7,9 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <optional>
 
+#include "island_hide.hpp"
 #include "native_input.hpp"
 #include "native_motion.hpp"
 #include "xaml_factory.hpp"
@@ -27,12 +29,17 @@ class TabPreviewSurface {
   void Render(std::uint32_t request,
               const controls::Border& card,
               const ShellViewModel& vm,
-              Rect anchor);
+              Rect anchor,
+              const xaml::FrameworkElement& pointer_target);
   void Close(std::uint32_t request) noexcept;
   void Reset() noexcept;
   [[nodiscard]] bool IsOpen() const noexcept { return request_ != 0; }
-  [[nodiscard]] bool ContainsAnchor(Point point) const noexcept {
-    return anchor_.Contains(point);
+  [[nodiscard]] std::uint32_t RequestId() const noexcept { return request_; }
+  [[nodiscard]] bool IsPointerPreview() const noexcept {
+    return IsOpen() && pointer_preview_;
+  }
+  [[nodiscard]] xaml::FrameworkElement PointerTarget() const noexcept {
+    return pointer_target_.get();
   }
 
   // Hover timing shared by every tab's card: the delay before a card opens,
@@ -54,6 +61,8 @@ class TabPreviewSurface {
   xaml::Hosting::DesktopWindowXamlSource source_{nullptr};
   controls::Grid root_{nullptr};
   controls::Border card_{nullptr};
+  std::optional<IslandHide> hide_;
+  winrt::weak_ref<xaml::FrameworkElement> pointer_target_;
   std::uint32_t request_ = 0;
   std::chrono::milliseconds show_delay_{
       std::lround(kTokens.tab_hover.show_delay_minimum_ms)};
@@ -62,6 +71,7 @@ class TabPreviewSurface {
   bool horizontal_ = false, right_to_left_ = false, high_contrast_ = false;
   float scale_ = 1;
   bool on_right_ = false, visible_ = false, positioning_ = false;
+  bool pointer_preview_ = false;
   winrt::Windows::Graphics::RectInt32 bounds_{};
   xaml::FrameworkElement::Loaded_revoker loaded_;
   xaml::FrameworkElement::SizeChanged_revoker sized_;

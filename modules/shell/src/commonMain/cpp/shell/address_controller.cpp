@@ -18,6 +18,24 @@ bool Shell::OnAddressKey(AddressKey key, Flags<AddressModifier> modifiers) {
     return false;
   return browser_.HandleAddressKey(key, modifiers);
 }
+bool Shell::CanRemoveSuggestion() const noexcept {
+  return browser_.CanDeleteSuggestionSnapshot();
+}
+
+bool Shell::OnSuggestionRemoved(std::uint32_t request,
+                                std::uint64_t generation,
+                                std::size_t index) {
+  const auto& bar = store_.ui().command_bar;
+  if (!CanRemoveSuggestion() || !bar.open || bar.selection.composing ||
+      !generation || request != bar.request_id ||
+      generation != bar.generation || request != rendered_request_ ||
+      generation != rendered_generation_ || index >= bar.suggestions.size() ||
+      !bar.suggestions[index].deletable)
+    return false;
+  browser_.DeleteSuggestionSnapshot(request, generation, index);
+  return true;
+}
+
 Result<void> Shell::SetSuggestionSelection(std::uint32_t request,
                                            std::uint64_t generation,
                                            std::size_t index) {

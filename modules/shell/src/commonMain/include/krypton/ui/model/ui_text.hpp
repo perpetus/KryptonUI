@@ -636,6 +636,12 @@ enum class UiText : std::size_t {
   kSettingsUiVersionLabel,
   kShortcutSymbols,
   kShortcutSymbolsHelp,
+  kSettingsSeamlessToolbar,
+  kSettingsSeamlessToolbarDetail,
+  kSettingsSeamlessToolbarUnavailable,
+  kRemoveSuggestion,
+  kRemoveSuggestionTooltip,
+  kSplitPanePosition,
   kCount,
 };
 
@@ -1390,6 +1396,14 @@ inline constexpr std::array<UiTextDefault,
         {"shortcut_symbols_help",
          "Show \u2318 \u2325 \u21E7 instead of Ctrl, Alt and Shift in menus "
          "and settings."},
+        {"seamless_toolbar", "Match the top bar to the page"},
+        {"seamless_toolbar_detail",
+         "The top bar takes the color of the top of each page."},
+        {"seamless_toolbar_unavailable",
+         "Available with a supported layout that keeps the top bar docked."},
+        {"remove_suggestion", "Remove suggestion"},
+        {"remove_suggestion_tooltip", "Remove suggestion (Shift+Delete)"},
+        {"split_pane_position", "Pane {0} of {1}"},
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

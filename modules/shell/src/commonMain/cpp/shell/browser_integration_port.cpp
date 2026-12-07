@@ -69,6 +69,19 @@ bool BrowserPort::SupportsSuggestionSnapshots() const noexcept {
          table_.accept_suggestion_snapshot;
 }
 
+bool BrowserPort::CanDeleteSuggestionSnapshot() const noexcept {
+  return SupportsSuggestionSnapshots() &&
+         KR_HAS_SLOT(&table_, KrBrowser, delete_suggestion_snapshot) &&
+         table_.delete_suggestion_snapshot;
+}
+
+void BrowserPort::DeleteSuggestionSnapshot(std::uint32_t request,
+                                           std::uint64_t generation,
+                                           std::size_t index) const {
+  if (CanDeleteSuggestionSnapshot())
+    table_.delete_suggestion_snapshot(table_.self, request, generation, index);
+}
+
 void BrowserPort::SelectSuggestionSnapshot(std::uint32_t request,
                                            std::uint64_t generation,
                                            std::size_t index) const {

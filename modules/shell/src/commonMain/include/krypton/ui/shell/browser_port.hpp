@@ -121,6 +121,10 @@ class BrowserPort {
                            AddressSelection selection,
                            std::uint64_t revision) const;
   [[nodiscard]] bool SupportsSuggestionSnapshots() const noexcept;
+  [[nodiscard]] bool CanDeleteSuggestionSnapshot() const noexcept;
+  void DeleteSuggestionSnapshot(std::uint32_t request,
+                                std::uint64_t generation,
+                                std::size_t index) const;
   [[nodiscard]] bool HandleAddressKey(AddressKey key,
                                       Flags<AddressModifier> modifiers) const;
   void SelectSuggestionSnapshot(std::uint32_t request,
@@ -163,6 +167,10 @@ class BrowserPort {
                         Disposition disposition) const;
 
   void InvokeAction(ActionId action, Rect anchor) const;
+  [[nodiscard]] bool CanMoveExtensionAction() const noexcept;
+  void MoveExtensionAction(ActionId action,
+                           bool pinned,
+                           std::size_t index) const;
   void RequestMenu(std::uint32_t request_id,
                    MenuKind kind,
                    std::uint64_t target,
@@ -171,7 +179,8 @@ class BrowserPort {
   void MenuClosed(std::uint32_t request_id) const;
 
   void SendWindowCommand(kr::WindowCommand command) const;
-  void SetContentBounds(Rect bounds, float corner_radius) const;
+  [[nodiscard]] bool SupportsContentRadii() const noexcept;
+  void SetContentBounds(const ContentBounds& bounds) const;
   void SetAgentSurface(Rect bounds, float corner_radius) const;
   void SetWindowBackground(Color start, Color end) const;
   void SetAnchor(const Anchor& anchor) const;

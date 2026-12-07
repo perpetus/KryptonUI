@@ -188,6 +188,18 @@ void BrowserPort::AcceptSuggestion(std::uint32_t request_id,
   }
 }
 
+bool BrowserPort::CanMoveExtensionAction() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, move_extension_action) &&
+         table_.move_extension_action;
+}
+
+void BrowserPort::MoveExtensionAction(ActionId action,
+                                      bool pinned,
+                                      std::size_t index) const {
+  if (CanMoveExtensionAction())
+    table_.move_extension_action(table_.self, action.value, pinned, index);
+}
+
 void BrowserPort::InvokeAction(ActionId action, Rect anchor) const {
   if (KR_HAS_SLOT(&table_, KrBrowser, invoke_action) && table_.invoke_action) {
     table_.invoke_action(table_.self, action.value, ToKr(anchor));
@@ -228,10 +240,20 @@ void BrowserPort::SetWindowBackground(Color start, Color end) const {
     table_.set_window_background(table_.self, start.argb, end.argb);
 }
 
-void BrowserPort::SetContentBounds(Rect bounds, float corner_radius) const {
-  if (KR_HAS_SLOT(&table_, KrBrowser, set_content_bounds) &&
-      table_.set_content_bounds) {
-    table_.set_content_bounds(table_.self, ToKr(bounds), corner_radius);
+bool BrowserPort::SupportsContentRadii() const noexcept {
+  return KR_HAS_SLOT(&table_, KrBrowser, set_content_bounds_with_radii) &&
+         table_.set_content_bounds_with_radii;
+}
+
+void BrowserPort::SetContentBounds(const ContentBounds& bounds) const {
+  if (SupportsContentRadii()) {
+    table_.set_content_bounds_with_radii(table_.self, ToKr(bounds.rect),
+                                         bounds.top_radius,
+                                         bounds.bottom_radius);
+  } else if (KR_HAS_SLOT(&table_, KrBrowser, set_content_bounds) &&
+             table_.set_content_bounds) {
+    table_.set_content_bounds(table_.self, ToKr(bounds.rect),
+                              bounds.bottom_radius);
   }
 }
 

@@ -145,6 +145,8 @@ void NativeFrame::Reset() noexcept {
   geometry_ = {};
   origin_ = {};
   scale_ = 1;
+  visible_frame_border_ = 0;
+  joined_caption_ = false;
 }
 
 void NativeFrame::RefreshMetrics() noexcept {
@@ -170,6 +172,10 @@ void NativeFrame::RefreshMetrics() noexcept {
   geometry_.resizable =
       (GetWindowLongPtrW(parent_, GWL_STYLE) & WS_THICKFRAME) &&
       !IsZoomed(parent_);
+  UINT thickness = 0;
+  DwmGetWindowAttribute(parent_, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+                        &thickness, sizeof(thickness));
+  visible_frame_border_ = static_cast<float>(std::max(1u, thickness)) / scale_;
 }
 
 void NativeFrame::Update(std::span<const Rect> draggable,
@@ -213,11 +219,20 @@ Point NativeFrame::ClientPoint(LPARAM point) const noexcept {
 
 FrameHit NativeFrame::HitTest(LPARAM point) const noexcept {
   const Point client = ClientPoint(point);
+  auto geometry = geometry_;
+  if (joined_caption_ &&
+      client.y < geometry.client.y + geometry.client.height / 2)
+    geometry.resize_y = TopResizeInset();
   for (const auto& regions : drag_handles_)
     if (std::ranges::any_of(
             regions, [client](Rect region) { return region.Contains(client); }))
-      return HitTestFrame(geometry_, client, regions);
-  return HitTestFrame(geometry_, client, draggable_);
+      return HitTestFrame(geometry, client, regions);
+  return HitTestFrame(geometry, client, draggable_);
+}
+
+float NativeFrame::TopResizeInset() const noexcept {
+  return joined_caption_ ? std::min(visible_frame_border_, geometry_.resize_y)
+                         : geometry_.resize_y;
 }
 
 bool NativeFrame::OverCaptionButtons(Point point) const noexcept {

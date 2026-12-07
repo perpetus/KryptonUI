@@ -34,6 +34,7 @@ class CommandBar {
   }
   void Raise() noexcept { island_.Raise(); }
   void SetText(UiTextView text);
+  void RefreshSuggestionHover();
 
  private:
   void EnsureCommandBar();
@@ -88,6 +89,7 @@ class CommandBar {
   bool focus_blocked_ = false;
   bool composing_ = false;
   AddressSelection selection_pending_;
+  winrt::hstring suggestion_remove_name_, suggestion_remove_tooltip_;
   winrt::hstring placeholder_ = NativeText(UiText::kAddress);
   winrt::hstring launcher_placeholder_ = NativeText(UiText::kCommandLauncher);
   xaml::FlowDirection direction_ = xaml::FlowDirection::LeftToRight;

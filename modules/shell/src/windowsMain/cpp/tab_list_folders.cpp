@@ -6,8 +6,10 @@
 
 #include "krypton/ui/presentation/folder_layout.hpp"
 #include "krypton/ui/presentation/folder_menu.hpp"
+#include "krypton/ui/presentation/menu_icons.hpp"
 #include "live_folder_editor.hpp"
 #include "live_folder_icon.hpp"
+#include "menu_item_style.hpp"
 #include "tab_list.hpp"
 
 namespace kr::win {
@@ -62,9 +64,8 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   row.data.active = row.data.audible = row.data.muted = false;
   row.data.agent_working = false;
   row.agent_working.Visibility(Visibility::Collapsed);
+  HideSplitRow(row);
   ApplyRowContent(row);
-  if (row.split)
-    row.split->root.Visibility(Visibility::Collapsed);
   row.container.IsEnabled(true);
   row.container.IsTabStop(true);
   ShowClear(row, false);
@@ -160,6 +161,7 @@ void TabList::RenameFolder(TabRow& row) {
     controls::StackPanel content;
     content.Spacing(kTokens.spacing.section_gap);
     row.rename_input = controls::TextBox();
+    row.rename_input.MinWidth(kTokens.tab_rename.width);
     row.rename_picker = std::make_unique<WorkspaceIconPicker>(context_, true);
     row.rename_save = controls::Button();
     content.Children().Append(row.rename_input);
@@ -300,6 +302,8 @@ void TabList::ShowFolderMenu(TabRow& row) {
   }
   live.IsEnabled(folder->live_supported);
   move.Text(label_for(UiText::kMoveFolderMenu));
+  if (const auto icon = FolderMenuIcon(UiText::kMoveFolderMenu))
+    move.Icon(MakeMenuPathIcon(*icon));
   bool grouped = false;
   for (const auto& action : PresentFolderMenu(*folder)) {
     if (action.section != FolderMenuSection::kMain && !grouped) {
@@ -319,10 +323,14 @@ void TabList::ShowFolderMenu(TabRow& row) {
       item.IsEnabled(action.enabled);
       if (action.live_provider)
         item.Icon(LiveFolderMenuIcon(*action.live_provider));
+      else if (const auto icon = FolderMenuIcon(action.label))
+        item.Icon(MakeMenuPathIcon(*icon));
       continue;
     }
     controls::MenuFlyoutSubItem workspaces;
     workspaces.Text(text);
+    if (const auto icon = FolderMenuIcon(action.label))
+      workspaces.Icon(MakeMenuPathIcon(*icon));
     for (const auto& [id, name] : folder_workspaces_) {
       controls::MenuFlyoutItem item;
       item.Text(name);

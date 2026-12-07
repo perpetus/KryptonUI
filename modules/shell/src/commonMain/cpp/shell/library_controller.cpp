@@ -143,7 +143,7 @@ Result<void> Shell::RemoveMediaSession(MediaId id) {
   return result;
 }
 
-// Zen creates a card as playback starts but shows it only if the media still
+// Krypton creates a card as playback starts but shows it only if the media still
 // plays a moment later, so notification pings never reveal one.
 void Shell::RevealMediaLater(MediaId id) {
   auto* entry = store_.EditLibrary().FindMedia(id);
@@ -275,7 +275,7 @@ void Shell::OnMediaSeek(MediaId id, double seconds) {
     browser_.SeekMedia(id, std::clamp(seconds, 0.0, entry->value.duration));
 }
 
-// Zen's ZenLibrary.toggle(): plainly toggles open and closed.
+// Toggle the Library open or closed.
 void Shell::OnLibraryToggled() {
   if (OnboardingActive())
     return;

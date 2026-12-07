@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Layer ordering and stops follow ZenGradientGenerator.mjs::getGradient.
+// Layer ordering and stops describe the workspace gradient.
 #pragma once
 
 #include <algorithm>

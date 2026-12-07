@@ -26,6 +26,7 @@ void TabPreviewSurface::EnsureSource() {
   winrt::check_bool(island_parent.has_value());
   source.Initialize(
       winrt::Microsoft::UI::GetWindowIdFromWindow(*island_parent));
+  source.SiteBridge().Hide();
   source.Content(root);
   // A hover preview is display-only. The public bridge switch prevents the
   // island from accepting keyboard focus or intercepting page interaction.
@@ -37,6 +38,7 @@ void TabPreviewSurface::EnsureSource() {
                         .has_value());
   root_ = root;
   source_ = source;
+  hide_.emplace();
   loaded_ = root_.Loaded(
       winrt::auto_revoke,
       [this, weak = std::weak_ptr<int>(lifetime_)](auto&&, auto&&) {
@@ -48,12 +50,19 @@ void TabPreviewSurface::EnsureSource() {
 void TabPreviewSurface::Render(std::uint32_t request,
                                const controls::Border& card,
                                const ShellViewModel& vm,
-                               Rect anchor) {
+                               Rect anchor,
+                               const xaml::FrameworkElement& pointer_target) {
   EnsureSource();
   const bool changed_request = request_ != request;
   if (changed_request)
     fade_.Stop();
   request_ = request;
+  if (changed_request) {
+    pointer_preview_ = pointer_target != nullptr;
+    pointer_target_ = pointer_target
+                          ? winrt::make_weak(pointer_target)
+                          : winrt::weak_ref<xaml::FrameworkElement>{};
+  }
   client_ = vm.client;
   sidebar_ = vm.layout.sidebar;
   chrome_ = vm.layout.toolbar;
@@ -130,6 +139,8 @@ void TabPreviewSurface::Reposition() noexcept try {
   }
   const winrt::Windows::Graphics::RectInt32 bounds{left, top, right - left,
                                                    bottom - top};
+  if (!visible_)
+    hide_->BeforeShow();
   if (bounds_ != bounds) {
     bounds_ = bounds;
     source_.SiteBridge().MoveAndResize(bounds);
@@ -164,12 +175,9 @@ void TabPreviewSurface::Close(std::uint32_t request) noexcept {
   request_ = 0;
   visible_ = false;
   try {
-    if (source_) {
-      ReleaseFocus(winrt::Microsoft::UI::GetWindowFromWindowId(
-                       source_.SiteBridge().WindowId()),
-                   nullptr, parent_);
-      source_.SiteBridge().Hide();
-    }
+    const auto bridge = source_.SiteBridge();
+    hide_->Hide(winrt::Microsoft::UI::GetWindowFromWindowId(bridge.WindowId()),
+                root_.DispatcherQueue(), [bridge] { bridge.Hide(); });
   } catch (...) {
     platform::WriteDefaultLog(LogLevel::kError,
                               "Tab preview surface could not hide");
@@ -180,7 +188,10 @@ void TabPreviewSurface::Reset() noexcept {
   input_target_.Reset();
   loaded_.revoke();
   sized_.revoke();
-  Close(request_);
+  fade_.Stop();
+  request_ = 0;
+  visible_ = false;
+  hide_.reset();
   try {
     if (source_) {
       source_.Content(nullptr);

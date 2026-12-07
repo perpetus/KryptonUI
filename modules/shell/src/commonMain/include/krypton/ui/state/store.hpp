@@ -55,7 +55,8 @@ enum class Dirty : std::uint32_t {
   kMultiPage = 1u << 20,
   kTabSwitcher = 1u << 21,
   kAgent = 1u << 22,
-  kAll = (1u << 23) - 1,
+  kPageColor = 1u << 23,
+  kAll = (1u << 24) - 1,
 };
 template <>
 inline constexpr bool kIsFlagEnum<Dirty> = true;
@@ -174,6 +175,7 @@ class Store {
   [[nodiscard]] Result<void> MoveTab(TabId id, std::size_t to_index);
   [[nodiscard]] Result<void> RemoveTab(TabId id);
   [[nodiscard]] Result<void> SetActiveTab(TabId id);
+  [[nodiscard]] Result<void> SetTabPageColor(TabId id, Color color);
 
   void SetSpaces(std::vector<Space> spaces, SpaceId active);
   void SetSpaceProfiles(std::vector<ProfileChoice> choices,

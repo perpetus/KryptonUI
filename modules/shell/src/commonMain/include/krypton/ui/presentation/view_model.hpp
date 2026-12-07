@@ -44,6 +44,7 @@ struct TabItemVm {
   bool essential = false;
   bool sleeping = false;
   bool away_from_pin = false;
+  SplitGroupId split_group;
 };
 
 struct FolderVm {
@@ -91,6 +92,7 @@ struct ActionVm {
   bool enabled = true;
   bool active = false;
   bool attention = false;
+  bool reorderable_extension = false;
 };
 
 struct HeaderVm {
@@ -115,6 +117,7 @@ struct SuggestionVm {
   ImageId icon;
   bool rich_image = false;
   bool tab_switch = false;
+  bool deletable = false;
   std::span<const SuggestionClassification> contents_class, description_class;
 };
 
@@ -130,6 +133,8 @@ struct CommandBarVm {
   std::uint64_t edit_revision = 0;
   std::uint32_t open_serial = 0;
   std::span<const SuggestionVm> suggestions;
+  std::uint32_t suggestion_request = 0;
+  std::uint64_t suggestion_generation = 0;
   int selected = 0;
   std::optional<ActionVm> microphone = std::nullopt;
   // Dictation is listening in this editor; each new voice_serial is one
@@ -283,6 +288,7 @@ struct ShellViewModel {
   } theme_editor;
   UiTextView text;
   ShellLayout layout;
+  Color toolbar_page_color;
   Rect client;
   float scale_factor = 1;
   ThemeVm theme;
@@ -290,6 +296,7 @@ struct ShellViewModel {
 
   std::span<const TabItemVm> favorites;  // grid at the top, all spaces
   std::size_t favorite_columns = 0;
+  float favorite_width = 0;
   std::span<const TabItemVm> pinned;  // active space, pinned
   std::span<const TabItemVm> today;   // active space, everything else
   bool gray_sleeping_tabs = true;

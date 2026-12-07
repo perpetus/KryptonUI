@@ -183,6 +183,7 @@ bool TabList::ShowTabRenameEditor(TabId tab,
   rename_open_ = true;
   const auto record = records_.find(anchor_id);
   if (record != records_.end() && record->second.row &&
+      record->second.row->grid.Visibility() == Visibility::Visible &&
       record->second.row->title.Visibility() == Visibility::Visible) {
     auto& row = *record->second.row;
     try {
@@ -340,7 +341,12 @@ void TabList::Render(const ShellViewModel& vm) {
     SetHoverWidth(vm.layout.sidebar.width);
   // A drag ends with the window's activation, and when the Essentials it
   // reorders change underneath it.
-  if (drag_.phase != DragPhase::kIdle && !vm.header.window_active)
+  if (drag_.phase != DragPhase::kIdle &&
+      (!vm.header.window_active ||
+       (drag_.phase == DragPhase::kDragging &&
+        (vm.changed.HasAny(Dirty::kTabs | Dirty::kMultiPage) ||
+         !((horizontal_ ? vm.layout.tab_strip_visible
+                        : vm.layout.sidebar_visible))))))
     CancelDrag();
   if (!horizontal_ && favorites_.Render(vm) &&
       drag_.phase == DragPhase::kDragging &&
@@ -460,6 +466,10 @@ void TabList::SetNewTabButton(const xaml::FrameworkElement& button) {
 }
 
 void TabList::SetHovered(TabRow& row, bool hovered) {
+  if (row.split && row.split->count) {
+    context_.hover_changed();
+    return;
+  }
   row.hovered = hovered;
   if (!row.id && !row.folder)
     return;
@@ -608,6 +618,14 @@ void TabList::CloseWithPointer(const TabRow& row) {
   context_.delegate.OnTabClosed(row.id);
 }
 
+void TabList::CloseSplitPaneWithPointer(TabId tab) {
+  if (horizontal_) {
+    SetListHovered(true);
+    held_widths_ = tab_widths_;
+  }
+  context_.delegate.OnSplitPaneClosed(tab);
+}
+
 void TabList::SetHoverWidth(float width) {
   if (hover_width_ == width)
     return;
@@ -670,19 +688,58 @@ void TabList::RefreshPointerHover() {
   // Reconcile once after the input event, when native hit testing has settled.
   const bool hovered = context_.pointer_over(tabs_);
   SetListHovered(hovered);
+  for (const auto& [key, row] : rows_)
+    if (row->split && row->split->count)
+      RefreshSplitHover(*row, hovered && !IsDragging() &&
+                                  context_.pointer_over(row->background));
   if (!hovered)
     DismissHover();
 }
 
-void TabList::DismissHover() {
-  favorites_.ClosePreviews();
+void TabList::DismissHover(std::uint32_t request) {
+  favorites_.ClosePreviews(request);
   for (const auto& [key, row] : rows_) {
     // Stop pending hover delays too, so a scrolled-out or dismissed row cannot
     // open a card after the dismissal.
-    row->preview->Close();
-    if (row->hovered)
-      SetHovered(*row, false);
+    if (!request || row->preview->RequestId() == request)
+      row->preview->Close();
+    if (!request && row->hovered) {
+      if (row->split && row->split->count)
+        RefreshSplitHover(*row, false);
+      else
+        SetHovered(*row, false);
+    }
   }
+}
+
+xaml::Thickness TabList::VerticalRowMargin() const {
+  const auto& s = kTokens.spacing;
+  const auto inset = narrow_rail_ ? 0.0f : s.tab_inset;
+  const auto page = page_row_inset_ < 0 ? inset : page_row_inset_;
+  return {page_on_left_ ? page : inset, s.tab_gap, page_on_left_ ? inset : page,
+          s.tab_gap};
+}
+
+void TabList::SetDockedFrame(bool sidebar_on_right,
+                             float outset,
+                             float row_inset) {
+  // The outward edge of the list still uses the sidebar's regular padding.
+  const xaml::Thickness margin{sidebar_on_right ? -outset : 0, 0,
+                               sidebar_on_right ? 0 : -outset, 0};
+  if (tabs_.Margin() != margin)
+    tabs_.Margin(margin);
+  if (page_on_left_ == sidebar_on_right && page_row_inset_ == row_inset)
+    return;
+  page_on_left_ = sidebar_on_right;
+  page_row_inset_ = row_inset;
+  if (horizontal_)
+    return;
+  const auto row_margin = VerticalRowMargin();
+  for (const auto& [key, row] : rows_)
+    if (row->container.Margin() != row_margin)
+      row->container.Margin(row_margin);
+  if (new_tab_item_)
+    new_tab_item_.Margin(row_margin);
 }
 
 void TabList::SizeHorizontalRow(TabRow& row) {
@@ -694,9 +751,8 @@ void TabList::SizeHorizontalRow(TabRow& row) {
   // Rows in one container touch; containers and loose tabs keep their gaps.
   // Horizontal hit targets span the strip's height, so a maximized tab can
   // be clicked at the screen's top edge.
-  const auto inset = narrow_rail_ ? 0.0f : s.tab_inset;
   const Thickness margin =
-      !horizontal_ ? Thickness{inset, s.tab_gap, inset, s.tab_gap}
+      !horizontal_ ? VerticalRowMargin()
       : grouped    ? Thickness{row.slot.first ? h.group_gap : 0.0f, 0,
                                row.slot.last ? h.group_gap : 0.0f, 0}
                    : Thickness{s.tab_inset, 0, s.tab_inset, 0};
@@ -746,8 +802,9 @@ void TabList::SizeHorizontalRow(TabRow& row) {
         std::max(pill, strip - std::max(0.0, (strip - pill) / 2));
     if (row.shape.Height() != height)
       row.shape.Height(height);
-    if (row.shape.Background() != context_.brushes.active)
-      row.shape.Background(context_.brushes.active);
+    const auto& shape_fill = context_.brushes.active;
+    if (row.shape.Background() != shape_fill)
+      row.shape.Background(shape_fill);
   }
   for (const auto& flare : row.flares)
     if (flare)
@@ -942,10 +999,9 @@ void TabList::SetIconOnly(bool icons, bool narrow) {
   narrow_rail_ = narrow;
   if (new_tab_item_) {
     const auto& s = kTokens.spacing;
-    const auto inset = narrow ? 0.0f : s.tab_inset;
     new_tab_item_.Height(narrow ? kTokens.sidebar.narrow_rail_tile
                                 : s.tab_height);
-    new_tab_item_.Margin({inset, s.tab_gap, inset, s.tab_gap});
+    new_tab_item_.Margin(VerticalRowMargin());
   }
   for (auto& [id, record] : folder_records_) {
     if (record.row) {
@@ -987,6 +1043,9 @@ void TabList::SetText(UiTextView text) {
   Accessible(tabs_, NativeText(UiText::kTabs, text));
   agent_working_text_ = NativeText(UiText::kAgentWorking, text);
   close_text_ = NativeText(UiText::kCloseTab, text);
+  const auto pane_position = NativeText(UiText::kSplitPanePosition, text);
+  const bool pane_text_changed = pane_position != pane_position_text_;
+  pane_position_text_ = pane_position;
   pinned_reset_text_ = NativeText(UiText::kResetPinnedTab, text);
   mute_text_ = NativeText(UiText::kMuteTab, text);
   unmute_text_ = NativeText(UiText::kUnmuteTab, text);
@@ -995,6 +1054,17 @@ void TabList::SetText(UiTextView text) {
   favorites_.SetText(text);
   for (const auto& [key, row] : rows_) {
     SetButtonText(row->close, close_text_);
+    if (row->split && row->split->count) {
+      for (const auto& pane : row->split->panes) {
+        if (pane) {
+          SetButtonText(*pane->close, close_text_);
+          if (pane_text_changed)
+            pane->total = 0;
+        }
+      }
+      if (pane_text_changed)
+        UpdateSplitRow(*row);
+    }
     if (row->pinned_reset) {
       Accessible(row->pinned_reset, pinned_reset_text_);
       SetToolTip(row->pinned_reset, pinned_reset_text_);
@@ -1093,11 +1163,11 @@ void TabList::BuildTabs() {
       });
   tab_click_ = tabs_.ItemClick(
       winrt::auto_revoke, [this](auto&&, const ItemClickEventArgs& args) {
-        if (const auto value =
-                args.ClickedItem().try_as<foundation::IPropertyValue>();
-            value && value.Type() == foundation::PropertyType::UInt64) {
-          context_.delegate.OnTabActivated(TabId{value.GetUInt64()});
-        } else if (value && value.Type() == foundation::PropertyType::Int64) {
+        if (const auto tab = TabOf(args.ClickedItem())) {
+          context_.delegate.OnTabActivated(tab);
+        } else if (const auto value =
+                       args.ClickedItem().try_as<foundation::IPropertyValue>();
+                   value && value.Type() == foundation::PropertyType::Int64) {
           const FolderId id{std::bit_cast<std::uint64_t>(value.GetInt64())};
           if (const auto folder = context_.delegate.OnFolderRequested(id))
             (void)context_.delegate.OnFolderCommand(
@@ -1122,6 +1192,7 @@ void TabList::BuildTabs() {
         <Border x:Name="RowShape" />
         <Border x:Name="RowBackground">
           <Grid>
+          <Grid x:Name="RowContent">
             <Border x:Name="RowDivider" Grid.ColumnSpan="7" />
             <TextBlock x:Name="RowGlyph" />
             <Image x:Name="RowImage" />
@@ -1130,6 +1201,7 @@ void TabList::BuildTabs() {
             <TextBlock x:Name="RowStatus" Grid.Column="4" />
             <TextBlock x:Name="RowAgentWorking" Grid.Column="5" Visibility="Collapsed" />
             <Button x:Name="RowClose" Grid.Column="6"><TextBlock /></Button>
+          </Grid>
           </Grid>
         </Border>
         </Grid>
@@ -1168,6 +1240,7 @@ void TabList::BuildTabs() {
           if (row.essential_audio)
             row.essential_audio->Update({}, false, {});
           row.middle_target = {};
+          HideSplitRow(row);
           row.hovered = false;
           row.today_header = false;
           if (row.clear) {
@@ -1213,9 +1286,8 @@ void TabList::BuildTabs() {
           folder != folder_records_.end() && folder->second.row == &row)
         folder->second.row = nullptr;
       const auto value = args.Item().as<foundation::IPropertyValue>();
-      if (row.essential_audio &&
-          (value.Type() != foundation::PropertyType::UInt64 ||
-           value.GetUInt64() != row.id.value))
+      const auto tab_id = TabOf(args.Item());
+      if (row.essential_audio && tab_id != row.id)
         row.essential_audio->Update({}, false, {});
       const bool same_folder =
           row.folder && value.Type() == foundation::PropertyType::Int64 &&
@@ -1242,7 +1314,8 @@ void TabList::BuildTabs() {
         args.Handled(true);
         return;
       }
-      if (value.Type() == foundation::PropertyType::String) {
+      if (!tab_id) {
+        HideSplitRow(row);
         row.background.Background(context_.brushes.transparent);
         row.title.Text(L"");
         row.title.FontSize(kTokens.type.size_small);
@@ -1262,7 +1335,7 @@ void TabList::BuildTabs() {
         container.IsTabStop(false);
         ShowClear(row, SameItem(args.Item(), today_header_));
       } else {
-        const auto found = records_.find(TabId{value.GetUInt64()});
+        const auto found = records_.find(tab_id);
         if (found == records_.end())
           return;
         auto& record = found->second;
@@ -1300,7 +1373,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.background = background;
   row.hit_target = hit_target;
   row.hit_target.Background(context_.brushes.transparent);
-  row.grid = background.Child().as<Grid>();
+  row.grid = background.FindName(L"RowContent").as<Grid>();
   row.divider = background.FindName(L"RowDivider").as<Border>();
   row.group_fill = hit_target.FindName(L"RowGroup").as<Border>();
   row.shape = hit_target.FindName(L"RowShape").as<Border>();
@@ -1325,9 +1398,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.audio.control = background.FindName(L"RowAudio").as<Button>();
   row.audio.glyph = row.audio.control.Content().as<TextBlock>();
   container.Padding(UniformThickness(0));
-  container.Margin(Thickness{kTokens.spacing.tab_inset, kTokens.spacing.tab_gap,
-                             kTokens.spacing.tab_inset,
-                             kTokens.spacing.tab_gap});
+  container.Margin(VerticalRowMargin());
   // The native item minimum is wider than the collapsed rail's content area.
   // Let the virtualizing panel constrain the row to the available width.
   container.MinWidth(0);
@@ -1459,7 +1530,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
       winrt::auto_revoke,
       [this, native = &row](auto&&,
                             const xaml::Input::PointerRoutedEventArgs& args) {
-        if (!native->id ||
+        if (!native->id || (native->split && native->split->count) ||
             args.Pointer().PointerDeviceType() !=
                 winrt::Microsoft::UI::Input::PointerDeviceType::Mouse)
           return;
@@ -1562,11 +1633,12 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
     row.folder_icon->Root().Visibility(Visibility::Collapsed);
   row.depth = record.depth;
   row.slot = record.slot;
-  row.background.Padding(Thickness{FolderRowInset(row.depth), 0, 0, 0});
   if (row.status.FontSize() != kTokens.spacing.icon_size)
     row.status.FontSize(kTokens.spacing.icon_size);
   if (row.status.Margin() != Thickness{})
     row.status.Margin(Thickness{});
+  if (!record.group)
+    HideSplitRow(row);
   auto& data = row.data;
   const bool attached = Attached(row);
   const auto border = data.active && data.essential && !attached
@@ -1601,7 +1673,8 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
                           : data.active           ? context_.brushes.active
                           : row.hovered ? context_.brushes.hover
                                         : context_.brushes.transparent;
-  if (row.background.Background() != background) {
+  if ((!row.split || !row.split->count) &&
+      row.background.Background() != background) {
     if (animate_background)
       context_.motion.PrepareBackground(row.background,
                                         context_.brushes.high_contrast());
@@ -1628,7 +1701,7 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
   row.close.control.Opacity(data.active || row.hovered ? 1 : 0);
   SizeHorizontalRow(row);
   ApplyRowContent(row);
-  UpdateSplitRow(row);
+  UpdateSplitRow(row, animate_background);
 }
 
 void TabList::UpdatePinnedReset(TabRow& row, bool visible) {
@@ -1636,7 +1709,15 @@ void TabList::UpdatePinnedReset(TabRow& row, bool visible) {
     if (!visible)
       return;
     row.pinned_reset = Button();
-    row.pinned_reset.Content(winrt::box_value(L"/"));
+    auto slash = Label(L"/", row.title.FontSize());
+    slash.FontFamily(row.title.FontFamily());
+    slash.Foreground(context_.brushes.text);
+    slash.IsHitTestVisible(false);
+    row.pinned_reset.Content(slash);
+    row.pinned_reset.HorizontalContentAlignment(
+        xaml::HorizontalAlignment::Center);
+    row.pinned_reset.VerticalContentAlignment(xaml::VerticalAlignment::Center);
+    row.pinned_reset.VerticalAlignment(xaml::VerticalAlignment::Center);
     row.pinned_reset.MinWidth(kTokens.spacing.icon_size);
     row.pinned_reset.MinHeight(0);
     row.pinned_reset.Padding(UniformThickness(0));
@@ -1658,6 +1739,8 @@ void TabList::UpdatePinnedReset(TabRow& row, bool visible) {
 }
 
 void TabList::ApplyRowContent(TabRow& row) {
+  if (row.split && row.split->count)
+    return;
   const auto& data = row.data;
   const bool audio = data.muted || data.audible;
   const float width = data.active ? tab_widths_.active : tab_widths_.inactive;
@@ -1815,10 +1898,36 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
       active_tab_ = tab.id;
     const auto [entry, inserted] = records_.try_emplace(tab.id);
     auto& record = entry->second;
-    if (inserted) {
-      record.id = tab.id;
+    record.id = tab.id;
+    if (tab.split_group) {
+      auto& identity = split_items_[tab.split_group];
+      if (!identity.item)
+        identity.item =
+            winrt::box_value(winrt::to_hstring(tab.split_group.value));
+      identity.seen = generation_;
+      split_representatives_.insert_or_assign(winrt::get_abi(identity.item),
+                                              tab.id);
+      if (record.item != identity.item) {
+        record.item = identity.item;
+        record.row = nullptr;
+        if (const auto container = tabs_.ContainerFromItem(identity.item)) {
+          const auto list_item = container.try_as<controls::ListViewItem>();
+          if (const auto found = rows_.find(winrt::get_abi(list_item));
+              found != rows_.end()) {
+            auto& row = *found->second;
+            if (const auto previous = records_.find(row.id);
+                previous != records_.end() && previous->second.row == &row)
+              previous->second.row = nullptr;
+            row.id = tab.id;
+            record.row = &row;
+          }
+        }
+      }
+    } else if (inserted || record.group) {
       record.item = winrt::box_value(tab.id.value);
+      record.row = nullptr;
     }
+    record.group = tab.split_group;
     const bool moved = record.depth != depth;
     record.depth = depth;
     record.seen = generation_;
@@ -1917,8 +2026,9 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
         return folder != folder_records_.end() &&
                folder->second.seen == generation_;
       }
-      const auto found = records_.find(TabId{value.GetUInt64()});
-      return found != records_.end() && found->second.seen == generation_;
+      const auto found = records_.find(TabOf(item));
+      return found != records_.end() && found->second.item == item &&
+             found->second.seen == generation_;
     };
     for (std::size_t index = displayed_.size(); index-- > 0;) {
       if (!retained(displayed_[index])) {
@@ -1971,6 +2081,12 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
       entry.second.row->preview->SetTarget({}, {}, {});
     return entry.second.seen != generation_;
   });
+  std::erase_if(split_items_, [this](const auto& entry) {
+    if (entry.second.seen == generation_)
+      return false;
+    split_representatives_.erase(winrt::get_abi(entry.second.item));
+    return true;
+  });
   std::erase_if(folder_records_, [this](const auto& entry) {
     return entry.second.seen != generation_;
   });
@@ -1985,6 +2101,20 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
                     "preparation limited to realized rows",
                     elapsed));
   }
+}
+
+TabId TabList::TabOf(const IInspectable& item) const {
+  const auto value = item.try_as<foundation::IPropertyValue>();
+  if (!value)
+    return {};
+  if (value.Type() == foundation::PropertyType::UInt64)
+    return TabId{value.GetUInt64()};
+  if (value.Type() == foundation::PropertyType::String) {
+    const auto split = split_representatives_.find(winrt::get_abi(item));
+    if (split != split_representatives_.end())
+      return split->second;
+  }
+  return {};
 }
 
 bool TabList::SameItem(const IInspectable& a, const IInspectable& b) {

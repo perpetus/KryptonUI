@@ -5,7 +5,7 @@
 
 namespace kr {
 // Drop text must be a single web URL, never a search, script or local file.
-// Chromium performs full URL and navigation-policy validation at the host seam.
+// The host performs full URL and navigation-policy validation at the host seam.
 [[nodiscard]] inline bool IsDroppedWebUrl(std::string_view text) noexcept {
   const auto equal = [](char a, char b) {
     return (a >= 'A' && a <= 'Z' ? a + ('a' - 'A') : a) == b;

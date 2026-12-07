@@ -67,10 +67,11 @@ class NativeFrame {
   }
   [[nodiscard]] Rect InsideResizeBorder(Rect client) const noexcept {
     return geometry_.resizable
-               ? client.Inset(geometry_.resize_x, geometry_.resize_y,
+               ? client.Inset(geometry_.resize_x, TopResizeInset(),
                               geometry_.resize_x, geometry_.resize_y)
                : client;
   }
+  void SetJoinedCaption(bool joined) noexcept { joined_caption_ = joined; }
   void SetCaptionButtons(std::array<Rect, 2> buttons) noexcept {
     caption_buttons_ = buttons;
   }
@@ -83,6 +84,7 @@ class NativeFrame {
   void RefreshMetrics() noexcept;
   [[nodiscard]] Point ClientPoint(LPARAM point) const noexcept;
   [[nodiscard]] bool OverCaptionButtons(Point point) const noexcept;
+  [[nodiscard]] float TopResizeInset() const noexcept;
   [[nodiscard]] FrameHit HitTest(LPARAM point) const noexcept;
   [[nodiscard]] LRESULT CaptionButtonHit(WPARAM wparam,
                                          LPARAM point) const noexcept;
@@ -97,6 +99,8 @@ class NativeFrame {
   ActivationChanged activation_ = nullptr;
   POINT origin_{};
   float scale_ = 1;
+  float visible_frame_border_ = 0;
+  bool joined_caption_ = false;
   FrameGeometry geometry_;
   std::vector<Rect> drag_candidates_;
   DragRegions drag_regions_;

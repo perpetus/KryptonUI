@@ -87,6 +87,8 @@ static_assert(std::to_underlying(LayoutFlag::kFramelessMode) ==
               KR_LAYOUT_FRAMELESS_MODE);
 static_assert(std::to_underlying(LayoutFlag::kMinimalMargins) ==
               KR_LAYOUT_MINIMAL_MARGINS);
+static_assert(std::to_underlying(LayoutFlag::kSeamlessToolbar) ==
+              KR_LAYOUT_SEAMLESS_TOOLBAR);
 static_assert(std::to_underlying(AppearanceFlag::kHideAddressGlow) ==
               KR_APPEARANCE_HIDE_ADDRESS_GLOW);
 static_assert(std::to_underlying(SettingsSection::kLinks) == KR_SETTINGS_LINKS);
@@ -160,6 +162,8 @@ static_assert(std::to_underlying(ActionFlag::kAttention) ==
 static_assert(std::to_underlying(WindowFlag::kTabFullscreen) ==
               KR_WINDOW_TAB_FULLSCREEN);
 static_assert(std::to_underlying(WindowFlag::kQuick) == KR_WINDOW_QUICK);
+static_assert(std::to_underlying(WindowFlag::kContentRows) ==
+              KR_WINDOW_CONTENT_ROWS);
 static_assert(std::to_underlying(LayoutFlag::kSidebarAutohide) ==
               KR_LAYOUT_SIDEBAR_AUTOHIDE);
 static_assert(std::to_underlying(LayoutFlag::kToolbarSingle) ==
@@ -305,12 +309,22 @@ std::vector<Action> ToActions(const abi::PayloadArray<KrAction>& actions) {
   result.reserve(actions.size());
   for (std::size_t i = 0; i < actions.size(); ++i) {
     const KrAction& a = actions[i];
+    const auto kind = static_cast<ActionKind>(a.kind);
+    // Extension and page actions carry names the browser didn't write, where
+    // '&' is literal. Built-in labels come from resource strings, which may
+    // still hold a mnemonic marker.
+    const bool resource_text =
+        kind != ActionKind::kExtension && kind != ActionKind::kPage;
+    const auto text = [resource_text](KrStr value) {
+      return resource_text ? ParseMnemonic(ToView(value)).text
+                           : ToString(value);
+    };
     result.push_back({
         .id = ActionId{a.id},
-        .kind = static_cast<ActionKind>(a.kind),
+        .kind = kind,
         .flags = Flags<ActionFlag>::FromBits(a.flags),
-        .label = ToString(a.label),
-        .tooltip = ToString(a.tooltip),
+        .label = text(a.label),
+        .tooltip = text(a.tooltip),
         .icon = ImageId{a.icon},
         .glyph = ToString(a.glyph),
         .badge = ToString(a.badge),
@@ -440,6 +454,10 @@ Result<MenuTree> ToMenuTree(const KrMenu* data,
           .metadata = std::move(*metadata),
           .badge = ToString(item.badge),
           .badge_color = Color{item.badge_color},
+          .reorderable_extension =
+              ActionId{KR_HAS_FIELD(&item, KrMenuItem, reorderable_extension)
+                           ? item.reorderable_extension
+                           : 0},
       });
     }
   }
@@ -641,7 +659,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
         Log(LogLevel::kWarning, "show_menu ignored: {}", menu.error().message);
         return;
       }
-      AsShell(self).ShowMenu(request_id, *menu);
+      AsShell(self).ShowMenu(request_id, std::move(*menu));
     });
   };
   ui.open_launcher = [](void* self) noexcept {
@@ -680,7 +698,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 menu.error().message);
             return;
           }
-          AsShell(self).ShowMenu(request_id, *menu);
+          AsShell(self).ShowMenu(request_id, std::move(*menu));
         });
       };
   ui.request_context_menu = [](void* self, std::uint32_t kind,
@@ -755,7 +773,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
         return;
       }
       menu->panel = true;
-      AsShell(self).ShowMenu(request_id, *menu);
+      AsShell(self).ShowMenu(request_id, std::move(*menu));
     });
   };
   ui.set_load_progress = [](void* self, const KrLoadProgress* input) noexcept {
@@ -1072,6 +1090,15 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                KR_HAS_FIELD(info, KrQuickWindowInfo, address_only) &&
                info->address_only});
       result = KR_OK;
+    });
+    return result;
+  };
+  ui.set_tab_page_color = [](void* self, KrTabId tab, KrColor color) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    Guard("set_tab_page_color", [&] {
+      const auto updated =
+          AsShell(self).SetTabPageColor(TabId{tab}, Color{color});
+      result = updated ? KR_OK : ToKrResult(updated.error().code);
     });
     return result;
   };

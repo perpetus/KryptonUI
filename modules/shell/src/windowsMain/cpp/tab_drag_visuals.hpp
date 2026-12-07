@@ -6,7 +6,7 @@
 
 namespace kr::win {
 
-// What a sidebar drag shows: Zen's drop indicator and the dragged item's
+// What a sidebar drag shows: the drop indicator and the dragged item's
 // image. Both are composition children of the list, so following the pointer
 // changes offsets without a layout pass. Created on the first drag and kept.
 class TabDragVisuals {
@@ -46,6 +46,7 @@ class TabDragVisuals {
   // A line across `slot` at `at` (a vertical one in a horizontal strip).
   void ShowIndicator(Rect slot, float at, bool vertical, Color color);
   void HideIndicator();
+  void ShowSplitOutline(Rect bounds, Color color);
   void End();
 
  private:
@@ -60,6 +61,10 @@ class TabDragVisuals {
   winrt::Microsoft::UI::Composition::CompositionRoundedRectangleGeometry line_{
       nullptr};
   winrt::Microsoft::UI::Composition::CompositionEllipseGeometry ring_{nullptr};
+  winrt::Microsoft::UI::Composition::ShapeVisual split_target_{nullptr};
+  winrt::Microsoft::UI::Composition::CompositionRoundedRectangleGeometry
+      split_shape_{nullptr};
+  winrt::Microsoft::UI::Composition::CompositionColorBrush split_ink_{nullptr};
   winrt::Microsoft::UI::Composition::ContainerVisual image_{nullptr};
   winrt::Microsoft::UI::Composition::ContainerVisual row_{nullptr};
   winrt::Microsoft::UI::Composition::ShapeVisual row_back_{nullptr};

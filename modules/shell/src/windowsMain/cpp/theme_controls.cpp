@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Wave geometry and dial rules follow ZenGradientGenerator.mjs.
+// Wave geometry and dial rules for the workspace theme editor.
 #include "theme_controls.hpp"
 
 #include <winrt/Microsoft.UI.Input.h>

@@ -113,23 +113,36 @@ void TopChrome::SetLayout(const ShellLayout& layout,
   controls::Grid::SetRow(strip_, layout.tabs == TabLayout::kCompact ? 0
                                  : classic                          ? 0
                                                                     : 1);
-  const float nav_height =
-      horizontal ? layout.navigation.height : layout.toolbar.height;
+  const float nav_height = horizontal ? layout.navigation.height
+                           : layout.seamless_toolbar
+                               ? layout.toolbar_controls.height
+                               : layout.toolbar.height;
   const float strip_height = horizontal && layout.tabs != TabLayout::kCompact
                                  ? layout.tab_strip.height
                                  : 0;
+  const auto upper_inset = horizontal && layout.seamless_toolbar && !classic
+                               ? layout.navigation.y - layout.toolbar.y
+                               : 0;
   root_.RowDefinitions().GetAt(0).Height(
-      {classic ? strip_height : nav_height, xaml::GridUnitType::Pixel});
+      {classic ? strip_height : nav_height + upper_inset,
+       xaml::GridUnitType::Pixel});
   root_.RowDefinitions().GetAt(1).Height(
       {classic ? nav_height : strip_height, xaml::GridUnitType::Pixel});
   const auto place_row = [&](const xaml::FrameworkElement& element, Rect row) {
     const xaml::Thickness margin{
-        row.x - layout.toolbar.x, 0,
+        row.x - layout.toolbar.x,
+        horizontal && element == header_.Toolbar() && layout.seamless_toolbar &&
+                !classic
+            ? row.y - layout.toolbar.y
+            : 0,
         std::max(0.0f, layout.toolbar.right() - row.right()), 0};
     if (element.Margin() != margin)
       element.Margin(margin);
   };
-  place_row(header_.Toolbar(), horizontal ? layout.navigation : layout.toolbar);
+  place_row(header_.Toolbar(), horizontal ? layout.navigation
+                               : layout.seamless_toolbar
+                                   ? layout.toolbar_controls
+                                   : layout.toolbar);
   // Compact's strip already lives inside the inset navigation row.
   place_row(strip_, !horizontal || layout.tabs == TabLayout::kCompact
                         ? layout.toolbar

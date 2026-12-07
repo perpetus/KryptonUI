@@ -8,6 +8,7 @@
 
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
+#include "krypton/ui/presentation/chrome_layout.hpp"
 #include "krypton/ui/presentation/clear_tabs.hpp"
 #include "krypton/ui/presentation/favorite_layout.hpp"
 #include "krypton/ui/presentation/multi_page.hpp"
@@ -16,6 +17,79 @@
 #include "krypton/ui/presentation/theme_editor.hpp"
 
 namespace kr {
+namespace {
+float RelativeLuminance(Color color) noexcept {
+  const auto linear = [](std::uint8_t channel) {
+    const float srgb = channel / 255.f;
+    return srgb <= 0.04045f ? srgb / 12.92f
+                            : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
+  };
+  return 0.2126f * linear(color.r()) + 0.7152f * linear(color.g()) +
+         0.0722f * linear(color.b());
+}
+
+float Contrast(float first, float second) noexcept {
+  return (std::max(first, second) + 0.05f) / (std::min(first, second) + 0.05f);
+}
+}  // namespace
+
+SeamlessToolbarPalette PageToolbarPalette(Color page) noexcept {
+  const auto& t = design::kTokens.seamless_toolbar;
+  const float page_light = RelativeLuminance(page);
+  const Color light{t.light_ink};
+  const Color dark{t.dark_ink};
+  const float light_ink = RelativeLuminance(light);
+  const float dark_ink = RelativeLuminance(dark);
+  const bool dark_bar =
+      Contrast(page_light, light_ink) >= Contrast(page_light, dark_ink);
+  const Color ink = dark_bar ? light : dark;
+  const float ink_light = dark_bar ? light_ink : dark_ink;
+  // The field and button overlays can reduce readability on midtones. Use
+  // the largest token alpha that keeps the text above the contrast target.
+  const auto safe_overlay = [&](Color overlay, Color base) {
+    int low = 0;
+    int high = overlay.a();
+    while (low < high) {
+      const int mid = (low + high + 1) / 2;
+      const auto result = Mix(base, overlay.WithAlpha(255), mid / 255.f);
+      if (Contrast(RelativeLuminance(result), ink_light) >= t.target_contrast)
+        low = mid;
+      else
+        high = mid - 1;
+    }
+    return overlay.WithAlpha(static_cast<std::uint8_t>(low));
+  };
+  const auto& theme = dark_bar ? design::kTokens.dark : design::kTokens.light;
+  const auto opacity = [](float value) {
+    return static_cast<std::uint8_t>(std::lround(value * 255));
+  };
+  const auto minimum = opacity(t.min_overlay_opacity);
+  const auto field_fill =
+      ink.WithAlpha(std::max(minimum, opacity(t.field_opacity)));
+  const Color hover_fill{theme.button_hover};
+  const Color pressed_fill{theme.button_pressed};
+  const auto field = safe_overlay(field_fill, page);
+  // A page action may sit on the tinted address field. Check its states
+  // against that base as well as the standalone toolbar background.
+  const Color field_base = Mix(page, ink, field.a() / 255.f);
+  const auto state = [&](Color fill) {
+    return safe_overlay(safe_overlay(fill, page), field_base);
+  };
+  const auto hover = state(hover_fill);
+  const auto pressed = state(pressed_fill);
+  if (std::min({field.a(), hover.a(), pressed.a()}) >= minimum)
+    return {dark_bar, ink, field, hover, pressed};
+
+  // Near the polarity crossover, an overlay in the opposite tone increases
+  // contrast. Keep the fill and both states in that tone so they remain
+  // visible.
+  const auto opposite = dark_bar ? dark : light;
+  const auto visible = [&](Color fill) {
+    return opposite.WithAlpha(std::max(minimum, fill.a()));
+  };
+  return {dark_bar, ink, visible(field_fill), visible(hover_fill),
+          visible(pressed_fill)};
+}
 
 TabItemVm PresentTabItem(const Tab& tab, TabId active) {
   return {
@@ -53,6 +127,8 @@ ActionVm ToActionItem(const Action& action) {
       .enabled = action.flags.Has(ActionFlag::kEnabled),
       .active = action.flags.Has(ActionFlag::kActive),
       .attention = action.flags.Has(ActionFlag::kAttention),
+      .reorderable_extension =
+          action.flags.Has(ActionFlag::kReorderableExtension),
   };
 }
 
@@ -63,6 +139,13 @@ const ShellViewModel& Presenter::Present(const Store& store,
                                          Flags<Dirty> changed,
                                          bool snap_layouts,
                                          bool folders) {
+  const auto* page =
+      layout.seamless_toolbar ? store.FindTab(store.active_tab()) : nullptr;
+  vm_.toolbar_page_color = page ? page->page_color : Color{};
+  if (source_ == &store && changed == Flags<Dirty>{Dirty::kPageColor}) {
+    vm_.changed = changed;
+    return vm_;
+  }
   vm_.can_folders = folders;
   vm_.changed = {};
   const bool new_source = source_ != &store;
@@ -316,12 +399,12 @@ const ShellViewModel& Presenter::Present(const Store& store,
   }
   vm_.favorites = favorites_;
   vm_.horizontal_tabs = horizontal_tabs_;
+  vm_.favorite_width = std::max(
+      0.0f, layout.sidebar_width - 2 * design::kTokens.spacing.sidebar_padding);
   vm_.favorite_columns =
       layout.sidebar_icon_only
           ? (favorites_.empty() ? 0u : 1u)
-          : FavoriteColumns(layout.sidebar_width -
-                                2 * design::kTokens.spacing.sidebar_padding,
-                            favorites_.size());
+          : FavoriteColumns(vm_.favorite_width, favorites_.size());
   vm_.pinned = pinned_;
   vm_.folders = folders_;
   vm_.folder_tabs = folder_tabs_;
@@ -520,6 +603,7 @@ void Presenter::PresentCommandBar(const Store& store) {
         .icon = s.icon,
         .rich_image = s.rich_image,
         .tab_switch = s.tab_switch,
+        .deletable = s.deletable,
         .contents_class = s.contents_class,
         .description_class = s.description_class,
     });
@@ -537,6 +621,8 @@ void Presenter::PresentCommandBar(const Store& store) {
       .edit_revision = bar.edit_revision,
       .open_serial = bar.open_serial,
       .suggestions = suggestions_,
+      .suggestion_request = bar.request_id,
+      .suggestion_generation = bar.generation,
       .selected = bar.selected,
       .voice_serial = bar.voice_serial,
       .voice_level = bar.voice_level,

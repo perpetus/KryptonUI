@@ -258,6 +258,10 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     auto group = groups_[kWindow];
     auto description = UiText::kCount;
     switch (option.option) {
+      case LayoutOption::kSeamlessToolbar:
+        group = groups_[kLayout];
+        description = UiText::kSettingsSeamlessToolbarDetail;
+        break;
       case LayoutOption::kSidebarRight:
       case LayoutOption::kNarrowSidebarRail:
         group = groups_[kSidebar];
@@ -281,10 +285,13 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
         break;
     }
     entry.row = Row(option.label, entry.control, description);
+    if (option.option == LayoutOption::kSeamlessToolbar)
+      seamless_detail_ = rows_.back().detail;
     if (option.option == LayoutOption::kPinTop)
       pin_top_detail_ = rows_.back().detail;
     if (option.option == LayoutOption::kPinSidebar ||
-        option.option == LayoutOption::kPinTop) {
+        option.option == LayoutOption::kPinTop ||
+        option.option == LayoutOption::kSeamlessToolbar) {
       auto padding = entry.row.Padding();
       padding.Left += kTokens.settings.row_inset;
       entry.row.Padding(padding);
@@ -612,8 +619,18 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   for (auto& row : toggles_) {
     const bool available =
         layout && LayoutOptionAvailable(vm.layout, row.option);
-    show(row.row, available || (row.option == LayoutOption::kPinTop &&
-                                pin_top_inapplicable));
+    if (row.option == LayoutOption::kSeamlessToolbar) {
+      const auto detail =
+          NativeText(available ? UiText::kSettingsSeamlessToolbarDetail
+                               : UiText::kSettingsSeamlessToolbarUnavailable,
+                     text);
+      if (seamless_detail_.Text() != detail)
+        seamless_detail_.Text(detail);
+    }
+    show(row.row,
+         available ||
+             (layout && row.option == LayoutOption::kSeamlessToolbar) ||
+             (row.option == LayoutOption::kPinTop && pin_top_inapplicable));
     if (row.control.IsEnabled() != available)
       row.control.IsEnabled(available);
     const bool on = LayoutOptionValue(vm.layout, row.option);

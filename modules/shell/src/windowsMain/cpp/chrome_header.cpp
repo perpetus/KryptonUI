@@ -125,11 +125,20 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   end_sized_ = end_group_.SizeChanged(
       winrt::auto_revoke, [this](auto&&, auto&&) { PlaceAddress(); });
 
+  const auto resources = toolbar_root_.Resources();
+  resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
+                   toolbar_hover_);
+  resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"),
+                   toolbar_pressed_);
+  resources.Insert(winrt::box_value(L"ButtonForegroundPointerOver"),
+                   toolbar_button_text_);
+  resources.Insert(winrt::box_value(L"ButtonForegroundPressed"),
+                   toolbar_button_text_);
   // Toolbar icons follow the chosen icon pack.
   const auto button = [&](IconRole role, std::wstring_view name, Task task) {
     auto item = PackButton(context_.icons, context_.brushes, role, name,
                            std::move(task));
-    item->icon->SetBrush(context_.brushes.chrome_icon);
+    item->icon->SetBrush(toolbar_chrome_ink_);
     return item;
   };
   back_ = button(IconRole::kBack, NativeText(UiText::kBack),
@@ -152,12 +161,15 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
     navigation_resources.Insert(winrt::box_value(winrt::hstring(key)),
                                 context_.brushes.transparent);
   navigation_resources.Insert(winrt::box_value(L"ButtonForegroundDisabled"),
-                              context_.brushes.chrome_muted);
-  navigation_resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
-                              context_.brushes.hover);
-  navigation_resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"),
-                              context_.brushes.pressed);
+                              toolbar_muted_);
   for (const auto* item : {back_.get(), forward_.get(), reload_.get()}) {
+    // Navigation moves between the toolbar and sidebar roots. Keep the
+    // Pressed and PointerOver brushes local to the button template.
+    const auto resources = item->control.Resources();
+    resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
+                     toolbar_hover_);
+    resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"),
+                     toolbar_pressed_);
     item->control.Background(context_.brushes.transparent);
     navigation_.Children().Append(item->control);
   }
@@ -174,17 +186,19 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
                       WindowCommand::kToggleMaximize);
   close_ = caption(glyphs::kClose, NativeText(UiText::kCloseWindow),
                    WindowCommand::kClose);
-  const auto resources = close_->control.Resources();
-  resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
-                   context_.brushes.close_hover);
-  resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"),
-                   context_.brushes.close_pressed);
-  resources.Insert(winrt::box_value(L"ButtonForegroundPointerOver"),
-                   context_.brushes.close_glyph);
-  resources.Insert(winrt::box_value(L"ButtonForegroundPressed"),
-                   context_.brushes.close_glyph);
-  for (const auto* item : {minimize_.get(), maximize_.get(), close_.get()})
+  const auto close_resources = close_->control.Resources();
+  close_resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
+                         context_.brushes.close_hover);
+  close_resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"),
+                         context_.brushes.close_pressed);
+  close_resources.Insert(winrt::box_value(L"ButtonForegroundPointerOver"),
+                         context_.brushes.close_glyph);
+  close_resources.Insert(winrt::box_value(L"ButtonForegroundPressed"),
+                         context_.brushes.close_glyph);
+  for (const auto* item : {minimize_.get(), maximize_.get(), close_.get()}) {
+    item->control.Foreground(toolbar_ink_);
     window_controls_.Children().Append(item->control);
+  }
 
   toggle_ = PackButton(
       context_.icons, context_.brushes, IconRole::kSidebar,
@@ -192,6 +206,7 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
       [this] { context_.delegate.OnSidebarToggled(SidebarToggle::kCompact); });
   toggle_->control.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   toggle_->control.Background(context_.brushes.transparent);
+  toggle_->control.AllowFocusOnInteraction(false);
   leading_.Children().Append(toggle_->control);
   ContextFor(*toggle_, MenuKind::kSidebarLayout);
   // The agent's chat button: in the actions row without a top bar,
@@ -202,6 +217,7 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
                            {.kind = AgentActionKind::kTogglePanel});
                      });
   chat_->control.Background(context_.brushes.transparent);
+  chat_->control.Foreground(toolbar_ink_);
   chat_->glyph.FontSize(kTokens.agent.chat_glyph_size);
   chat_->control.Visibility(Visibility::Collapsed);
   sidebar_top_.Children().Append(leading_);
@@ -221,6 +237,7 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   AddColumn(address_content_, 0, xaml::GridUnitType::Auto);
   AddColumn(address_content_, 1, xaml::GridUnitType::Star);
   AddColumn(address_content_, 0, xaml::GridUnitType::Auto);
+  address_host_.VerticalAlignment(xaml::VerticalAlignment::Center);
   address_host_.Children().Append(progress_layer_);
   address_host_.Children().Append(address_content_);
   security_button_ =
@@ -228,12 +245,14 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
         context_.request_menu(MenuKind::kSecurity, 0,
                               context_.bounds(security_button_->control));
       });
+  const auto security_margin = security_button_->control.Margin();
+  security_button_->control.Margin(
+      {security_margin.Left, 0, security_margin.Right, 0});
   address_content_.Children().Append(security_button_->control);
   address_text_ = Label(NativeText(UiText::kAddress), kTokens.type.size);
   address_text_.FontWeight(kMedium);
-  address_text_.Foreground(context_.brushes.chrome_text);
-  progress_.AttachText(address_text_, context_.brushes.chrome_text,
-                       context_.brushes.chrome_muted);
+  address_text_.Foreground(toolbar_text_);
+  progress_.AttachText(address_text_, toolbar_text_, toolbar_muted_);
   Grid::SetColumn(address_, 1);
   Grid::SetColumn(page_actions_, 2);
   address_content_.Children().Append(address_);
@@ -263,11 +282,13 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   });
   address_sized_ =
       address_host_.SizeChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
+        anchors_dirty_ = true;
         if (quick_bar_)
           PlaceQuickAddress();
         else
           PlaceAddressActions();
       });
+  ApplyPagePalette(std::nullopt);
   address_focused_ =
       address_host_.GotFocus(winrt::auto_revoke, [this](auto&&, auto&&) {
         context_.delegate.OnAddressFocusChanged(true);
@@ -365,8 +386,7 @@ void ChromeHeader::SetSingleToolbar(bool single) {
                               : kTokens.spacing.field_padding;
   address_content_.Padding(
       {outer, single ? outer : 0, outer, single ? outer : 0});
-  const auto radius = UniformCorners(
-      single ? kTokens.single_sidebar.address_radius : kTokens.radius.pill);
+  const auto radius = UniformCorners(kTokens.radius.button);
   address_.CornerRadius(radius);
   address_host_.CornerRadius(radius);
   address_.Height(single ? kTokens.spacing.pill_height
@@ -378,6 +398,51 @@ void ChromeHeader::SetSingleToolbar(bool single) {
 
 void ChromeHeader::SetLayout(const ShellLayout& layout) {
   SetSingleToolbar(layout.toolbar_layout == ToolbarLayout::kSingle);
+  const bool docked_toggle = !single_ && layout.tabs == TabLayout::kVertical;
+  const auto& toggle_parent = !docked_toggle            ? leading_
+                              : layout.sidebar_on_right ? end_group_
+                                                        : navigation_;
+  std::uint32_t toggle_index;
+  if (!toggle_parent.Children().IndexOf(toggle_->control, toggle_index)) {
+    for (const auto& panel : {leading_, navigation_, end_group_})
+      if (panel.Children().IndexOf(toggle_->control, toggle_index))
+        panel.Children().RemoveAt(toggle_index);
+    if (toggle_parent == end_group_ &&
+        end_group_.Children().IndexOf(window_controls_, toggle_index))
+      end_group_.Children().InsertAt(toggle_index, toggle_->control);
+    else
+      toggle_parent.Children().InsertAt(0, toggle_->control);
+    toggle_->icon->SetBrush(docked_toggle ? toolbar_chrome_ink_
+                                          : context_.brushes.chrome_icon);
+    anchors_dirty_ = true;
+  }
+  toggle_in_toolbar_ = docked_toggle;
+  const bool caption_mode_changed = joined_captions_ != layout.joined_captions;
+  if (caption_mode_changed) {
+    SetCaptionPointer(std::nullopt, false);
+    joined_captions_ = layout.joined_captions;
+    for (const auto* button :
+         {minimize_.get(), maximize_.get(), close_.get()}) {
+      button->control.AllowFocusOnInteraction(!joined_captions_);
+      if (joined_captions_)
+        button->control.Background(context_.brushes.transparent);
+      else
+        button->control.ClearValue(controls::Control::BackgroundProperty());
+    }
+  }
+  if (joined_captions_) {
+    for (const auto* button : {minimize_.get(), maximize_.get(), close_.get()})
+      if (button->control.Height() != layout.toolbar_controls.height)
+        button->control.Height(layout.toolbar_controls.height);
+    const xaml::CornerRadius corner{0, layout.card_radius, 0, 0};
+    if (close_->control.CornerRadius() != corner)
+      close_->control.CornerRadius(corner);
+  } else if (caption_mode_changed) {
+    close_->control.CornerRadius(UniformCorners(0));
+    for (const auto* button : {minimize_.get(), maximize_.get(), close_.get()})
+      button->control.Height(single_ ? kTokens.spacing.single_header_height
+                                     : kTokens.spacing.header_height);
+  }
   if (layout.quick)
     EnsureQuickBar();
   chrome_visible_ = single_ ? layout.sidebar_visible : layout.toolbar_visible;
@@ -387,12 +452,15 @@ void ChromeHeader::SetLayout(const ShellLayout& layout) {
   const double address_row_height = single_ ? row_height_ : 0;
   if (address_row_.Height() != address_row_height)
     address_row_.Height(address_row_height);
+  const auto& spacing = kTokens.spacing;
   const double field_height =
-      std::min<double>(layout.address_only ? kQuick.launcher_field_height
-                       : layout.quick      ? kQuick.field_height
-                       : single_           ? kTokens.spacing.pill_height
-                                           : kTokens.spacing.field_height,
-                       row_height_);
+      layout.quick
+          ? std::min<double>(layout.address_only ? kQuick.launcher_field_height
+                                                 : kQuick.field_height,
+                             row_height_)
+          : std::min<double>(
+                spacing.button_size,
+                std::max(0.0, row_height_ - 2 * spacing.button_margin));
   if (address_.Height() != field_height)
     address_.Height(field_height);
   if (address_host_.Height() != field_height)
@@ -406,6 +474,29 @@ void ChromeHeader::SetLayout(const ShellLayout& layout) {
       {compact_tabs_ ? 1.0 : 0.0,
        compact_tabs_ ? xaml::GridUnitType::Star : xaml::GridUnitType::Auto});
   PlaceAddress();
+}
+
+std::array<Rect, 3> ChromeHeader::CaptionBounds() const {
+  if (!joined_captions_ || !window_controls_visible_)
+    return {};
+  return {context_.bounds(minimize_->control),
+          context_.bounds(maximize_->control),
+          context_.bounds(close_->control)};
+}
+
+void ChromeHeader::SetCaptionPointer(std::optional<std::size_t> button,
+                                     bool pressed) {
+  if (caption_hover_ == button && caption_pressed_ == pressed)
+    return;
+  const std::array buttons{minimize_.get(), maximize_.get(), close_.get()};
+  if (caption_hover_ && caption_hover_ != button)
+    xaml::VisualStateManager::GoToState(buttons[*caption_hover_]->control,
+                                        L"Normal", true);
+  caption_hover_ = button;
+  caption_pressed_ = pressed;
+  if (button)
+    xaml::VisualStateManager::GoToState(
+        buttons[*button]->control, pressed ? L"Pressed" : L"PointerOver", true);
 }
 
 void ChromeHeader::EnsureQuickBar() {
@@ -849,13 +940,47 @@ bool ChromeHeader::PlaceAddress() {
   return changed;
 }
 
+void ChromeHeader::ApplyPagePalette(
+    const std::optional<SeamlessToolbarPalette>& palette) {
+  const auto set = [](const media::SolidColorBrush& brush, const auto& color) {
+    if (brush.Color() != color)
+      brush.Color(color);
+  };
+  const auto& normal = context_.brushes;
+  const auto ink = palette ? NativeColor(palette->ink) : normal.icon.Color();
+  set(toolbar_ink_, ink);
+  set(toolbar_chrome_ink_, palette ? ink : normal.chrome_icon.Color());
+  const auto text = palette ? ink : normal.chrome_text.Color();
+  // The rasterized Boost indicator follows the bar's text ink. Redraw it only
+  // when that ink changes (a polarity switch), not on every page sample.
+  const bool text_changed = toolbar_text_.Color() != text;
+  set(toolbar_text_, text);
+  set(toolbar_button_text_, palette ? ink : normal.text.Color());
+  set(toolbar_muted_, palette ? ink : normal.chrome_muted.Color());
+  set(toolbar_hover_,
+      palette ? NativeColor(palette->hover) : normal.hover.Color());
+  set(toolbar_pressed_,
+      palette ? NativeColor(palette->pressed) : normal.pressed.Color());
+  set(toolbar_field_,
+      palette ? NativeColor(palette->field) : normal.chrome_pill.Color());
+  set(toolbar_active_,
+      palette ? NativeColor(palette->pressed) : normal.active.Color());
+  page_palette_active_ = palette.has_value();
+  if (text_changed)
+    RefreshToolsVisuals();
+}
+
 void ChromeHeader::Render(const ShellViewModel& vm, bool native_captions) {
   window_active_ = vm.header.window_active;
-  address_host_.Background(context_.glass.For(
-      address_host_, GlassRole::kAddress, context_.brushes.chrome_pill,
-      vm.layout.quick ? kQuick.radius
-      : single_       ? kTokens.single_sidebar.address_radius
-                      : kTokens.radius.pill));
+  const auto field =
+      page_palette_active_
+          ? media::Brush(toolbar_field_)
+          : context_.glass.For(
+                address_host_, GlassRole::kAddress,
+                context_.brushes.chrome_pill,
+                vm.layout.quick ? kQuick.radius : kTokens.radius.button);
+  if (address_host_.Background() != field)
+    address_host_.Background(field);
   if (show_site_security_ != vm.header.show_site_security) {
     show_site_security_ = vm.header.show_site_security;
     security_button_->control.Visibility(
@@ -869,7 +994,8 @@ void ChromeHeader::Render(const ShellViewModel& vm, bool native_captions) {
   progress_.Render(vm.loading_progress, vm.text.right_to_left,
                    context_.brushes.high_contrast(),
                    vm.changed.Has(Dirty::kTheme));
-  toggle_->control.Visibility(vm.header.show_compact_toggle
+  toggle_->control.Visibility((single_ || toggle_in_toolbar_) &&
+                                      vm.header.show_compact_toggle
                                   ? Visibility::Visible
                                   : Visibility::Collapsed);
   if (chat_visible_ != vm.agent.button) {
@@ -878,11 +1004,13 @@ void ChromeHeader::Render(const ShellViewModel& vm, bool native_captions) {
                                             : Visibility::Collapsed);
     anchors_dirty_ = true;
   }
-  const bool show_captions = vm.header.show_window_controls && !native_captions;
+  const bool show_captions =
+      joined_captions_ || (vm.header.show_window_controls && !native_captions);
   if (window_controls_visible_ != show_captions) {
     window_controls_visible_ = show_captions;
     window_controls_.Visibility(
         window_controls_visible_ ? Visibility::Visible : Visibility::Collapsed);
+    anchors_dirty_ = true;
   }
   if (vm.changed.HasAny(Dirty::kNav | Dirty::kWindow | Dirty::kTheme) ||
       !rendered_) {
@@ -893,9 +1021,8 @@ void ChromeHeader::Render(const ShellViewModel& vm, bool native_captions) {
           available || high_contrast
               ? 1.0
               : kTokens.address_controls.navigation_disabled_opacity);
-      button.icon->SetBrush(!available && high_contrast
-                                ? context_.brushes.chrome_muted
-                                : context_.brushes.chrome_icon);
+      button.icon->SetBrush(!available && high_contrast ? toolbar_muted_
+                                                        : toolbar_chrome_ink_);
     };
     render_nav(*back_, vm.header.can_go_back);
     render_nav(*forward_, vm.header.can_go_forward);
@@ -1008,9 +1135,8 @@ void ChromeHeader::AppendAnchors(std::vector<Anchor>& anchors,
   anchors.push_back({AnchorKind::kElement,
                      static_cast<std::uint64_t>(Element::kCompactMode),
                      context_.bounds(toggle_->control),
-                     sidebar_visible &&
+                     (toggle_in_toolbar_ ? visible : sidebar_visible) &&
                          toggle_->control.Visibility() == Visibility::Visible});
-  // The sidebar toggle remains in the sidebar when a top toolbar is present.
   for (const auto& [id, button] : toolbar_buttons_)
     anchors.push_back(
         {AnchorKind::kAction, id.value, context_.bounds(button->control),
@@ -1060,6 +1186,56 @@ void ChromeHeader::ReconcileActions(
     StackPanel panel,
     std::unordered_map<ActionId, std::unique_ptr<NativeButton>>& buttons) {
   const auto seen = ++button_generation_;
+  const bool reorderable =
+      panel == page_actions_ && context_.delegate.CanMoveExtensionAction();
+  if (reorderable) {
+    extension_tiles_.clear();
+    // Recognize a single moved action before the ordinary keyed pass. This
+    // moves just that child instead of detaching every shifted sibling.
+    if (page_action_order_.size() == actions.size()) {
+      const auto mismatch = std::ranges::mismatch(
+          page_action_order_, actions, std::ranges::equal_to{}, std::identity{},
+          &ActionVm::id);
+      if (mismatch.in1 != page_action_order_.end()) {
+        const auto first =
+            static_cast<std::size_t>(mismatch.in1 - page_action_order_.begin());
+        const auto try_move = [&](std::size_t from, std::size_t to) {
+          if (from == to || from >= actions.size() || to >= actions.size() ||
+              page_action_order_[from] != actions[to].id ||
+              !actions[to].reorderable_extension)
+            return false;
+          for (auto i = first; i < actions.size(); ++i) {
+            const auto old = i == to                            ? from
+                             : from < to && i >= from && i < to ? i + 1
+                             : to < from && i > to && i <= from ? i - 1
+                                                                : i;
+            if (page_action_order_[old] != actions[i].id)
+              return false;
+          }
+          const auto found = buttons.find(page_action_order_[from]);
+          if (found == buttons.end())
+            return false;
+          const auto& control = found->second->control;
+          CancelExtensionDrag();
+          std::uint32_t position;
+          if (!panel.Children().IndexOf(control, position))
+            return false;
+          panel.Children().RemoveAt(position);
+          panel.Children().InsertAt(static_cast<std::uint32_t>(to), control);
+          return true;
+        };
+        const auto old =
+            std::ranges::find(page_action_order_, actions[first].id);
+        const auto next = std::ranges::find(actions, page_action_order_[first],
+                                            &ActionVm::id);
+        if (!try_move(
+                static_cast<std::size_t>(old - page_action_order_.begin()),
+                first))
+          (void)try_move(first,
+                         static_cast<std::size_t>(next - actions.begin()));
+      }
+    }
+  }
   std::uint32_t index = 0;
   for (const auto& action : actions) {
     auto& button = buttons[action.id];
@@ -1078,6 +1254,11 @@ void ChromeHeader::ReconcileActions(
                          context_.delegate.OnActionInvoked(
                              id, context_.bounds(native->control));
                      });
+      button->control.Foreground(toolbar_ink_);
+      if (panel == page_actions_) {
+        const auto inset = button->control.Margin();
+        button->control.Margin({inset.Left, 0, inset.Right, 0});
+      }
       if (action.kind == ActionKind::kZoomReset) {
         button->glyph = Label({}, kTokens.type.size_small);
         button->control.Width(std::numeric_limits<double>::quiet_NaN());
@@ -1118,9 +1299,9 @@ void ChromeHeader::ReconcileActions(
         visual.root.Width(kTokens.spacing.action_icon_size);
         visual.root.Height(kTokens.spacing.action_icon_size);
         visual.root.IsHitTestVisible(false);
-        visual.normal = SourceIcon(context_.brushes, design::icons::kSiteTools);
+        visual.normal = SourceIcon(toolbar_ink_, design::icons::kSiteTools);
         visual.boosted =
-            SourceIcon(context_.brushes, design::icons::kSiteToolsActive);
+            SourceIcon(toolbar_ink_, design::icons::kSiteToolsActive);
         visual.root.Children().Append(visual.normal);
         visual.root.Children().Append(visual.boosted);
         visual.loaded = visual.root.Loaded(
@@ -1158,19 +1339,34 @@ void ChromeHeader::ReconcileActions(
     ShowActionIcon(*button, action, icon);
     button->control.IsEnabled(action.enabled);
     button->control.Background(
-        action.kind == ActionKind::kZoomReset ? context_.brushes.chrome_pill
+        action.kind == ActionKind::kZoomReset ? toolbar_field_
         : action.active && action.kind != ActionKind::kSiteTools &&
                 action.kind != ActionKind::kTranslate
-            ? context_.brushes.active
+            ? toolbar_active_
             : context_.brushes.transparent);
-    if (button->tooltip_text != action.tooltip) {
-      button->tooltip_text = action.tooltip;
-      if (action.kind == ActionKind::kZoomReset)
-        Accessible(button->control, winrt::to_hstring(action.tooltip));
-      ToolTipService::SetToolTip(
-          button->control, winrt::box_value(winrt::to_hstring(action.tooltip)));
+    const auto tooltip = action.tooltip.empty() ? action.label : action.tooltip;
+    const auto name = winrt::to_hstring(
+        action.kind == ActionKind::kZoomReset ? tooltip : action.label);
+    if (button->accessible_name != name) {
+      button->accessible_name = name;
+      Accessible(button->control, name);
+    }
+    if (button->tooltip_text != tooltip) {
+      button->tooltip_text = tooltip;
+      SetToolTip(button->control, winrt::to_hstring(tooltip));
+    }
+    if (reorderable && action.reorderable_extension) {
+      button->control.AllowFocusOnInteraction(false);
+      extension_tiles_.push_back({action.id, button->control});
     }
     ++index;
+  }
+  if (reorderable) {
+    if (!extension_reorder_ && extension_tiles_.size() > 1)
+      extension_reorder_ =
+          std::make_unique<ExtensionReorder>(context_, panel, true);
+    if (extension_reorder_)
+      extension_reorder_->SetTiles(extension_tiles_);
   }
   std::erase_if(buttons, [&](auto& entry) {
     if (entry.second->seen == seen)
@@ -1198,9 +1394,10 @@ void ChromeHeader::RefreshToolsVisuals() {
     }
     if (!visual.indicator)
       continue;
-    const auto native_color = context_.brushes.chrome_text.Color();
-    const auto color = Color::FromArgb(native_color.A, native_color.R,
-                                       native_color.G, native_color.B);
+    // The animated sprite is rasterized in the bar's current text ink, which
+    // follows the page color while the bar is joined to the page.
+    const auto ink = toolbar_text_.Color();
+    const auto color = Color::FromArgb(ink.A, ink.R, ink.G, ink.B);
     const auto root = visual.root.XamlRoot();
     visual.indicator->SetColors(
         color, color, root ? static_cast<float>(root.RasterizationScale()) : 1);

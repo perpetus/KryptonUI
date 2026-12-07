@@ -73,7 +73,7 @@ SpriteIcon::SpriteIcon(Sprite sprite, double size)
   strip_.Children().Append(image_);
   root_.Children().Append(strip_);
   if (sprite == Sprite::kLibrary) {
-    // Zen's box never changes between frames. Keep it outside the moving
+    // The box never changes between frames. Keep it outside the moving
     // atlas so it remains visible while the decoration/glow strip steps.
     box_source_ = xaml::Media::Imaging::SvgImageSource();
     box_image_ = controls::Image();
@@ -108,7 +108,7 @@ void SpriteIcon::Load() {
 void SpriteIcon::LoadColored(const xaml::Media::Imaging::SvgImageSource& source,
                              std::span<const std::string_view> chunks,
                              int frames) {
-  // Theme colours replace Zen's context-fill/-stroke tokens.
+  // Theme colours replace the context fill and stroke tokens.
   const auto fill = fill_.a() ? Hex(fill_) : std::string("none");
   const auto opacity = std::format("{:.3f}", fill_.a() / 255.0f);
   const auto stroke = Hex(stroke_);

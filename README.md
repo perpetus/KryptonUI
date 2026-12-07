@@ -78,7 +78,7 @@ runs the interface against a simulated browser.
 
 | Repository | What it holds |
 | --- | --- |
-| [Krypton](https://github.com/perpetus/Krypton) | The browser: Chromium changes, privacy features and build tools. |
+| [Krypton](https://github.com/perpetus/Krypton) | The browser, privacy features and build tools. |
 | [KryptonUI](https://github.com/perpetus/KryptonUI) | The native interface (this repository). |
 | [KryptonUpdater](https://github.com/perpetus/KryptonUpdater) | The Windows installers and signed automatic updates. |
 | [krypton-windows](https://github.com/perpetus/krypton-windows) | Every release: installers, checksums, source archives and update packages. |

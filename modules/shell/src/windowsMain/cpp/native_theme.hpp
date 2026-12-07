@@ -38,8 +38,9 @@ class Brushes {
 
   winrt::Microsoft::UI::Xaml::Media::SolidColorBrush text, muted, icon,
       workspace_icon, pill, active, transparent, overlay, hover, pressed,
-      separator, close_hover, close_pressed, close_glyph, favorite,
-      favorite_hover, favorite_active_border, menu_background, menu_border;
+      separator, split_separator, close_hover, close_pressed, close_glyph,
+      favorite, favorite_hover, favorite_active_border, menu_background,
+      menu_border, menu_disabled;
   winrt::Microsoft::UI::Xaml::Media::SolidColorBrush chrome_text, chrome_muted,
       chrome_icon, chrome_pill, favorite_selected_hover;
   winrt::Microsoft::UI::Xaml::Media::SolidColorBrush search_background,

@@ -5,6 +5,8 @@
 #include <unordered_map>
 
 #include "address_progress.hpp"
+#include "extension_reorder.hpp"
+#include "krypton/ui/presentation/chrome_layout.hpp"
 #include "sprite_icon.hpp"
 #include "view_context.hpp"
 
@@ -15,12 +17,22 @@ class ChromeHeader {
   explicit ChromeHeader(ViewContext& context, bool& anchors_dirty);
   void SetSingleToolbar(bool single);
   void SetLayout(const ShellLayout& layout);
+  void ApplyPagePalette(const std::optional<SeamlessToolbarPalette>& palette);
+  [[nodiscard]] std::array<Rect, 3> CaptionBounds() const;
+  void SetCaptionPointer(std::optional<std::size_t> button, bool pressed);
   [[nodiscard]] bool RefreshPlacement() { return PlaceAddress(); }
   [[nodiscard]] const controls::Grid& TabSlot() const noexcept {
     return tab_slot_;
   }
   void Render(const ShellViewModel& vm, bool native_captions);
   void SetText(UiTextView text);
+  [[nodiscard]] bool IsExtensionDragging() const noexcept {
+    return extension_reorder_ && extension_reorder_->IsDragging();
+  }
+  void CancelExtensionDrag() noexcept {
+    if (extension_reorder_)
+      extension_reorder_->Cancel();
+  }
   [[nodiscard]] bool FocusNative(Anchor target);
   void AppendAnchors(std::vector<Anchor>& anchors,
                      bool visible,
@@ -87,12 +99,18 @@ class ChromeHeader {
   }
 
   ViewContext& context_;
+  media::SolidColorBrush toolbar_ink_, toolbar_chrome_ink_, toolbar_text_,
+      toolbar_muted_, toolbar_hover_, toolbar_pressed_, toolbar_field_,
+      toolbar_button_text_, toolbar_active_;
+  bool page_palette_active_ = false;
   controls::Grid address_slot_, tab_slot_;
   bool compact_tabs_ = false, centered_address_ = false,
        placing_address_ = false;
   xaml::FrameworkElement::SizeChanged_revoker toolbar_sized_, slot_sized_,
       end_sized_, quick_actions_sized_;
   bool& anchors_dirty_;
+  std::vector<ExtensionReorder::Tile> extension_tiles_;
+  std::unique_ptr<ExtensionReorder> extension_reorder_;
   std::vector<ActionId> page_action_order_;
   std::vector<ActionKind> page_action_kinds_;
   std::vector<std::uint8_t> page_action_visibility_;
@@ -136,6 +154,10 @@ class ChromeHeader {
   std::uint64_t button_generation_ = 0;
   const ImageStore* images_ = nullptr;
   bool single_ = false;
+  bool toggle_in_toolbar_ = false;
+  bool joined_captions_ = false;
+  std::optional<std::size_t> caption_hover_;
+  bool caption_pressed_ = false;
   double row_height_ = kTokens.spacing.header_height;
   bool initialized_ = false;
   bool loading_ = false;

@@ -53,6 +53,11 @@ class Shell final : public ShellViewDelegate {
   [[nodiscard]] std::optional<TabItemVm> OnSplitCandidateRequested(
       TabId tab) const override;
   void OnSplitPaneActivated(TabId tab) override;
+  void OnSplitPaneClosed(TabId tab) override;
+  [[nodiscard]] SplitDrop SplitDropAt(TabId dragged,
+                                      TabId target) const override;
+  void OnTabDroppedToSplit(TabId dragged, TabId target) override;
+  [[nodiscard]] bool DetachSplitPaneForDrop(TabId tab) override;
   [[nodiscard]] Result<void> ShowSplitChooser();
   [[nodiscard]] Result<void> ShowSplitChooser(SplitLayout layout);
   [[nodiscard]] Result<void> ShowSplitOptions(TabId tab, Rect anchor);
@@ -236,12 +241,13 @@ class Shell final : public ShellViewDelegate {
   void MoveTab(TabId id, std::size_t to_index);
   void RemoveTab(TabId id);
   void SetActiveTab(TabId id);
+  [[nodiscard]] Result<void> SetTabPageColor(TabId id, Color color);
   void SetNav(NavState nav);
   [[nodiscard]] Result<void> SetLoadProgress(const LoadProgressUpdate& update);
   void SetActions(std::vector<Action> actions);
   void SetSuggestions(std::uint32_t request_id,
                       std::vector<Suggestion> suggestions);
-  void ShowMenu(std::uint32_t request_id, const MenuTree& menu);
+  void ShowMenu(std::uint32_t request_id, MenuTree menu);
   void FocusAddress(bool select_all);
   void SetAddressText(std::string text, bool select_all);
   void ToggleDictation();
@@ -331,6 +337,10 @@ class Shell final : public ShellViewDelegate {
   void OnNavCommand(NavCommand command) override;
   void OnWindowCommand(WindowCommand command) override;
   void OnActionInvoked(ActionId action, Rect anchor) override;
+  [[nodiscard]] bool CanMoveExtensionAction() const noexcept override;
+  void OnExtensionActionMoved(ActionId action,
+                              bool pinned,
+                              std::size_t index) override;
   void OnMenuRequested(MenuKind kind,
                        std::uint64_t target,
                        Rect anchor) override;
@@ -349,6 +359,10 @@ class Shell final : public ShellViewDelegate {
                                                     std::uint64_t generation,
                                                     std::size_t index);
   void OnCommandAccepted(Disposition disposition) override;
+  [[nodiscard]] bool CanRemoveSuggestion() const noexcept override;
+  bool OnSuggestionRemoved(std::uint32_t request,
+                           std::uint64_t generation,
+                           std::size_t index) override;
   void OnSuggestionChosen(std::size_t index, Disposition disposition) override;
   void OnCommandBarDismissed() override;
   void OnSidebarRevealChanged(bool revealed) override;
@@ -433,7 +447,7 @@ class Shell final : public ShellViewDelegate {
   std::unique_ptr<ShellView> view_;
 
   std::optional<ShellLayout> last_layout_;
-  std::optional<std::pair<Rect, float>> last_content_bounds_;
+  std::optional<ContentBounds> last_content_bounds_;
   std::optional<std::pair<Rect, float>> last_agent_surface_;
   std::optional<std::pair<Color, Color>> last_background_;
   std::optional<Color> last_pane_outline_;
@@ -450,9 +464,11 @@ class Shell final : public ShellViewDelegate {
   struct MenuAnchor {
     Rect bounds;
     MenuKind kind;
+    std::uint64_t target;
   };
   std::unordered_map<std::uint32_t, MenuAnchor> menu_anchors_;
   std::unordered_map<TabId, std::uint64_t> gesture_tab_renames_;
+  std::unordered_map<TabId, std::uint64_t> menu_tab_renames_;
   std::uint64_t tab_rename_interaction_ = 0;
   std::uint32_t next_menu_request_ = 1;
   std::uint32_t dictation_request_ = 0, next_dictation_request_ = 0;

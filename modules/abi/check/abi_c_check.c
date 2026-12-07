@@ -322,3 +322,21 @@ _Static_assert(offsetof(KrLocalModelsSnapshotV2, struct_size) == 0,
 _Static_assert(offsetof(KrShellUI, set_dictation) >
                    offsetof(KrShellUI, open_launcher),
                "dictation UI tail");
+_Static_assert(KR_LAYOUT_SEAMLESS_TOOLBAR == (1u << 26),
+               "seamless layout flag");
+_Static_assert(KR_WINDOW_CONTENT_ROWS == (1u << 5), "native content rows flag");
+_Static_assert(offsetof(KrBrowser, delete_suggestion_snapshot) >
+                   offsetof(KrBrowser, move_extension_action),
+               "suggestion delete slot is appended");
+_Static_assert(offsetof(KrMenuItem, reorderable_extension) >
+                   offsetof(KrMenuItem, badge_color),
+               "extension tile id is appended");
+_Static_assert(offsetof(KrBrowser, move_extension_action) >
+                   offsetof(KrBrowser, set_content_bounds_with_radii),
+               "extension move slot is appended");
+_Static_assert(offsetof(KrBrowser, set_content_bounds_with_radii) >
+                   offsetof(KrBrowser, answer_glance_prompt),
+               "per-edge bounds tail");
+_Static_assert(offsetof(KrShellUI, set_tab_page_color) >
+                   offsetof(KrShellUI, set_quick_window_info),
+               "tab color tail");

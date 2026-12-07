@@ -3,7 +3,7 @@ if(NOT KR_PLATFORM STREQUAL "windows")
 endif()
 
 # The preview deliberately links only the C contract and mock browser. Loading
-# the shell through its exports exercises the same boundary as Chromium.
+# the shell through its exports exercises the same boundary as the browser host.
 kr_module(preview KIND EXECUTABLE PLATFORM_ONLY WIN32_EXECUTABLE
   DEPENDS kr_abi kr_fixtures)
 get_target_property(KR_SHELL_PUBLIC_INCLUDES kr_shell_common INTERFACE_INCLUDE_DIRECTORIES)

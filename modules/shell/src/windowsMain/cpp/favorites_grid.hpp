@@ -48,15 +48,15 @@ class FavoritesGrid {
   // Returns whether the Essentials changed order or membership.
   bool Render(const ShellViewModel& vm);
   void SetText(UiTextView text);
-  void ClosePreviews();
+  void ClosePreviews(std::uint32_t request = 0);
   void ResetPointerState();
   [[nodiscard]] bool IsPreviewOpen() const;
   void AppendAnchors(std::vector<Anchor>& anchors, bool visible) const;
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
 
   // Sidebar drags. The tab list owns the pointer; the grid says what is under
-  // it and opens a gap where the dragged item would land, as Zen's
-  // #animateVerticalPinnedGridDragOver does.
+  // it and opens a gap where the dragged item would land, with the surrounding tiles
+  // moving aside.
   [[nodiscard]] TabId TileOf(const IInspectable& element) const;
   [[nodiscard]] xaml::FrameworkElement TileElement(TabId id) const;
   [[nodiscard]] xaml::FrameworkElement IconOf(TabId id) const;
@@ -81,6 +81,7 @@ class FavoritesGrid {
     std::unique_ptr<TabHoverCard> preview;
     std::unique_ptr<EssentialAudioBadge> audio;
     bool dimmed = false;
+    bool reflowed = false;
     controls::Image image{nullptr};
     // Created on the tile's first drag. Drags move and hide tiles through it.
     winrt::Microsoft::UI::Composition::Visual visual{nullptr};
@@ -96,6 +97,8 @@ class FavoritesGrid {
   void LayoutRows();
   [[nodiscard]] Point CellOrigin(std::size_t index) const;
   void Settle(bool snap);
+  void AnimateReflow(Tile& tile, Point offset);
+  void StopReflow(Tile& tile);
   [[nodiscard]] const winrt::Microsoft::UI::Composition::Visual& VisualOf(
       Tile& tile);
   void Shift(Tile& tile,
@@ -114,11 +117,13 @@ class FavoritesGrid {
   std::size_t columns_ = 0;
   bool narrow_rail_ = false;
   float row_height_ = kTokens.spacing.favorite_height;
+  float grid_width_ = 0;
   std::uint64_t generation_ = 0;
   bool dragging_ = false;
   bool accepts_tabs_ = false;
   bool motion_ = false;
   winrt::Microsoft::UI::Composition::Vector3KeyFrameAnimation shift_{nullptr};
+  winrt::Microsoft::UI::Composition::Vector3KeyFrameAnimation reflow_{nullptr};
   TabId dragged_;
   std::optional<std::size_t> gap_;
   // Tiles keep their drop positions until the host answers the drop.

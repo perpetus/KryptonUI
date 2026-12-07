@@ -24,7 +24,7 @@ namespace composition = winrt::Microsoft::UI::Composition;
 using std::chrono::milliseconds;
 constexpr auto& kStack = design::kTokens.download_stack;
 
-// Zen's --zen-library-entry-easing: linear(0, .34 12%, .7 24%, .93 38%,
+// Download entry easing: linear(0, .34 12%, .7 24%, .93 38%,
 // 1.03 55%, 1).
 constexpr std::array<std::pair<float, float>, 6> kEntryEasing{{
     {0.0f, 0.0f},
@@ -48,7 +48,7 @@ DownloadStack::DownloadStack(ViewContext& context,
   list_.IsHitTestVisible(false);
   list_.Background(context_.brushes.transparent);
 
-  // The button's badge, lifted to Zen's 14px,-8px spot and scaled to 0.8
+  // The button's badge sits at 14px, -8px and scales to 0.8
   // while downloading. It never takes input.
   button_badge_ = std::make_unique<DownloadBadge>(context_);
   button_badge_->SetCompact(true);
@@ -64,7 +64,7 @@ DownloadStack::DownloadStack(ViewContext& context,
   badge_host_.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   badge_host_.VerticalAlignment(xaml::VerticalAlignment::Center);
   badge_host_.Children().Append(badge_);
-  // Zen's transform-origin is the badge's top left, 14px,-8px from the
+  // Place the transform origin at the badge's top left, 14px, -8px from the
   // button's corner.
   controls::Canvas::SetLeft(
       badge_, kTokens.spacing.button_margin + kStack.button_badge_x);
@@ -507,7 +507,7 @@ void DownloadStack::Animate(bool open, std::size_t already_visible) {
       linear_ = compositor.CreateLinearEasingFunction();
   }
   // The newest entry, nearest the button, leads; each one above follows 12ms
-  // later, like Zen's --zen-library-entry-index.
+  // later, staggered by its stack position.
   std::size_t index = 0;
   for (std::size_t slot = entries_.size(); slot-- > 0;) {
     if (open && slot >= entries_.size() - already_visible)
@@ -547,7 +547,7 @@ void DownloadStack::Animate(bool open, std::size_t already_visible) {
   }
 }
 
-// Zen masks the tab list down to the stack. A compositor inset clip keeps
+// The stack masks the tab list beneath it. A compositor inset clip keeps
 // tab rows from showing through the entries; it follows the stack's height.
 void DownloadStack::UpdateClip() noexcept try {
   if (horizontal_)

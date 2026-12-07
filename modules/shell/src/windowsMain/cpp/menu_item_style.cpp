@@ -5,7 +5,21 @@
 
 #include <string>
 
+#include "icon_view.hpp"
+
 namespace kr::win {
+controls::PathIcon MakeMenuPathIcon(MenuIcon role) {
+  const auto size = kTokens.app_menu.icon_size;
+  controls::PathIcon icon;
+  icon.Width(size);
+  icon.Height(size);
+  icon.IsHitTestVisible(false);
+  if (!role.mirror)
+    icon.FlowDirection(xaml::FlowDirection::LeftToRight);
+  icon.Data(MakeFluentIconGeometry(role.role, size));
+  return icon;
+}
+
 void SetMenuItemResources(const controls::Control& control) {
   const auto& t = kTokens.app_menu;
   control.Padding({t.row_padding_inline, t.row_padding_block,

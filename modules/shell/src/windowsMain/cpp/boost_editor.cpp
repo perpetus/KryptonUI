@@ -255,8 +255,13 @@ void BoostEditor::Build() {
   adjust_ =
       Action(L"", &design::icons::kBoostControls, [this] { ColorSettings(); });
   enabled_ = Action(L"", &design::icons::kBoostDisable, [this] {
-    draft_.color_enabled = !draft_.color_enabled;
-    (void)Send(BoostEdit::kPreview);
+    // Switches the whole Boost: fonts, sizes, Zap, Focus and code included.
+    // Turning it back on also restores colors switched off by older builds.
+    draft_.enabled = !draft_.enabled;
+    if (draft_.enabled && (draft_.palette_set || draft_.background.a() ||
+                           draft_.foreground.a() || draft_.auto_theme))
+      draft_.color_enabled = true;
+    (void)Send(BoostEdit::kPreview, false);
   });
   Accessible(appearance_, winrt::to_hstring(boost_text::kPageAppearance));
   Accessible(adjust_, winrt::to_hstring(boost_text::kTextAndAccentColors));
@@ -856,12 +861,14 @@ void BoostEditor::Appearance() {
     }));
   ShowFlyout(appearance_, content);
 }
-bool BoostEditor::Send(BoostEdit kind) {
+bool BoostEditor::Send(BoostEdit kind, bool enable) {
   if (!requested_ || changing_)
     return false;
-  if (kind == BoostEdit::kPreview)
-    draft_.enabled = true;
   const bool pick = kind == BoostEdit::kZap || kind == BoostEdit::kFocus;
+  // Any other edit, including Zap and Focus, turns a switched-off Boost back
+  // on.
+  if ((kind == BoostEdit::kPreview || pick) && enable)
+    draft_.enabled = true;
   if (pick)
     Close();
   if (!context_.delegate.OnBoostEdited(kind, draft_)) {
@@ -928,12 +935,13 @@ void BoostEditor::Refresh() {
   title_.Text(winrt::to_hstring(draft_.name));
   background_.Background(background_fill_);
   foreground_.Background(foreground_fill_);
-  enabled_.Opacity(draft_.color_enabled ? 1 : .45);
+  enabled_.Opacity(draft_.enabled ? 1 : .45);
   appearance_.Opacity(draft_.invert_colors ? 1 : .45);
   accent_.Opacity(draft_.auto_theme ? 1 : .45);
-  const media::Brush frame = !draft_.color_enabled || draft_.auto_theme
-                                 ? media::Brush(header_fill_)
-                                 : media::Brush(palette_frame_);
+  const media::Brush frame =
+      !draft_.enabled || !draft_.color_enabled || draft_.auto_theme
+          ? media::Brush(header_fill_)
+          : media::Brush(palette_frame_);
   if (palette_.Background() != frame)
     palette_.Background(frame);
   for (std::size_t i = 0; i < font_buttons_.size(); ++i)

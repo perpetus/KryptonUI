@@ -50,6 +50,13 @@ struct Rect {
   friend constexpr bool operator==(const Rect&, const Rect&) = default;
 };
 
+struct ContentBounds {
+  Rect rect;
+  float top_radius = 0;
+  float bottom_radius = 0;
+  friend bool operator==(const ContentBounds&, const ContentBounds&) = default;
+};
+
 }  // namespace kr
 
 template <>

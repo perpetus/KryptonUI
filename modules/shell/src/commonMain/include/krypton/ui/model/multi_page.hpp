@@ -140,7 +140,7 @@ struct GlanceIdentity {
 struct GlanceState {
   GlanceIdentity identity;
   GlancePhase phase = GlancePhase::kClosed;
-  // Retained until Chromium confirms unload. A cancellation clears it.
+  // Retained until the host confirms unload. A cancellation clears it.
   TabId departure;
   bool prompt_due = false;
   Rect prompt_bounds;

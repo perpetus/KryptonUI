@@ -37,7 +37,7 @@ assert len(presets) == 41 and page == 5, (len(presets), page)
 script = (reference / "zen/spaces/ZenGradientGenerator.mjs").read_text()
 wave = re.search(r"#sinePath = `([^`]+)`", script)[1]
 editor = {
-    "$comment": "ZenGradientGenerator.mjs, zen-gradient-generator.css and theme-picker.inc. Source CSS rem units use the native type.size token. Point geometry is normalized against the reference's 358-DIP board.",
+    "$comment": "Workspace theme picker. Point geometry is normalized against the 358-DIP board.",
     "width": 380, "padding": 10, "borderWidth": 1, "radius": 8,
     "boardRadiusInset": 4, "boardDotPitch": 6, "boardDotRadius": 1,
     "boardDotPhase": 1, "schemeTop": 15, "actionBottom": 8,

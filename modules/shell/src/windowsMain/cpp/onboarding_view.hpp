@@ -39,7 +39,7 @@ class OnboardingBackdrop {
 
 // First-run onboarding over this window's real chrome. One client-sized
 // island, created on demand and released after the last frame. Layers, from
-// the bottom: the page (theme, Zen's surface, grain, colour field), the veil
+// the bottom: the page (theme, window surface, grain, colour field), the veil
 // that hides the chrome, the ghost of a layout, the card, and landing flights.
 class OnboardingView {
  public:
@@ -93,7 +93,7 @@ class OnboardingView {
       bloom_batch_, warmup_batch_;
 
   controls::Grid root_{nullptr};
-  // The page area: theme, Zen's surface, grain and the colour field.
+  // The page area: theme, the window surface, grain and the colour field.
   controls::Border page_{nullptr};
   controls::Grid page_layers_{nullptr};
   OnboardingBackdrop page_backdrop_, reveal_;

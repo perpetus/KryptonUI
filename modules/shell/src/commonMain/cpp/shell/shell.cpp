@@ -12,6 +12,7 @@
 #include "krypton/ui/model/url_drop.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/clear_tabs.hpp"
+#include "krypton/ui/presentation/menu_icons.hpp"
 #include "krypton/ui/presentation/multi_page.hpp"
 #include "krypton/ui/presentation/settings.hpp"
 
@@ -209,6 +210,7 @@ void Shell::SetPresented(bool presented) {
   }
   if (view_)
     view_->SetPresented(presented);
+  last_layout_.reset();
   ScheduleRender();
 }
 
@@ -242,6 +244,7 @@ void Shell::MoveTab(TabId id, std::size_t to_index) {
 
 void Shell::RemoveTab(TabId id) {
   gesture_tab_renames_.erase(id);
+  menu_tab_renames_.erase(id);
   // A removal changes both ordering and capture identity. Close rather than
   // allowing a delayed key release to activate a recycled/missing candidate.
   if (store_.ui().tab_switcher.open)
@@ -291,7 +294,7 @@ void Shell::SetSuggestions(std::uint32_t request_id,
   ScheduleRender();
 }
 
-void Shell::ShowMenu(std::uint32_t request_id, const MenuTree& menu) {
+void Shell::ShowMenu(std::uint32_t request_id, MenuTree menu) {
   OnTabSwitcherDismissed();
   if (EnvFlag("KR_UI_MENU_TRACE"))
     Log(LogLevel::kWarning, "menu trace: show request {} menus {} panel {}",
@@ -311,6 +314,7 @@ void Shell::ShowMenu(std::uint32_t request_id, const MenuTree& menu) {
     OnMenuClosed(request_id);
     return;
   }
+  ResolveMenuIcons(menu, it->second.kind, it->second.target);
   view_->ShowMenu(request_id, menu, it->second.bounds, store_.images(),
                   it->second.kind);
 }
@@ -543,6 +547,16 @@ void Shell::OnQuickWindowNoticeDismissed(DownloadId download) {
   if (store_.window().flags.Has(WindowFlag::kQuick))
     browser_.DismissQuickWindowNotice(download);
 }
+bool Shell::CanMoveExtensionAction() const noexcept {
+  return browser_.CanMoveExtensionAction();
+}
+
+void Shell::OnExtensionActionMoved(ActionId action,
+                                   bool pinned,
+                                   std::size_t index) {
+  browser_.MoveExtensionAction(action, pinned, index);
+}
+
 void Shell::OnActionInvoked(ActionId action, Rect anchor) {
   const auto found = std::ranges::find(store_.actions(), action, &Action::id);
   if (found != store_.actions().end() &&
@@ -576,13 +590,18 @@ void Shell::OnMenuRequested(MenuKind kind, std::uint64_t target, Rect anchor) {
   const std::uint32_t request_id = next_menu_request_++;
   if (!next_menu_request_)
     ++next_menu_request_;
-  menu_anchors_[request_id] = {anchor, kind};
+  menu_anchors_[request_id] = {anchor, kind, target};
   browser_.RequestMenu(request_id, kind, target, anchor);
 }
 
 void Shell::OnMenuCommand(std::uint32_t request_id, std::int32_t command_id) {
-  if (menu_anchors_.contains(request_id))
-    browser_.MenuCommand(request_id, command_id);
+  const auto menu = menu_anchors_.find(request_id);
+  if (menu == menu_anchors_.end())
+    return;
+  if (menu->second.kind == MenuKind::kTab)
+    menu_tab_renames_.insert_or_assign(TabId{menu->second.target},
+                                       tab_rename_interaction_);
+  browser_.MenuCommand(request_id, command_id);
 }
 
 void Shell::DismissMenu(std::uint32_t request) {
@@ -971,7 +990,29 @@ ShellLayout Shell::CurrentLayout() const {
       (void)PlaceAgentPanel(layout);
     }
   }
+  const auto tab = store_.active_tab();
+  if (prefs.flags.Has(LayoutFlag::kSeamlessToolbar) &&
+      LayoutOptionAvailable(prefs, LayoutOption::kSeamlessToolbar) &&
+      !layout.quick &&
+      !store_.window().flags.HasAny(WindowFlag::kFullscreen |
+                                    WindowFlag::kTabFullscreen |
+                                    WindowFlag::kContentRows) &&
+      !store_.theme().high_contrast && !store_.theme().incognito &&
+      !store_.onboarding().open && layout.agent_panel.empty() &&
+      browser_.SupportsContentRadii() && !store_.SplitForTab(tab) &&
+      (!store_.multi_page() ||
+       store_.multi_page()->glance.phase == GlancePhase::kClosed)) {
+    JoinToolbarToPage(layout, PageFrameMargin(store_.window().client,
+                                              prefs.flags, design::kTokens));
+  }
   return layout;
+}
+
+Result<void> Shell::SetTabPageColor(TabId id, Color color) {
+  auto result = store_.SetTabPageColor(id, color);
+  if (result && id == store_.active_tab())
+    ScheduleRender();
+  return result;
 }
 
 void Shell::ReportContentBounds(const ShellLayout& layout) {
@@ -990,12 +1031,14 @@ void Shell::ReportContentBounds(const ShellLayout& layout) {
   // Enforcing a new native minimum can synchronously resize the HWND and
   // reenter set_window_state. Do not publish the pre-resize page afterwards.
   const auto effective = metrics_changed ? CurrentLayout() : layout;
-  const auto bounds = std::pair{effective.card, effective.card_radius};
+  const ContentBounds bounds{
+      effective.card, effective.seamless_toolbar ? 0.f : effective.card_radius,
+      effective.card_radius};
   if (last_content_bounds_ && *last_content_bounds_ == bounds)
     return;
   // Cache before calling the host; native size notifications may reenter.
   last_content_bounds_ = bounds;
-  browser_.SetContentBounds(bounds.first, bounds.second);
+  browser_.SetContentBounds(bounds);
 }
 
 void Shell::ReportAgentSurface(const ShellLayout& layout) {
@@ -1024,6 +1067,11 @@ void Shell::ReportAgentSurface(const ShellLayout& layout) {
 void Shell::RenderNow() {
   const auto started = std::chrono::steady_clock::now();
   Flags<Dirty> changed = store_.TakeDirty();
+  if (last_layout_ && changed == Flags<Dirty>{Dirty::kPageColor}) {
+    view_->Render(presenter_.Present(store_, *last_layout_, changed));
+    stats_.Record(std::chrono::steady_clock::now() - started);
+    return;
+  }
   const ShellLayout layout = CurrentLayout();
 
   if (!last_layout_ || *last_layout_ != layout)

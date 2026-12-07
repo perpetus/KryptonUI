@@ -68,24 +68,33 @@ bool SameItem(const MenuItem& previous, const MenuItem& next) {
          previous.command_id == next.command_id;
 }
 
+struct RowRoleIcon {
+  std::optional<MenuIcon> role;
+  PathIcon icon{nullptr};
+
+  void Update(std::optional<MenuIcon> next) {
+    if (role == next)
+      return;
+    role = next;
+    icon = nullptr;
+    if (role) {
+      try {
+        icon = MakeMenuPathIcon(*role);
+      } catch (const winrt::hresult_error&) {
+        // The host glyph or the reserved slot can still be displayed.
+      }
+    }
+  }
+};
+
 template <typename Item>
 void SetIcon(const Item& native,
              const MenuItem& item,
-             const media::ImageSource& bitmap) {
+             const media::ImageSource& bitmap,
+             RowRoleIcon& mapped,
+             bool reserve_icon) {
   const auto current = native.Icon();
-  if (!item.glyph.empty()) {
-    if (const auto icon = current.template try_as<FontIcon>()) {
-      const auto glyph = winrt::to_hstring(item.glyph);
-      if (icon.Glyph() != glyph)
-        icon.Glyph(glyph);
-    } else {
-      FontIcon replacement;
-      replacement.FontFamily(
-          media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-      replacement.Glyph(winrt::to_hstring(item.glyph));
-      native.Icon(replacement);
-    }
-  } else if (bitmap) {
+  if (bitmap && (item.role_icon || item.glyph.empty())) {
     if (const auto icon = current.template try_as<ImageIcon>()) {
       if (icon.Source() != bitmap)
         icon.Source(bitmap);
@@ -93,6 +102,37 @@ void SetIcon(const Item& native,
       ImageIcon replacement;
       replacement.Source(bitmap);
       native.Icon(replacement);
+    }
+    return;
+  }
+  mapped.Update(item.role_icon);
+  if (mapped.icon) {
+    if (current != mapped.icon)
+      native.Icon(mapped.icon);
+    return;
+  }
+  if (!item.glyph.empty()) {
+    const auto glyph = winrt::to_hstring(item.glyph);
+    if (const auto icon = current.template try_as<FontIcon>()) {
+      if (icon.Glyph() != glyph)
+        icon.Glyph(glyph);
+    } else {
+      FontIcon replacement;
+      replacement.FontFamily(
+          media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
+      replacement.Glyph(glyph);
+      native.Icon(replacement);
+    }
+  } else if (reserve_icon) {
+    if (const auto placeholder = current.template try_as<PathIcon>()) {
+      if (placeholder.Data())
+        placeholder.Data(nullptr);
+    } else {
+      PathIcon blank;
+      blank.Width(kTokens.app_menu.icon_size);
+      blank.Height(kTokens.app_menu.icon_size);
+      blank.IsHitTestVisible(false);
+      native.Icon(blank);
     }
   } else if (current) {
     native.Icon(nullptr);
@@ -123,6 +163,8 @@ MenuFlyoutPresenter FindMenuPresenter(const xaml::DependencyObject& root,
 }
 struct MenuPresenter::NativeItem {
   MenuItem item;
+  RowRoleIcon mapped_icon;
+  bool reserve_icon = false;
   MenuFlyoutItemBase element{nullptr};
   std::vector<std::unique_ptr<NativeItem>> children;
   xaml::UIElement::ProcessKeyboardAccelerators_revoker key;
@@ -135,6 +177,15 @@ MenuPresenter::MenuPresenter(HWND parent, ViewContext& context, Task on_closed)
 bool MenuPresenter::IsOpen() const noexcept {
   return menu_open_ || (app_menu_ && app_menu_->IsOpen());
 }
+bool MenuPresenter::IsExtensionDragging() const noexcept {
+  return app_menu_ && app_menu_->IsExtensionDragging();
+}
+
+void MenuPresenter::CancelExtensionDrag() noexcept {
+  if (app_menu_)
+    app_menu_->CancelExtensionDrag();
+}
+
 bool MenuPresenter::OwnsInput() const noexcept {
   return menu_open_ || (app_menu_ && app_menu_->OwnsInput());
 }
@@ -172,6 +223,27 @@ void MenuPresenter::DismissContextMenu(std::uint64_t generation) {
 void MenuPresenter::RefreshImages(const ImageStore* images) {
   if (app_menu_ && app_menu_->IsOpen())
     app_menu_->RefreshImages(images);
+  if (menu_open_) {
+    images_ = images;
+    const MenuImagesScope scope{images_};
+    RefreshNativeImages(menu_rows_);
+  }
+}
+
+void MenuPresenter::RefreshNativeImages(
+    const std::vector<std::unique_ptr<NativeItem>>& rows) {
+  for (const auto& row : rows) {
+    const auto& item = row->item;
+    if (item.icon) {
+      const auto bitmap = Bitmap(item.icon);
+      if (const auto submenu = row->element.try_as<MenuFlyoutSubItem>())
+        SetIcon(submenu, item, bitmap, row->mapped_icon, row->reserve_icon);
+      else if (const auto command = row->element.try_as<MenuFlyoutItem>())
+        SetIcon(command, item, bitmap, row->mapped_icon, row->reserve_icon);
+    }
+    if (!row->children.empty())
+      RefreshNativeImages(row->children);
+  }
 }
 bool MenuPresenter::Contains(Point point) const noexcept try {
   if (app_menu_ && app_menu_->IsOpen())
@@ -204,6 +276,21 @@ MenuPresenter::~MenuPresenter() {
 }
 
 void MenuPresenter::Close(bool release) noexcept {
+  if (release && menu_open_ && menu_) {
+    if (menu_closing_)
+      return;
+    menu_closing_ = true;
+    menu_opened_for_input_ = false;
+    try {
+      // Keep native input ownership until this flyout's Closed event.
+      menu_.Hide();
+      return;
+    } catch (...) {
+      platform::WriteDefaultLog(LogLevel::kWarning,
+                                "Context menu could not close");
+    }
+  }
+  menu_closing_ = false;
   const auto generation = ++menu_generation_;
   const auto request = menu_request_;
   ClearGlassMenus();
@@ -446,6 +533,7 @@ void MenuPresenter::ShowMenu(std::uint32_t request_id,
         if (generation != menu_generation_ || request_id != menu_request_)
           return;
         menu_open_ = false;
+        menu_closing_ = false;
         menu_opened_for_input_ = false;
         ClearGlassMenus();
         context_.delegate.OnMenuClosed(request_id);
@@ -553,8 +641,13 @@ void MenuPresenter::UpdateMenu(
   rows = std::move(next);
   std::uint32_t position = 0;
   std::size_t radio_group = 0;
+  const bool reserve_icon = std::ranges::any_of(rows, [](const auto& row) {
+    const auto& item = row->item;
+    return item.role_icon || item.icon || !item.glyph.empty();
+  });
   for (const auto& row : rows) {
     const auto& item = row->item;
+    row->reserve_icon = reserve_icon;
     // Insertions and removals touch only the changed row. Surviving elements
     // stay parented, retaining pointer presses, focus and open submenus.
     if (position == output.Size() || output.GetAt(position) != row->element) {
@@ -568,7 +661,7 @@ void MenuPresenter::UpdateMenu(
       ++radio_group;
     } else if (kind == NativeRow::kSubmenu) {
       const auto submenu = row->element.as<MenuFlyoutSubItem>();
-      SetSubmenu(submenu, item);
+      SetSubmenu(submenu, *row);
       UpdateMenu(tree, static_cast<std::size_t>(item.submenu), submenu.Items(),
                  row->children, request_id, depth + 1);
     } else {
@@ -579,7 +672,7 @@ void MenuPresenter::UpdateMenu(
         if (radio.GroupName() != group)
           radio.GroupName(group);
       }
-      SetItem(native, item);
+      SetItem(native, *row);
     }
     ++position;
   }
@@ -588,7 +681,8 @@ void MenuPresenter::UpdateMenu(
 }
 
 void MenuPresenter::SetSubmenu(const MenuFlyoutSubItem& submenu,
-                               const MenuItem& item) {
+                               NativeItem& row) {
+  const auto& item = row.item;
   const auto label = winrt::to_hstring(item.label);
   if (submenu.Text() != label)
     submenu.Text(label);
@@ -597,7 +691,7 @@ void MenuPresenter::SetSubmenu(const MenuFlyoutSubItem& submenu,
     submenu.AccessKey(access);
   if (submenu.IsEnabled() != item.enabled)
     submenu.IsEnabled(item.enabled);
-  UpdateIcon(submenu, item);
+  SetIcon(submenu, item, Bitmap(item.icon), row.mapped_icon, row.reserve_icon);
   const auto shortcut =
       winrt::to_hstring(MenuShortcutLabel(item.accelerator, shortcut_symbols_));
   if (winrt::unbox_value_or<winrt::hstring>(submenu.Tag(), L"") != shortcut)
@@ -609,8 +703,8 @@ void MenuPresenter::SetSubmenu(const MenuFlyoutSubItem& submenu,
                                                               accelerator);
 }
 
-void MenuPresenter::SetItem(const MenuFlyoutItem& native,
-                            const MenuItem& item) {
+void MenuPresenter::SetItem(const MenuFlyoutItem& native, NativeItem& row) {
+  const auto& item = row.item;
   const auto label = winrt::to_hstring(item.label);
   if (native.Text() != label)
     native.Text(label);
@@ -632,17 +726,7 @@ void MenuPresenter::SetItem(const MenuFlyoutItem& native,
   if (const auto toggle = native.try_as<ToggleMenuFlyoutItem>();
       toggle && toggle.IsChecked() != item.checked)
     toggle.IsChecked(item.checked);
-  UpdateIcon(native, item);
-}
-
-void MenuPresenter::UpdateIcon(const MenuFlyoutItem& native,
-                               const MenuItem& item) {
-  SetIcon(native, item, item.glyph.empty() ? Bitmap(item.icon) : nullptr);
-}
-
-void MenuPresenter::UpdateIcon(const MenuFlyoutSubItem& native,
-                               const MenuItem& item) {
-  SetIcon(native, item, item.glyph.empty() ? Bitmap(item.icon) : nullptr);
+  SetIcon(native, item, Bitmap(item.icon), row.mapped_icon, row.reserve_icon);
 }
 
 void MenuPresenter::StyleItem(const controls::Control& item, bool submenu) {

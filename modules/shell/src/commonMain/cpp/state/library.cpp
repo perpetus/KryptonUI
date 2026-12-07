@@ -156,7 +156,7 @@ void LibraryState::Open(std::optional<LibrarySection> requested) {
       !Hidden(*requested))
     section = *requested;
   if (Hidden(section)) {
-    // Zen falls back to history, the one section every window has.
+    // Fall back to history, the one section every window has.
     section = LibrarySection::kHistory;
     for (std::size_t index = 0; Hidden(section) && index < kLibrarySectionCount;
          ++index)

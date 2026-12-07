@@ -1,5 +1,5 @@
 // Menu structure follows the supplied app-menu image and the checked-in
-// zen-panels/popups.inc, site-data.inc and ZenLibrary.mjs sections.
+// Fixtures use the same menu sections as Krypton's native panel.
 #include <algorithm>
 #include <array>
 #include <format>
@@ -387,8 +387,14 @@ bool MockBrowser::ShowChromeMenu(std::uint32_t request,
     auto blocker = Item(C::kExtensionBlocker, "uBlock Origin", "\uEA18");
     blocker.badge = Text("12");
     blocker.badge_color = design::kTokens.site_data_menu.badge_background;
+    blocker.reorderable_extension = 2002;
+    auto bookmarks = Item(C::kBookmarks, "Bookmarks", "\uE8A4");
+    bookmarks.reorderable_extension = 2003;
     menus[kSiteExtensions] = {
-        blocker, Item(C::kGetExtensions, "Get Extensions", "\uE710")};
+        blocker, bookmarks,
+        Item(C::kGetExtensions, "Get Extensions", "\uE710")};
+    if (reverse_menu_extensions_)
+      std::swap(menus[kSiteExtensions][0], menus[kSiteExtensions][1]);
     manage_metadata.struct_size = sizeof(manage_metadata);
     manage_metadata.flags = KR_MENU_META_VISIBLE;
     manage_metadata.accessible_name = Text("Manage Extensions");

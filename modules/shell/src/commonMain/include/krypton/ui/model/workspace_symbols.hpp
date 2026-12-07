@@ -10,7 +10,7 @@ struct WorkspaceSymbol {
   std::string_view value, label;
   bool icon;
 };
-// Zen's picker separates simple icons from emoji. Fluent symbols are stored as
+// The workspace picker separates simple icons from emoji. Fluent symbols are stored as
 // ordinary UTF-8 glyphs, preserving the existing workspace/profile contract.
 extern const std::span<const WorkspaceSymbol> kWorkspaceSymbols;
 

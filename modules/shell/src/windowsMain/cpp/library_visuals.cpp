@@ -167,7 +167,7 @@ DownloadBadge::DownloadBadge(ViewContext& context) : context_(context) {
 
 void DownloadBadge::SetCompact(bool compact) {
   compact_ = compact;
-  // Badges centre on Zen's 8px start margin plus half of the 20px badge; the
+  // Badges centre on the 8px start margin plus half of the 20px badge; the
   // pending one sits 2px further left. The collapsed rail centres them.
   const double centre = kStack.badge_margin_start + kStack.badge_size / 2;
   const auto place = [&](const xaml::FrameworkElement& part, double shift) {

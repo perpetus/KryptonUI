@@ -1,8 +1,8 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Shapes and transitions adapted from Zen's ZenFolder.mjs and
-// zen-folder-icon.inc.css in reference/desktop/src/zen/folders/.
+// The retained folder layers animate when expanded or collapsed.
+// Live folders keep the same shape beneath their provider mark.
 #include "folder_icon.hpp"
 
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
@@ -129,7 +129,7 @@ void FolderIcon::Update(bool open,
                         const NativeMotion& motion,
                         bool animate,
                         unsigned live_kind) {
-  // Zen keeps its animated folder layers; provider artwork is an 11px emblem
+  // Keep the animated folder layers; provider artwork is an 11px emblem
   // on the front, sharing the existing open/close and active-dots animations.
   const auto provider =
       !glyph.empty() || !live_kind                                ? 0u

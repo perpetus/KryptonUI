@@ -19,6 +19,11 @@
 namespace kr::win {
 namespace {
 constexpr wchar_t kNonRudeWindowProperty[] = L"NonRudeHWND";
+thread_local std::vector<std::pair<HWND, NativeTitleBar*>> title_bars;
+using winrt::Microsoft::UI::Input::NonClientRegionKind;
+constexpr std::array kButtonRegions{NonClientRegionKind::Minimize,
+                                    NonClientRegionKind::Maximize,
+                                    NonClientRegionKind::Close};
 }  // namespace
 
 namespace windowing = winrt::Microsoft::UI::Windowing;
@@ -89,6 +94,7 @@ Result<void> NativeTitleBar::Initialize(HWND parent,
     AllowHostFullscreen();
     PublishMetrics();
     PassInputThrough();
+    title_bars.emplace_back(parent_, this);
     return {};
   } catch (const winrt::hresult_error&) {
     Reset();
@@ -137,7 +143,30 @@ NativeTitleBar::~NativeTitleBar() {
   Reset();
 }
 
+NativeTitleBar* NativeTitleBar::ForWindow(HWND parent) noexcept {
+  for (const auto& [window, title_bar] : title_bars)
+    if (window == parent)
+      return title_bar;
+  return nullptr;
+}
+
+void NativeTitleBar::SetJoinedOwner(void* context,
+                                    PointerChanged refresh) noexcept {
+  joined_owner_ = context;
+  joined_refresh_ = refresh;
+}
+
+void NativeTitleBar::ClearJoinedOwner(void* context) noexcept {
+  if (joined_owner_ != context)
+    return;
+  joined_owner_ = nullptr;
+  joined_refresh_ = nullptr;
+  SetCaptionRegions({}, {});
+}
+
 void NativeTitleBar::Reset() noexcept {
+  std::erase_if(title_bars,
+                [this](const auto& item) { return item.second == this; });
   std::erase_if(current_metrics,
                 [this](const auto& entry) { return entry.first == parent_; });
   lifetime_.reset();
@@ -149,6 +178,9 @@ void NativeTitleBar::Reset() noexcept {
       input_.ClearRegionRects(NonClientRegionKind::Passthrough);
       if (!applied_caption_.empty())
         input_.ClearRegionRects(NonClientRegionKind::Caption);
+      for (std::size_t i = 0; i < kButtonRegions.size(); ++i)
+        if (!applied_buttons_[i].empty())
+          input_.ClearRegionRects(kButtonRegions[i]);
     }
     if (bar_ && IsWindow(parent_)) {
       bar_.PreferredHeightOption(previous_height_);
@@ -173,6 +205,11 @@ void NativeTitleBar::Reset() noexcept {
   standard_metrics_ = {};
   measured_ = false;
   caption_regions_.clear();
+  button_regions_ = {};
+  for (auto& region : applied_buttons_)
+    region.clear();
+  joined_owner_ = nullptr;
+  joined_refresh_ = nullptr;
   passthrough_regions_.clear();
   applied_caption_.clear();
   applied_passthrough_.clear();
@@ -187,10 +224,10 @@ void NativeTitleBar::Reset() noexcept {
 
 void NativeTitleBar::AllowHostFullscreen() noexcept {
   // AppWindow's overlapped presenter marks its HWND NonRudeHWND, keeping the
-  // taskbar above even a correctly sized Chromium fullscreen window. We borrow
+  // taskbar above even a correctly sized fullscreen browser window. We borrow
   // AppWindow only for caption controls; the host owns presentation and taskbar
   // policy. Preserve the SDK's marker for detach without changing presenters,
-  // window styles, bounds, activation, or Chromium's background-fullscreen
+  // window styles, bounds, activation, or the host's background-fullscreen
   // hack.
   if (const auto marker = RemovePropW(parent_, kNonRudeWindowProperty);
       marker && !non_rude_marker_)
@@ -303,14 +340,24 @@ void NativeTitleBar::ObserveCaptionInput(
   if (!input_)
     return;
   const std::weak_ptr<int> weak = lifetime_;
-  const auto pointer = [weak, context, pointer_changed](auto&&, auto&&) {
-    if (!weak.expired())
+  const auto pointer = [this, weak, context, pointer_changed](auto&&, auto&&) {
+    if (weak.expired())
+      return;
+    if (joined_refresh_)
+      joined_refresh_(joined_owner_);
+    else
       pointer_changed(context);
   };
   caption_input_ = input_;
   pointer_entered_ = caption_input_.PointerEntered(pointer);
   pointer_exited_ = caption_input_.PointerExited(pointer);
   pointer_moved_ = caption_input_.PointerMoved(pointer);
+  const auto button = [this, weak](auto&&, auto&&) {
+    if (!weak.expired() && joined_refresh_)
+      joined_refresh_(joined_owner_);
+  };
+  pointer_pressed_ = caption_input_.PointerPressed(button);
+  pointer_released_ = caption_input_.PointerReleased(button);
   if (caption_input_.try_as<
           winrt::Microsoft::UI::Input::IInputNonClientPointerSource2>()) {
     entered_move_size_ = caption_input_.EnteredMoveSize(
@@ -341,6 +388,10 @@ void NativeTitleBar::RevokeCaptionInput() noexcept {
       source.PointerExited(pointer_exited_);
     if (pointer_moved_)
       source.PointerMoved(pointer_moved_);
+    if (pointer_pressed_)
+      source.PointerPressed(pointer_pressed_);
+    if (pointer_released_)
+      source.PointerReleased(pointer_released_);
     if (entered_move_size_)
       source.EnteredMoveSize(entered_move_size_);
     if (exited_move_size_)
@@ -348,19 +399,21 @@ void NativeTitleBar::RevokeCaptionInput() noexcept {
   } catch (...) {
     // A destroyed frame has already released its non-client input source.
   }
-  pointer_entered_ = pointer_exited_ = pointer_moved_ = entered_move_size_ =
-      exited_move_size_ = {};
+  pointer_entered_ = pointer_exited_ = pointer_moved_ = pointer_pressed_ =
+      pointer_released_ = entered_move_size_ = exited_move_size_ = {};
 }
 
 NativeTitleBar::RegionUpdate NativeTitleBar::SetCaptionRegions(
     std::span<const Rect> caption,
-    std::span<const Rect> passthrough) noexcept try {
+    std::span<const Rect> passthrough,
+    const CaptionTargets& buttons) noexcept try {
   if (!input_)
     return RegionUpdate::kUnchanged;
   if (!std::ranges::equal(caption, caption_regions_))
     caption_regions_.assign(caption.begin(), caption.end());
   if (!std::ranges::equal(passthrough, passthrough_regions_))
     passthrough_regions_.assign(passthrough.begin(), passthrough.end());
+  button_regions_ = buttons;
   return ApplyInputRegions();
 } catch (...) {
   return RegionUpdate::kUnchanged;
@@ -413,6 +466,8 @@ NativeTitleBar::RegionUpdate NativeTitleBar::ApplyInputRegions(
   const auto pass =
       passthrough_partition_.Update(passthrough_bounds_, caption_regions_);
   apply(NonClientRegionKind::Passthrough, pass, applied_passthrough_);
+  for (std::size_t i = 0; i < kButtonRegions.size(); ++i)
+    apply(kButtonRegions[i], button_regions_[i], applied_buttons_[i]);
   if (!apply(NonClientRegionKind::Caption, caption_regions_, applied_caption_))
     return RegionUpdate::kUnchanged;
   return applied_caption_.empty() ? RegionUpdate::kCleared : RegionUpdate::kSet;

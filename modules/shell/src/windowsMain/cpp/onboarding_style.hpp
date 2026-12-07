@@ -33,7 +33,7 @@ struct OnboardingStyle {
                                                  bool strong = false,
                                                  bool secondary = false);
 
-// Zen's .zen-big-accent-button: primary uses the accent fill, the others the
+// Primary buttons use the accent fill. Other buttons use the
 // accent text. Hover grows it slightly unless motion is off.
 struct OnboardingButton {
   controls::Button control;
@@ -49,7 +49,7 @@ struct OnboardingButton {
     bool primary,
     Task action);
 
-// A selectable card: a radio button filling Zen's option card, with an
+// A selectable card: a radio button filling the option card, with an
 // optional icon or illustration and a secondary line.
 struct OnboardingChoice {
   controls::Border frame;
@@ -81,7 +81,7 @@ struct OnboardingChoiceOptions {
     std::uint64_t id,
     OnboardingChoiceOptions options,
     std::move_only_function<void(std::uint64_t)> chosen);
-// Checks the card and paints Zen's checked accent, without notifying.
+// Checks the card and paints the checked accent, without notifying.
 void SelectOnboardingChoice(OnboardingChoice& choice,
                             const OnboardingStyle& style,
                             bool selected);

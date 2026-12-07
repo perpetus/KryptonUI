@@ -42,7 +42,13 @@ struct ShellLayout {
   bool sidebar_icon_only = false;
   bool narrow_sidebar_rail = false;
 
+  float sidebar_tabs_outset = 0;
+  float sidebar_page_row_inset = -1;
   Rect toolbar;
+  bool seamless_toolbar = false;
+  bool joined_captions = false;
+  Rect seamless_band;
+  Rect toolbar_controls;
   Rect toolbar_island;
   Rect toolbar_hover;
   bool toolbar_visible = false;
@@ -144,6 +150,9 @@ inline constexpr float kMinCardWidth =
     const LayoutPrefs& prefs,
     bool sidebar_revealed,
     const design::Tokens& tokens = design::kTokens);
+
+// Places the toolbar inside the outer frame and joins it to the page card.
+void JoinToolbarToPage(ShellLayout& layout, float frame_margin) noexcept;
 
 // Docks the Agent panel beside the page. The card keeps its minimum width; a
 // window too narrow for both leaves the layout unchanged and returns false.

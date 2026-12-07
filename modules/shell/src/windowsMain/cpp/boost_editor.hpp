@@ -30,7 +30,8 @@ class BoostEditor {
   void Build();
   void Open();
   void QueueHide(std::uint64_t generation) noexcept;
-  bool Send(BoostEdit kind);
+  // enable = false keeps draft_.enabled, for the Boost's own on/off switch.
+  bool Send(BoostEdit kind, bool enable = true);
   controls::Button Action(std::wstring_view label,
                           const design::icons::Icon* icon,
                           std::move_only_function<void()> action);

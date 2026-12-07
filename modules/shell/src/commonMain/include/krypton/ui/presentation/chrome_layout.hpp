@@ -7,6 +7,18 @@
 #include "krypton/ui/model/model.hpp"
 
 namespace kr {
+struct SeamlessToolbarPalette {
+  bool dark;
+  Color ink;
+  Color field;
+  Color hover;
+  Color pressed;
+  friend bool operator==(const SeamlessToolbarPalette&,
+                         const SeamlessToolbarPalette&) = default;
+};
+
+[[nodiscard]] SeamlessToolbarPalette PageToolbarPalette(Color page) noexcept;
+
 // Reserve a native button target for the input and one for site information.
 // The remaining actions overflow into the host's unified site-data menu.
 [[nodiscard]] inline std::size_t AddressActionCapacity(

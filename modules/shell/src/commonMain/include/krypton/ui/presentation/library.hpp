@@ -64,19 +64,19 @@ struct LibraryRowVm {
   bool active = false, video = false, file = false, enabled = false;
 };
 
-// Theme-derived colors, following Zen's color-mix() rules on the primary
+// Theme-derived colors, mixed from the active Space's primary
 // (workspace) color.
 struct LibraryPaletteVm {
-  Color accent;       // .zen-big-accent-button.primary background
+  Color accent;       // primary action background
   Color accent_text;  // white
-  Color card;         // --zen-sidebar-notification-bg
+  Color card;         // card background
   Color card_outline;
   Color badge;        // pending download badge fill
   Color badge_track;  // pending download badge border and ring track
   Color progress;     // media progress and thumb
   Color opt_in;
   Color opt_in_border;
-  Color icon;       // --zen-accent-button-color: sprite strokes
+  Color icon;       // sprite strokes
   Color icon_fill;  // active sprite fills
   // currentColor mixes: tiles, tiles on hover, rail tabs on hover, active.
   Color pill, pill_hover, tab_hover, tab_active;
@@ -85,7 +85,7 @@ struct LibraryPaletteVm {
 struct LibraryVm {
   bool open = false;
   LibrarySection section = LibrarySection::kHistory;
-  std::span<const LibrarySection> sections;  // rail, in Zen's order
+  std::span<const LibrarySection> sections;  // sidebar rail order
   std::span<const DownloadVm> stack;         // newest four, oldest first
   bool downloading = false;                  // the newest download is pending
   float download_progress = 0;
@@ -104,12 +104,12 @@ struct LibraryVm {
 };
 
 [[nodiscard]] UiText LibrarySectionText(LibrarySection section) noexcept;
-// Zen's .zen-big-accent-button: the primary color with its OKLCH lightness
+// Primary action: the primary color with its OKLCH lightness
 // clamped for the scheme.
 [[nodiscard]] Color AccentButtonColor(Color primary, bool dark) noexcept;
 // The same color with its OKLCH lightness clamped to [low, high].
 [[nodiscard]] Color ClampLightness(Color color, float low, float high) noexcept;
-// Zen's formatSecondsToTime: m:ss, or h:mm:ss from an hour.
+// Elapsed time: m:ss, or h:mm:ss from an hour.
 [[nodiscard]] std::string FormatMediaTime(double seconds);
 
 // Which Store domains changed since the last render.

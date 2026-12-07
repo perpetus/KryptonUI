@@ -27,9 +27,9 @@ bool ValidBoost(const BoostDraft& value) noexcept {
          value.zapped.find_first_of("{}") == std::string::npos &&
          value.focused.find_first_of("{}") == std::string::npos;
 }
+// Compiled whether or not the Boost is on: the host applies it only while
+// enabled, and keeps it so the Library switch can turn the Boost back on.
 std::string BoostCss(const BoostDraft& value) {
-  if (!value.enabled)
-    return {};
   std::string css = value.css;
   if (value.appearance)
     css += std::format("\n:root{{color-scheme:{} !important;}}",

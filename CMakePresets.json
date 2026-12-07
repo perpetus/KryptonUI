@@ -34,7 +34,7 @@
     },
     {
       "name": "release-max",
-      "displayName": "Windows Release Max (Chromium Clang, ThinLTO)",
+      "displayName": "Windows Release Max (Host Clang, ThinLTO)",
       "description": "Production UI only, using the compiler from the prepared sibling Krypton tree.",
       "inherits": "windows-clang",
       "cacheVariables": {

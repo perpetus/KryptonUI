@@ -1611,7 +1611,7 @@ class Preview {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   try {
-    // Chromium supplies an STA UI thread before loading the module; the
+    // The browser host supplies an STA UI thread before loading the module; the
     // standalone host must establish the same apartment before bootstrap.
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     auto options = kr::preview::ParseOptions();

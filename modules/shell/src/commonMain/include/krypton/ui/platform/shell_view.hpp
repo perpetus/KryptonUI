@@ -137,6 +137,12 @@ class ShellViewDelegate {
     return std::nullopt;
   }
   virtual void OnSplitPaneActivated(TabId tab) { OnTabActivated(tab); }
+  virtual void OnSplitPaneClosed(TabId tab) { OnTabClosed(tab); }
+  [[nodiscard]] virtual SplitDrop SplitDropAt(TabId, TabId) const {
+    return SplitDrop::kReorder;
+  }
+  virtual void OnTabDroppedToSplit(TabId, TabId) {}
+  [[nodiscard]] virtual bool DetachSplitPaneForDrop(TabId) { return false; }
   [[nodiscard]] virtual bool OnSplitSelectionChanged(
       std::span<const TabId> tabs) {
     (void)tabs;
@@ -182,6 +188,10 @@ class ShellViewDelegate {
   virtual void OnNavCommand(NavCommand command) = 0;
   virtual void OnWindowCommand(WindowCommand command) = 0;
   virtual void OnActionInvoked(ActionId action, Rect anchor) = 0;
+  [[nodiscard]] virtual bool CanMoveExtensionAction() const noexcept {
+    return false;
+  }
+  virtual void OnExtensionActionMoved(ActionId, bool, std::size_t) {}
   virtual void OnMenuRequested(MenuKind kind,
                                std::uint64_t target,
                                Rect anchor) = 0;
@@ -200,6 +210,12 @@ class ShellViewDelegate {
   virtual bool OnAddressKey(AddressKey key,
                             Flags<AddressModifier> modifiers) = 0;
   virtual void OnCommandAccepted(Disposition disposition) = 0;
+  [[nodiscard]] virtual bool CanRemoveSuggestion() const noexcept {
+    return false;
+  }
+  virtual bool OnSuggestionRemoved(std::uint32_t, std::uint64_t, std::size_t) {
+    return false;
+  }
   virtual void OnSuggestionChosen(std::size_t index,
                                   Disposition disposition) = 0;
   virtual void OnCommandBarDismissed() = 0;
@@ -290,6 +306,8 @@ class ShellView {
     kOpened,
     kAwaitingRelease,
     kReleased,
+    kWaitingForMenuClose,
+    kMenuClosed,
     kGestureCanceled
   };
   virtual void TraceTabRename(TabRenameTrace) {}

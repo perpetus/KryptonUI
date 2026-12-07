@@ -1,5 +1,5 @@
 # MockBrowser: a fake host that talks to the UI module only through abi.h,
-# exactly like Chromium will. Used by the preview app.
+# like the browser host does. Used by the preview app.
 kr_module(fixtures KIND STATIC COMMON_ONLY DEPENDS kr_abi)
 if(KR_BUILD_TESTS)
   # The fixture itself remains ABI-only; protocol integration tests use the

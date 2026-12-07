@@ -16,6 +16,7 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/browser_tools.hpp"
 #include "krypton/ui/presentation/menu_shortcut.hpp"
+#include "menu_item_style.hpp"
 #include "native_input.hpp"
 
 namespace kr::win {
@@ -144,6 +145,7 @@ void AppMenuPresenter::Close(bool release) noexcept {
     return;
   const auto generation = ++generation_;
   const auto request = request_;
+  CancelExtensionDrag();
   // Own input until WinUI finishes restoring popup focus and the island
   // has hidden. Closing the popup can synchronously invoke the focus hook.
   closing_ = open_;
@@ -199,6 +201,34 @@ void AppMenuPresenter::Separator() {
   line.Margin({t.separator_margin_inline, t.separator_margin_block,
                t.separator_margin_inline, t.separator_margin_block});
   content_.Children().Append(line);
+}
+
+controls::PathIcon AppMenuPresenter::RoleIcon(const MenuItem& item) {
+  if (!item.role_icon)
+    return nullptr;
+  try {
+    auto icon = MakeMenuPathIcon(*item.role_icon);
+    icon.Foreground(item.enabled ? context_.brushes.text
+                                 : context_.brushes.menu_disabled);
+    return icon;
+  } catch (const winrt::hresult_error&) {
+    return nullptr;
+  }
+}
+
+void AppMenuPresenter::UpdateCommandIcon(NativeButton& button,
+                                         const MenuItem& item) {
+  const auto entry =
+      std::ranges::find(command_images_, &button, &CommandImage::button);
+  if (entry == command_images_.end())
+    return;
+  entry->id = item.icon;
+  if (entry->fallback) {
+    const auto& ink =
+        item.enabled ? context_.brushes.text : context_.brushes.menu_disabled;
+    if (entry->fallback.Foreground() != ink)
+      entry->fallback.Foreground(ink);
+  }
 }
 
 Button AppMenuPresenter::Command(const MenuItem& item,
@@ -265,7 +295,7 @@ Button AppMenuPresenter::Command(const MenuItem& item,
   button.IsEnabled(item.enabled && item.type != MenuItemType::kTitle);
   if (!item.IsVisible())
     button.Visibility(xaml::Visibility::Collapsed);
-  button.Opacity(item.enabled ? 1 : t.disabled_opacity);
+  button.Opacity(item.enabled || item.role_icon ? 1 : t.disabled_opacity);
   xaml::Automation::AutomationProperties::SetAcceleratorKey(
       button, winrt::to_hstring(item.accelerator));
   if (!item.accelerator.empty()) {
@@ -290,6 +320,19 @@ Button AppMenuPresenter::Command(const MenuItem& item,
   const auto icon = [&]() -> xaml::UIElement {
     if (tile_icon)
       return tile_icon;
+    if (const auto mapped = RoleIcon(item)) {
+      Grid slot;
+      slot.Width(t.icon_size);
+      slot.Height(t.icon_size);
+      slot.IsHitTestVisible(false);
+      controls::Image image;
+      image.Stretch(media::Stretch::Uniform);
+      image.Visibility(xaml::Visibility::Collapsed);
+      slot.Children().Append(mapped);
+      slot.Children().Append(image);
+      command_images_.push_back({native.get(), item.icon, image, mapped});
+      return slot;
+    }
     if (has_glyph) {
       auto glyph = Glyph(glyph_text, t.icon_size);
       glyph.Foreground(context_.brushes.text);
@@ -313,7 +356,9 @@ Button AppMenuPresenter::Command(const MenuItem& item,
     auto label = Label(winrt::to_hstring(item.label), kTokens.type.size_small);
     native->label = label;
     live.label = label;
-    label.Foreground(context_.brushes.text);
+    label.Foreground(!item.enabled && item.role_icon
+                         ? context_.brushes.menu_disabled
+                         : context_.brushes.text);
     if (app_) {
       label.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
       label.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -326,7 +371,15 @@ Button AppMenuPresenter::Command(const MenuItem& item,
     button.HorizontalContentAlignment(xaml::HorizontalAlignment::Center);
     // Compact content is parented directly to the button. A XAML element
     // cannot also belong to the ordinary row's child collection.
-    const xaml::UIElement value = icon ? icon : make_label();
+    xaml::UIElement value = icon ? icon : make_label();
+    if (item.role_icon && icon && !item.label.empty()) {
+      StackPanel labelled;
+      labelled.Orientation(Orientation::Horizontal);
+      labelled.Spacing(t.icon_gap);
+      labelled.Children().Append(icon);
+      labelled.Children().Append(make_label());
+      value = labelled;
+    }
     if (item.checked) {
       Grid selected;
       AddColumn(selected, 1, xaml::GridUnitType::Star);
@@ -471,7 +524,18 @@ void AppMenuPresenter::Row(const MenuItem& item) {
                     kTokens.app_menu.row_margin_inline, tr.caption_gap_after});
     xaml::Automation::AutomationProperties::SetAccessibilityView(
         caption, xaml::Automation::Peers::AccessibilityView::Raw);
-    content_.Children().Append(caption);
+    if (const auto icon = RoleIcon(item)) {
+      StackPanel caption_row;
+      caption_row.Orientation(Orientation::Horizontal);
+      caption_row.Spacing(kTokens.app_menu.icon_gap);
+      caption_row.Margin(caption.Margin());
+      caption.Margin({});
+      caption_row.Children().Append(icon);
+      caption_row.Children().Append(caption);
+      content_.Children().Append(caption_row);
+    } else {
+      content_.Children().Append(caption);
+    }
     return;
   }
   auto button = Command(item);
@@ -526,8 +590,13 @@ void AppMenuPresenter::Controls(const MenuItem& item) {
     heading.ColumnSpacing(t.icon_gap);
     AddColumn(heading, t.icon_size, xaml::GridUnitType::Pixel);
     AddColumn(heading, 1, xaml::GridUnitType::Star);
-    const auto icon = Glyph(winrt::to_hstring(t.zoom_glyph), t.icon_size);
-    icon.Foreground(context_.brushes.text);
+    const auto mapped = RoleIcon(item);
+    const auto icon = mapped
+                          ? xaml::UIElement(mapped)
+                          : xaml::UIElement(Glyph(
+                                winrt::to_hstring(t.zoom_glyph), t.icon_size));
+    if (!mapped)
+      icon.as<TextBlock>().Foreground(context_.brushes.text);
     xaml::Automation::AutomationProperties::SetAccessibilityView(
         icon, xaml::Automation::Peers::AccessibilityView::Raw);
     heading.Children().Append(icon);
@@ -620,6 +689,17 @@ void AppMenuPresenter::Controls(const MenuItem& item) {
     button.Margin(UniformThickness(0));
     row.Children().Append(button);
     first_control = 1;
+  } else if (const auto icon = RoleIcon(item)) {
+    Grid heading;
+    AddColumn(heading, t.icon_size, xaml::GridUnitType::Pixel);
+    AddColumn(heading, 1, xaml::GridUnitType::Star);
+    heading.ColumnSpacing(t.icon_gap);
+    heading.Margin({t.row_padding_inline, 0, t.row_padding_inline, 0});
+    label.Margin({});
+    Grid::SetColumn(label, 1);
+    heading.Children().Append(icon);
+    heading.Children().Append(label);
+    row.Children().Append(heading);
   } else {
     row.Children().Append(label);
   }
@@ -665,6 +745,11 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
     AddColumn(grid, t.tile_width, xaml::GridUnitType::Pixel);
   int index = 0;
   const auto menu = static_cast<std::size_t>(item.submenu);
+  const bool reorderable =
+      context_.delegate.CanMoveExtensionAction() &&
+      std::ranges::any_of(tree_.menus[menu], [](const MenuItem& child) {
+        return child.reorderable_extension && child.IsVisible();
+      });
   for (const auto& child : tree_.menus[menu]) {
     if (!child.IsVisible())
       continue;
@@ -754,6 +839,47 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
       tile.Children().Append(badge);
       button.Content(tile);
     }
+    if (reorderable && child.reorderable_extension) {
+      const auto id = child.reorderable_extension;
+      button.AllowFocusOnInteraction(false);
+      extension_tiles_.push_back({id, button});
+      auto& native = *buttons_.back();
+      if (child.submenu >= 0) {
+        const auto current = [this, id, menu]() -> const MenuItem* {
+          const auto& rows = tree_.menus[menu];
+          const auto found =
+              std::ranges::find(rows, id, &MenuItem::reorderable_extension);
+          return found == rows.end() ? nullptr : &*found;
+        };
+        native.click.revoke();
+        native.click = button.Click(winrt::auto_revoke, [this, current](
+                                                            auto&&, auto&&) {
+          const auto* tile = current();
+          if (!tile || tile->submenu < 0 ||
+              static_cast<std::size_t>(tile->submenu) >= tree_.menus.size())
+            return;
+          const auto& commands = tree_.menus[tile->submenu];
+          if (commands.empty() || !commands.front().enabled)
+            return;
+          const auto request = request_;
+          context_.delegate.OnMenuCommand(request, commands.front().command_id);
+          if (open_ && request_ == request)
+            Close();
+        });
+        native.right_tapped.revoke();
+        native.right_tapped = button.RightTapped(
+            winrt::auto_revoke,
+            [this, current](
+                auto&&, const xaml::Input::RightTappedRoutedEventArgs& args) {
+              args.Handled(true);
+              if (const auto* tile = current(); tile && tile->submenu >= 0)
+                Navigate(
+                    static_cast<std::size_t>(tile->submenu),
+                    winrt::to_hstring(tile->label),
+                    tile->metadata ? tile->metadata->source_command_id : 0);
+            });
+      }
+    }
     Grid::SetColumn(button, index % columns);
     Grid::SetRow(button, index / columns);
     grid.Children().Append(button);
@@ -761,6 +887,13 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
   }
   if (index)
     content_.Children().Append(grid);
+  if (reorderable) {
+    extension_grid_menu_ = menu;
+    extension_grid_columns_ = columns;
+    extension_reorder_ =
+        std::make_unique<ExtensionReorder>(context_, grid, false);
+    extension_reorder_->SetTiles(extension_tiles_);
+  }
 }
 
 void AppMenuPresenter::Section(const MenuItem& item) {
@@ -775,7 +908,16 @@ void AppMenuPresenter::Section(const MenuItem& item) {
     title.TextWrapping(xaml::TextWrapping::Wrap);
     active_title_ = title;
   }
-  row.Children().Append(title);
+  if (const auto icon = RoleIcon(item)) {
+    StackPanel heading;
+    heading.Orientation(Orientation::Horizontal);
+    heading.Spacing(kTokens.app_menu.icon_gap);
+    heading.Children().Append(icon);
+    heading.Children().Append(title);
+    row.Children().Append(heading);
+  } else {
+    row.Children().Append(title);
+  }
   if (item.submenu >= 0 &&
       static_cast<std::size_t>(item.submenu) < tree_.menus.size()) {
     int column = 1;
@@ -853,6 +995,8 @@ void AppMenuPresenter::Footer(const MenuItem& item) {
 }
 
 void AppMenuPresenter::Build(std::size_t index) {
+  extension_reorder_.reset();
+  extension_tiles_.clear();
   fade_.Stop();
   focus_loaded_.revoke();
   content_.Children().Clear();
@@ -952,6 +1096,16 @@ void AppMenuPresenter::RefreshImages(const ImageStore* images) {
     const auto source = context_.images.Get(entry.id, images);
     if (entry.image.Source() != source)
       entry.image.Source(source);
+    if (entry.fallback) {
+      const auto image =
+          source ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+      const auto fallback =
+          source ? xaml::Visibility::Collapsed : xaml::Visibility::Visible;
+      if (entry.image.Visibility() != image)
+        entry.image.Visibility(image);
+      if (entry.fallback.Visibility() != fallback)
+        entry.fallback.Visibility(fallback);
+    }
   }
   for (const auto& tile : tile_images_) {
     const auto source =
@@ -1060,7 +1214,10 @@ void AppMenuPresenter::FocusFirst() {
 void AppMenuPresenter::Key(const xaml::Input::KeyRoutedEventArgs& args) {
   using winrt::Windows::System::VirtualKey;
   if (args.Key() == VirtualKey::Escape) {
-    Close();
+    if (IsExtensionDragging())
+      CancelExtensionDrag();
+    else
+      Close();
     args.Handled(true);
     return;
   }
@@ -1089,10 +1246,22 @@ void AppMenuPresenter::Key(const xaml::Input::KeyRoutedEventArgs& args) {
     auto index = Grid::GetRow(focused_tile) *
                      static_cast<int>(kTokens.site_data_menu.columns) +
                  Grid::GetColumn(focused_tile) + step;
-    while (index >= 0 &&
-           index < static_cast<int>(tile_grid.Children().Size())) {
-      const auto target = tile_grid.Children().GetAt(index).as<Button>();
-      if (target.IsEnabled()) {
+    const auto columns = static_cast<int>(kTokens.site_data_menu.columns);
+    const auto children = tile_grid.Children();
+    const auto count = static_cast<int>(children.Size());
+    // Reordered extension tiles move by grid cell, not by child index, so
+    // find the tile that occupies the visual cell.
+    const auto tile_at = [&](int cell) -> Button {
+      for (const auto& child : children)
+        if (const auto element = child.try_as<xaml::FrameworkElement>();
+            element &&
+            Grid::GetRow(element) * columns + Grid::GetColumn(element) == cell)
+          return child.try_as<Button>();
+      return nullptr;
+    };
+    while (index >= 0 && index < count) {
+      const auto target = tile_at(index);
+      if (target && target.IsEnabled()) {
         target.Focus(xaml::FocusState::Keyboard);
         args.Handled(true);
         return;
@@ -1164,7 +1333,8 @@ bool AppMenuPresenter::RefreshLiveRows(const MenuTree& tree) {
       const auto& old = tree_.menus[menu][index];
       if (next.type != old.type || next.submenu != old.submenu ||
           next.keep_open != old.keep_open || next.glyph != old.glyph ||
-          (next.icon != old.icon && next.glyph.empty() &&
+          next.role_icon != old.role_icon ||
+          (next.icon != old.icon && !next.role_icon && next.glyph.empty() &&
            !HasTileImage(menu, index)) ||
           !next.metadata || !old.metadata ||
           next.metadata->source_command_id != old.metadata->source_command_id)
@@ -1192,8 +1362,16 @@ bool AppMenuPresenter::RefreshLiveRows(const MenuTree& tree) {
       row.button->seen = static_cast<std::uint64_t>(item.command_id);
       row.button->control.IsEnabled(item.enabled &&
                                     item.type != MenuItemType::kTitle);
-      row.button->control.Opacity(
-          item.enabled ? 1 : kTokens.app_menu.disabled_opacity);
+      row.button->control.Opacity(item.enabled || item.role_icon
+                                      ? 1
+                                      : kTokens.app_menu.disabled_opacity);
+      UpdateCommandIcon(*row.button, item);
+      if (row.label && item.role_icon) {
+        const auto& ink = item.enabled ? context_.brushes.text
+                                       : context_.brushes.menu_disabled;
+        if (row.label.Foreground() != ink)
+          row.label.Foreground(ink);
+      }
       row.button->control.Visibility(item.IsVisible()
                                          ? xaml::Visibility::Visible
                                          : xaml::Visibility::Collapsed);
@@ -1226,7 +1404,109 @@ bool AppMenuPresenter::RefreshLiveRows(const MenuTree& tree) {
   return true;
 }
 
+bool AppMenuPresenter::RefreshExtensionTiles(const MenuTree& tree) {
+  const auto menu = extension_grid_menu_;
+  if (!extension_reorder_ || path_.size() != 1 || menu >= tree.menus.size() ||
+      menu >= tree_.menus.size())
+    return false;
+  const auto& old_rows = tree_.menus[menu];
+  const auto& rows = tree.menus[menu];
+  if (old_rows.size() != rows.size())
+    return false;
+  const auto same_display = [](const MenuItem& a, const MenuItem& b) {
+    return a.type == b.type && a.IsVisible() == b.IsVisible() &&
+           a.enabled == b.enabled && a.checked == b.checked &&
+           a.keep_open == b.keep_open && a.label == b.label &&
+           a.accelerator == b.accelerator && a.glyph == b.glyph &&
+           a.role_icon == b.role_icon && a.badge == b.badge &&
+           a.badge_color == b.badge_color &&
+           a.reorderable_extension == b.reorderable_extension;
+  };
+  const auto same_group = [&](std::size_t index) {
+    if (index >= tree.menus.size() || index >= tree_.menus.size())
+      return false;
+    const auto same_row = [&](const MenuItem& a, const MenuItem& b) {
+      return same_display(a, b) && a.submenu == b.submenu &&
+             a.command_id == b.command_id && a.icon == b.icon;
+    };
+    return std::ranges::equal(tree_.menus[index], tree.menus[index], same_row);
+  };
+  const auto root = path_.front();
+  if (!same_group(root))
+    return false;
+  for (const auto& row : tree.menus[root]) {
+    if (row.submenu >= 0 && static_cast<std::size_t>(row.submenu) != menu &&
+        !same_group(static_cast<std::size_t>(row.submenu)))
+      return false;
+  }
+
+  bool reordered = false;
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const auto& next = rows[i];
+    const auto id = next.reorderable_extension;
+    if (!id) {
+      if (!same_display(next, old_rows[i]) ||
+          next.command_id != old_rows[i].command_id ||
+          next.submenu != old_rows[i].submenu || next.icon != old_rows[i].icon)
+        return false;
+      continue;
+    }
+    const auto old =
+        std::ranges::find(old_rows, id, &MenuItem::reorderable_extension);
+    if (old == old_rows.end() || !same_display(next, *old))
+      return false;
+    reordered |= old != old_rows.begin() + i;
+  }
+  if (!reordered)
+    return false;
+
+  int position = 0;
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const auto& row = rows[i];
+    if (!row.IsVisible())
+      continue;
+    if (const auto tile =
+            std::ranges::find(extension_tiles_, row.reorderable_extension,
+                              &ExtensionReorder::Tile::id);
+        tile != extension_tiles_.end()) {
+      Grid::SetColumn(tile->button, position % extension_grid_columns_);
+      Grid::SetRow(tile->button, position / extension_grid_columns_);
+    }
+    ++position;
+  }
+  for (auto& image : tile_images_) {
+    if (image.menu != menu)
+      continue;
+    const auto id = old_rows[image.row].reorderable_extension;
+    if (id) {
+      const auto item =
+          std::ranges::find(rows, id, &MenuItem::reorderable_extension);
+      image.row = static_cast<std::size_t>(item - rows.begin());
+    }
+  }
+  std::ranges::sort(extension_tiles_, {}, [&](const auto& tile) {
+    return Grid::GetRow(tile.button) * extension_grid_columns_ +
+           Grid::GetColumn(tile.button);
+  });
+  // Keep sequential focus order in visual order: the extension tiles' slots
+  // in focus_targets_ take the tiles in their new order.
+  auto next_tile = extension_tiles_.begin();
+  for (auto& target : focus_targets_) {
+    if (next_tile == extension_tiles_.end())
+      break;
+    if (std::ranges::contains(extension_tiles_, target,
+                              &ExtensionReorder::Tile::button))
+      target = (next_tile++)->button;
+  }
+  extension_reorder_->SetTiles(extension_tiles_);
+  tree_ = tree;
+  context_.hover_changed();
+  return true;
+}
+
 bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
+  if (RefreshExtensionTiles(tree))
+    return true;
   if (LiveRows())
     return RefreshLiveRows(tree);
   if (tree.menus.size() != tree_.menus.size())
@@ -1260,7 +1540,7 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
           a.metadata && b.metadata &&
           a.metadata->source_command_id == b.metadata->source_command_id;
       const bool icon_shape_changed =
-          a.glyph.empty() &&
+          !a.role_icon && a.glyph.empty() &&
           static_cast<bool>(a.icon) != static_cast<bool>(b.icon);
       if (a.command_id != b.command_id || a.type != b.type ||
           a.submenu != b.submenu || a.keep_open != b.keep_open ||
@@ -1269,8 +1549,9 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
            (a.label != b.label || accessible(a) != accessible(b))) ||
           a.accelerator != b.accelerator ||
           (icon_shape_changed && !HasTileImage(menu, index)) ||
-          a.glyph != b.glyph || a.badge != b.badge ||
-          a.badge_color != b.badge_color || secondary(a) != secondary(b))
+          a.glyph != b.glyph || a.role_icon != b.role_icon ||
+          a.badge != b.badge || a.badge_color != b.badge_color ||
+          secondary(a) != secondary(b))
         return false;
     }
   }
@@ -1280,10 +1561,7 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
     for (std::size_t index = 0; index < tree.menus[menu].size(); ++index) {
       const auto& item = tree.menus[menu][index];
       const auto& old = tree_.menus[menu][index];
-      if (item.icon != old.icon)
-        for (auto& entry : command_images_)
-          if (entry.button->seen == static_cast<std::uint64_t>(item.command_id))
-            entry.id = item.icon;
+      const bool icon_changed = item.icon != old.icon;
       const auto name = [](const MenuItem& row) -> std::string_view {
         return row.metadata && !row.metadata->accessible_name.empty()
                    ? row.metadata->accessible_name
@@ -1291,16 +1569,24 @@ bool AppMenuPresenter::RefreshInPlace(const MenuTree& tree) {
       };
       const bool text_changed =
           item.label != old.label || name(item) != name(old);
-      if (!text_changed && item.enabled == old.enabled)
+      if (!text_changed && !icon_changed && item.enabled == old.enabled)
         continue;
       for (const auto& button : buttons_) {
         if (button->seen != static_cast<std::uint64_t>(item.command_id))
           continue;
+        if (icon_changed || (item.role_icon && item.enabled != old.enabled))
+          UpdateCommandIcon(*button, item);
         if (item.enabled != old.enabled) {
           button->control.IsEnabled(item.enabled &&
                                     item.type != MenuItemType::kTitle);
-          button->control.Opacity(
-              item.enabled ? 1 : kTokens.app_menu.disabled_opacity);
+          button->control.Opacity(item.enabled || item.role_icon
+                                      ? 1
+                                      : kTokens.app_menu.disabled_opacity);
+          if (button->label && item.role_icon) {
+            button->label.Foreground(item.enabled
+                                         ? context_.brushes.text
+                                         : context_.brushes.menu_disabled);
+          }
         }
         if (text_changed) {
           SetButtonText(*button, winrt::to_hstring(name(item)));

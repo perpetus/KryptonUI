@@ -210,6 +210,11 @@ void CommandBar::SetFocusBlocked(bool blocked) noexcept {
 }
 
 void CommandBar::SetText(UiTextView text) {
+  suggestion_remove_name_ = NativeText(UiText::kRemoveSuggestion, text);
+  suggestion_remove_tooltip_ =
+      NativeText(UiText::kRemoveSuggestionTooltip, text);
+  if (suggestions_)
+    suggestions_->SetText(suggestion_remove_name_, suggestion_remove_tooltip_);
   direction_ = text.right_to_left ? xaml::FlowDirection::RightToLeft
                                   : xaml::FlowDirection::LeftToRight;
   placeholder_ = NativeText(UiText::kAddress, text);
@@ -220,6 +225,11 @@ void CommandBar::SetText(UiTextView text) {
     command_input_.PlaceholderText(placeholder);
     Accessible(command_input_, placeholder);
   }
+}
+
+void CommandBar::RefreshSuggestionHover() {
+  if (suggestions_ && IsOpen())
+    suggestions_->RefreshHover();
 }
 
 void CommandBar::Render(const CommandBarVm& vm,
@@ -349,6 +359,7 @@ void CommandBar::EnsureCommandBar() {
   Grid::SetRow(results_rule_, 1);
   content.Children().Append(results_rule_);
   suggestions_ = std::make_unique<SuggestionList>(context_);
+  suggestions_->SetText(suggestion_remove_name_, suggestion_remove_tooltip_);
   suggestions_->Root().Margin({kTokens.overlay.results_padding, 0,
                                kTokens.overlay.results_padding,
                                kTokens.overlay.results_bottom_margin});
@@ -780,7 +791,8 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
   }
   const auto results =
       address_only_ ? std::span<const SuggestionVm>{} : vm.suggestions;
-  suggestions_->Render(results, vm.selected, images);
+  suggestions_->Render(results, vm.selected, images, vm.suggestion_request,
+                       vm.suggestion_generation);
   const auto rule =
       results.empty() ? Visibility::Collapsed : Visibility::Visible;
   if (results_rule_.Visibility() != rule)

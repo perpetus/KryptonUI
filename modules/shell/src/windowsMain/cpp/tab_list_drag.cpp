@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "krypton/ui/presentation/folder_layout.hpp"
 #include "tab_list.hpp"
 
 // Sidebar rows show a drop line between them, folders take drops over their
@@ -38,13 +39,6 @@ bool PastDragThreshold(const xaml::FrameworkElement& surface,
   return std::abs(position.x - origin.x) * scale >=
              GetSystemMetrics(SM_CXDRAG) ||
          std::abs(position.y - origin.y) * scale >= GetSystemMetrics(SM_CYDRAG);
-}
-
-[[nodiscard]] TabId TabOf(const IInspectable& item) {
-  const auto value = item.try_as<foundation::IPropertyValue>();
-  return value && value.Type() == foundation::PropertyType::UInt64
-             ? TabId{value.GetUInt64()}
-             : TabId{};
 }
 
 [[nodiscard]] FolderId FolderOf(const IInspectable& item) {
@@ -147,25 +141,39 @@ void TabList::OnDragPressed(const xaml::Input::PointerRoutedEventArgs& args) {
     return;
   // An Essential, or a row's own surface. Buttons inside rows (close, mute,
   // Clear, New tab) keep their clicks.
+  controls::Primitives::ButtonBase pressed_button{nullptr};
   for (auto element = args.OriginalSource().try_as<xaml::DependencyObject>();
        element && element != tabs_;
        element = media::VisualTreeHelper::GetParent(element)) {
     if (const auto essential = favorites_.TileOf(element)) {
-      if (horizontal_)
+      if (horizontal_ || pressed_button)
         return;
       drag_.source = DragSource::kEssential;
       drag_.tab = essential;
       drag_.element = favorites_.TileElement(essential);
       break;
     }
-    if (element.try_as<controls::Primitives::ButtonBase>() ||
-        element.try_as<controls::TextBox>())
+    if (element.try_as<controls::TextBox>())
       return;
+    if (const auto button = element.try_as<controls::Primitives::ButtonBase>())
+      pressed_button = button;
     if (const auto container = element.try_as<controls::ListViewItem>()) {
       const auto found = rows_.find(winrt::get_abi(container));
       if (found == rows_.end())
         return;
       auto& row = *found->second;
+      if (pressed_button) {
+        if (!row.split || !row.split->count)
+          return;
+        const auto pane =
+            std::ranges::find_if(row.split->panes, [&](const auto& candidate) {
+              return candidate && candidate->select == pressed_button;
+            });
+        if (pane == row.split->panes.end())
+          return;
+        drag_.pane = (*pane)->id;
+        drag_.element = (*pane)->root;
+      }
       if (row.id) {
         drag_.source = DragSource::kTab;
         drag_.tab = row.id;
@@ -176,7 +184,8 @@ void TabList::OnDragPressed(const xaml::Input::PointerRoutedEventArgs& args) {
         return;
       }
       drag_.row = &row;
-      drag_.element = row.background;
+      if (!drag_.element)
+        drag_.element = row.background;
       break;
     }
   }
@@ -256,9 +265,12 @@ void TabList::OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args) {
     drag_ = {};
     return;
   }
+  if (args.GetCurrentPoint(tabs_).Properties().PointerUpdateKind() !=
+      PointerUpdateKind::LeftButtonReleased)
+    return;
   args.Handled(true);
   const auto drag = drag_;
-  const auto& target = drag.target;
+  const auto target = DragTarget(args);
   // Read the drop from the state shown, then end the drag before the host
   // answers.
   std::pair<TabId, TabId> neighbours;
@@ -269,12 +281,11 @@ void TabList::OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args) {
     section = TabDropSection::kEssentials;
   } else if (target.kind == DropTarget::Kind::kList) {
     if (drag.source == DragSource::kFolder) {
-      if (const auto folder = context_.delegate.OnFolderRequested(drag.folder))
-        folder_command = FolderCommand{
-            .kind = FolderCommandKind::kMove,
-            .folder = drag.folder,
-            .parent = folder->parent,
-            .index = FolderOrderAt(target.position, folder->parent)};
+      folder_command =
+          FolderCommand{.kind = FolderCommandKind::kMove,
+                        .folder = drag.folder,
+                        .parent = target.folder,
+                        .index = FolderOrderAt(target.position, target.folder)};
     } else {
       neighbours = NeighboursAt(target.position);
       section = SectionAt(target.position);
@@ -288,13 +299,27 @@ void TabList::OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args) {
                                          .folder = target.folder,
                                          .tab = drag.tab};
   }
-  EndDrag(target.kind != DropTarget::Kind::kNone);
-  if (folder_command)
+  EndDrag(target.kind == DropTarget::Kind::kEssentials &&
+          drag.target.kind == DropTarget::Kind::kEssentials &&
+          target.slot == drag.target.slot);
+  const auto tab = drag.pane ? drag.pane : drag.tab;
+  if (target.kind == DropTarget::Kind::kSplit) {
+    context_.delegate.OnTabDroppedToSplit(tab, target.pane);
+    return;
+  }
+  const bool move_tab = target.kind == DropTarget::Kind::kEssentials ||
+                        target.kind == DropTarget::Kind::kList;
+  if (drag.pane && (move_tab || folder_command) &&
+      !context_.delegate.DetachSplitPaneForDrop(drag.pane))
+    return;
+  if (folder_command) {
+    if (drag.pane)
+      folder_command->tab = drag.pane;
     (void)context_.delegate.OnFolderCommand(*folder_command);
-  else if (target.kind == DropTarget::Kind::kEssentials ||
-           target.kind == DropTarget::Kind::kList)
-    context_.delegate.OnTabDropped(drag.tab, neighbours.first,
-                                   neighbours.second, section);
+  } else if (move_tab) {
+    context_.delegate.OnTabDropped(tab, neighbours.first, neighbours.second,
+                                   section);
+  }
 }
 
 bool TabList::BeginDrag(const xaml::Input::PointerRoutedEventArgs& args) {
@@ -311,10 +336,20 @@ bool TabList::BeginDrag(const xaml::Input::PointerRoutedEventArgs& args) {
   const auto pointer = args.Pointer();
   // The pressed row or Essential holds the pointer for its click. Taking it
   // ends that press without a click.
-  if (drag_.row)
+  if (drag_.pane) {
+    const auto& panes = drag_.row->split->panes;
+    const auto pane =
+        std::ranges::find_if(panes, [this](const auto& candidate) {
+          return candidate && candidate->id == drag_.pane;
+        });
+    if (pane == panes.end())
+      return false;
+    (*pane)->select.ReleasePointerCapture(pointer);
+  } else if (drag_.row) {
     drag_.row->container.ReleasePointerCapture(pointer);
-  else
+  } else {
     drag_.element.ReleasePointerCapture(pointer);
+  }
   if (!tabs_.CapturePointer(pointer))
     return false;
   drag_.phase = DragPhase::kDragging;
@@ -348,9 +383,9 @@ bool TabList::BeginDrag(const xaml::Input::PointerRoutedEventArgs& args) {
     tile_grab = grab;
   } else {
     auto& source = *drag_.row;
-    row = {.element = source.background,
-           .width = static_cast<float>(source.background.ActualWidth()),
-           .height = static_cast<float>(source.background.ActualHeight()),
+    row = {.element = drag_.element,
+           .width = static_cast<float>(drag_.element.ActualWidth()),
+           .height = static_cast<float>(drag_.element.ActualHeight()),
            .grab = grab,
            .fill = ColorOf(context_.brushes.active),
            .radius = kTokens.radius.tab};
@@ -375,6 +410,36 @@ void TabList::UpdateDrag(const xaml::Input::PointerRoutedEventArgs& args) {
   }
   ScrollForDrag(pointer);
   const bool refresh = drag_slots_dirty_;
+  const auto previous = drag_.target.kind;
+  const auto target = DragTarget(args);
+  ShowDropTarget(target, refresh);
+  if (target.kind != previous)
+    SetDragCursor(target.kind);
+}
+
+void TabList::SetDragCursor(DropTarget::Kind kind) {
+  using winrt::Microsoft::UI::Input::InputSystemCursor;
+  using winrt::Microsoft::UI::Input::InputSystemCursorShape;
+  // The list holds the drag's pointer capture, so WinUI takes the cursor from
+  // it for the whole drag and keeps it across its own cursor updates.
+  const auto protected_cursor = tabs_.as<xaml::IUIElementProtected>();
+  if (kind == DropTarget::Kind::kSplit) {
+    if (!split_cursor_)
+      split_cursor_ = InputSystemCursor::Create(InputSystemCursorShape::Cross);
+    protected_cursor.ProtectedCursor(split_cursor_);
+  } else if (kind == DropTarget::Kind::kSplitBlocked) {
+    if (!blocked_cursor_)
+      blocked_cursor_ =
+          InputSystemCursor::Create(InputSystemCursorShape::UniversalNo);
+    protected_cursor.ProtectedCursor(blocked_cursor_);
+  } else if (protected_cursor.ProtectedCursor()) {
+    protected_cursor.ProtectedCursor(nullptr);
+  }
+}
+
+TabList::DropTarget TabList::DragTarget(
+    const xaml::Input::PointerRoutedEventArgs& args) {
+  const auto pointer = ToPoint(args.GetCurrentPoint(tabs_).Position());
   DropTarget target;
   if (pointer.x >= 0 && pointer.y >= 0 && pointer.x < tabs_.ActualWidth() &&
       pointer.y < tabs_.ActualHeight()) {
@@ -386,7 +451,7 @@ void TabList::UpdateDrag(const xaml::Input::PointerRoutedEventArgs& args) {
       if (const auto panel = tabs_.ItemsPanelRoot())
         target = ListTarget(ToPoint(args.GetCurrentPoint(panel).Position()));
   }
-  ShowDropTarget(target, refresh);
+  return target;
 }
 
 void TabList::WatchScroll() {
@@ -428,7 +493,8 @@ void TabList::MeasureDragSlots() {
   const auto panel = tabs_.ItemsPanelRoot();
   if (!panel)
     return;
-  const auto append_slot = [&](const controls::ListViewItem& container) {
+  const auto append_slot = [&](const controls::ListViewItem& container,
+                               const TabRow* row = nullptr) {
     const auto index = tabs_.IndexFromContainer(container);
     if (index < 0 || static_cast<std::size_t>(index) >= displayed_.size() ||
         container.Visibility() != xaml::Visibility::Visible)
@@ -438,17 +504,27 @@ void TabList::MeasureDragSlots() {
       const Rect bounds{origin.x, origin.y,
                         static_cast<float>(container.ActualWidth()),
                         static_cast<float>(container.ActualHeight())};
-      drag_slots_.push_back(
-          {.index = static_cast<std::size_t>(index),
-           .start = horizontal_ ? bounds.x : bounds.y,
-           .end = horizontal_ ? bounds.right() : bounds.bottom(),
-           .bounds = bounds});
+      DragSlot slot{.index = static_cast<std::size_t>(index),
+                    .start = horizontal_ ? bounds.x : bounds.y,
+                    .end = horizontal_ ? bounds.right() : bounds.bottom(),
+                    .bounds = bounds};
+      if (row && row->split && row->split->count) {
+        for (std::size_t i = 0; i < row->split->count; ++i) {
+          const auto& pane = *row->split->panes[i];
+          const auto at = OriginIn(pane.root, panel);
+          slot.panes[i] = {
+              pane.id,
+              {at.x, at.y, static_cast<float>(pane.root.ActualWidth()),
+               static_cast<float>(pane.root.ActualHeight())}};
+        }
+      }
+      drag_slots_.push_back(slot);
     } catch (const winrt::hresult_error&) {
       // A container leaving the tree mid-drag has no position to offer.
     }
   };
   for (const auto& [key, row] : rows_)
-    append_slot(row->container);
+    append_slot(row->container, row.get());
   if (!horizontal_ && new_tab_item_)
     append_slot(new_tab_item_);
   std::ranges::sort(drag_slots_, {}, &DragSlot::index);
@@ -486,6 +562,136 @@ TabList::DropTarget TabList::ListTarget(Point point) {
   const auto before = hit->index;
   const auto after = hit->index + 1;
   auto position = fraction < kDrag.move_threshold ? before : after;
+  if (drag_.source == DragSource::kFolder) {
+    const auto end = DisplayedIndex(pinned_header_).or_else([this] {
+      return DisplayedIndex(today_header_);
+    });
+    if (horizontal_ || icon_only_ || !end || position > *end)
+      return {};
+
+    const auto item = displayed_[hit->index];
+    FolderId parent;
+    std::size_t depth = 0;
+    const auto leading =
+        tabs_.FlowDirection() == xaml::FlowDirection::RightToLeft
+            ? hit->bounds.right() - point.x
+            : point.x - hit->bounds.x;
+    if (const auto folder = FolderOf(item)) {
+      const auto value = context_.delegate.OnFolderRequested(folder);
+      if (!value)
+        return {};
+      const auto record = folder_records_.find(folder);
+      if (record == folder_records_.end())
+        return {};
+      depth = record->second.depth;
+      parent = value->parent;
+      if (leading >= FolderRowInset(depth) &&
+          fraction >= kDrag.folder_threshold &&
+          fraction <= 1 - kDrag.folder_threshold && AcceptsFolderDrop(folder))
+        return {.kind = DropTarget::Kind::kFolder, .folder = folder};
+      if (position == after && !value->collapsed) {
+        // The visual gap before the first child can also mean "after this
+        // folder". Use the pointer's indent to select the sibling level.
+        if (leading >= FolderRowInset(depth + 1) && AcceptsFolderDrop(folder))
+          return {.kind = DropTarget::Kind::kList,
+                  .position = after,
+                  .folder = folder,
+                  .depth = depth + 1};
+      }
+    } else if (const auto tab = TabOf(item)) {
+      if (const auto value = context_.delegate.OnTabRequested(tab))
+        parent = value->folder;
+      if (const auto record = records_.find(tab); record != records_.end())
+        depth = record->second.depth;
+    }
+    const auto container = [&](const IInspectable& item) {
+      if (const auto tab = TabOf(item)) {
+        if (const auto value = context_.delegate.OnTabRequested(tab))
+          return value->folder;
+      }
+      if (const auto folder = FolderOf(item)) {
+        if (const auto value = context_.delegate.OnFolderRequested(folder))
+          return value->parent;
+      }
+      return FolderId{};
+    };
+    const auto after_subtree = [&](std::size_t i, FolderId folder) {
+      for (; i < *end; ++i) {
+        auto id = container(displayed_[i]);
+        for (std::size_t level = 0;
+             id && id != folder && level < kMaxFolderDepth; ++level) {
+          const auto value = context_.delegate.OnFolderRequested(id);
+          id = value ? value->parent : FolderId{};
+        }
+        if (id != folder)
+          break;
+      }
+      return i;
+    };
+    const bool insert_before = position == before;
+    if (!insert_before) {
+      if (const auto folder = FolderOf(item))
+        position = after_subtree(position, folder);
+    }
+    while (parent &&
+           (leading < FolderRowInset(depth) || !AcceptsFolderDrop(parent))) {
+      const auto ancestor = context_.delegate.OnFolderRequested(parent);
+      const auto record = folder_records_.find(parent);
+      if (!ancestor || record == folder_records_.end())
+        return {};
+      if (insert_before)
+        position = DisplayedIndex(record->second.item).value_or(position);
+      else
+        position = after_subtree(position, parent);
+      parent = ancestor->parent;
+      if (depth)
+        --depth;
+    }
+    return {.kind = DropTarget::Kind::kList,
+            .position = position,
+            .folder = parent,
+            .depth = depth};
+  }
+  const auto in = [point](Rect bounds) {
+    return point.x >= bounds.x && point.x < bounds.right() &&
+           point.y >= bounds.y && point.y < bounds.bottom();
+  };
+  const float band_inset = (1 - kDrag.split_band_fraction) / 2;
+  if (const auto tab = TabOf(displayed_[hit->index]); tab && in(hit->bounds)) {
+    auto target = tab;
+    auto bounds = hit->bounds;
+    if (hit->panes.front().id) {
+      target = {};
+      for (const auto& pane : hit->panes) {
+        if (pane.id && in(pane.bounds)) {
+          target = pane.id;
+          bounds = pane.bounds;
+          break;
+        }
+      }
+    }
+    auto middle = bounds;
+    if (horizontal_) {
+      middle.x += middle.width * band_inset;
+      middle.width *= kDrag.split_band_fraction;
+    } else {
+      middle.y += middle.height * band_inset;
+      middle.height *= kDrag.split_band_fraction;
+    }
+    if (target && in(middle)) {
+      switch (context_.delegate.SplitDropAt(drag_.pane ? drag_.pane : drag_.tab,
+                                            target)) {
+        case SplitDrop::kAvailable:
+          return {.kind = DropTarget::Kind::kSplit,
+                  .pane = target,
+                  .split_bounds = bounds};
+        case SplitDrop::kBlocked:
+          return {.kind = DropTarget::Kind::kSplitBlocked, .pane = target};
+        case SplitDrop::kReorder:
+          break;
+      }
+    }
+  }
   if (const auto folder = FolderOf(displayed_[hit->index])) {
     // A folder takes the drop except near its edges. Below an open folder
     // are its own rows, so only a closed one has an edge after it.
@@ -497,13 +703,6 @@ TabList::DropTarget TabList::ListTarget(Point point) {
       position = after;
     else if (AcceptsFolderDrop(folder))
       return {.kind = DropTarget::Kind::kFolder, .folder = folder};
-  }
-  if (drag_.source == DragSource::kFolder) {
-    // Folders stay above the Pinned header, among the other folders.
-    const auto pinned = DisplayedIndex(pinned_header_);
-    const auto end = pinned ? pinned : DisplayedIndex(today_header_);
-    if (horizontal_ || !end || position > *end)
-      return {};
   }
   return {.kind = DropTarget::Kind::kList, .position = position};
 }
@@ -536,8 +735,13 @@ void TabList::ShowDropTarget(const DropTarget& target, bool refresh) {
   ShowDragTile(target.kind == DropTarget::Kind::kEssentials ||
                drag_.source == DragSource::kEssential);
   const auto panel = tabs_.ItemsPanelRoot();
+  drag_visuals_->HideIndicator();
   if (target.kind != DropTarget::Kind::kList || !panel) {
-    drag_visuals_->HideIndicator();
+    if (target.kind == DropTarget::Kind::kSplit && panel) {
+      const auto offset = OriginIn(panel, tabs_);
+      drag_visuals_->ShowSplitOutline(
+          target.split_bounds.Offset(offset.x, offset.y), IndicatorColor());
+    }
     return;
   }
   // The line sits in the gap before displayed_[position].
@@ -560,15 +764,21 @@ void TabList::ShowDropTarget(const DropTarget& target, bool refresh) {
                                     : next->start - pad;
   const auto offset = OriginIn(panel, tabs_);
   const auto& reference = previous ? *previous : *next;
-  drag_visuals_->ShowIndicator(reference.bounds.Offset(offset.x, offset.y),
-                               at + (horizontal_ ? offset.x : offset.y),
+  auto bounds = reference.bounds.Offset(offset.x, offset.y);
+  if (drag_.source == DragSource::kFolder && target.depth) {
+    const auto inset = std::min(bounds.width, FolderRowInset(target.depth));
+    if (tabs_.FlowDirection() != xaml::FlowDirection::RightToLeft)
+      bounds.x += inset;
+    bounds.width -= inset;
+  }
+  drag_visuals_->ShowIndicator(bounds, at + (horizontal_ ? offset.x : offset.y),
                                horizontal_, IndicatorColor());
 }
 
 Color TabList::IndicatorColor() const {
   if (context_.brushes.high_contrast())
     return ColorOf(context_.brushes.text);
-  // Zen mixes its primary colour half and half with near-black or near-white.
+  // Mix the primary colour half and half with near-black or near-white.
   return Mix(
       folder_theme_.accent,
       Color{folder_theme_.dark ? kDrag.indicator_dark : kDrag.indicator_light},
@@ -583,7 +793,7 @@ void TabList::HighlightFolder(FolderId folder) {
     if (record == folder_records_.end() || !record->second.row ||
         record->second.row->folder != id)
       return;
-    // Zen fills a folder that takes the drop with its primary colour.
+    // A folder that takes the drop fills with the primary colour.
     record->second.row->background.Background(
         !highlighted ? context_.brushes.transparent
         : context_.brushes.high_contrast()
@@ -605,6 +815,7 @@ void TabList::ShowDragTile(bool tile) {
 void TabList::EndDrag(bool dropped) {
   const bool dragging = drag_.phase == DragPhase::kDragging;
   if (dragging) {
+    SetDragCursor(DropTarget::Kind::kNone);
     HighlightFolder({});
     if (drag_visuals_)
       drag_visuals_->End();
@@ -614,8 +825,10 @@ void TabList::EndDrag(bool dropped) {
   drag_ = {};
   drag_slots_.clear();
   drag_slots_dirty_ = true;
-  if (dragging)
+  if (dragging) {
     tabs_.ReleasePointerCaptures();
+    context_.hover_changed();
+  }
 }
 
 void TabList::CancelDrag() noexcept {
@@ -645,6 +858,10 @@ void TabList::CancelDrag() noexcept {
   }
   try {
     tabs_.ReleasePointerCaptures();
+  } catch (...) {
+  }
+  try {
+    SetDragCursor(DropTarget::Kind::kNone);
   } catch (...) {
   }
 }
@@ -709,13 +926,33 @@ std::pair<TabId, TabId> TabList::NeighboursAt(std::size_t position) const {
         end = *pinned;
     }
   }
+  // A pane dragged out of its split leaves that split's other members in
+  // place, so the split row still bounds the drop: by its last surviving
+  // member before the drop and its first one after it.
+  const auto neighbour = [this](std::size_t i, bool last) -> TabId {
+    const auto tab = TabOf(displayed_[i]);
+    if (!tab || tab != drag_.tab)
+      return tab;
+    if (!drag_.pane || !drag_.row || !drag_.row->split)
+      return {};
+    const SplitPaneChrome* found = nullptr;
+    const auto& split = *drag_.row->split;
+    for (std::size_t p = 0; p < std::min(split.count, split.panes.size());
+         ++p) {
+      const auto* pane = split.panes[p].get();
+      if (!pane || !pane->id || pane->id == drag_.pane)
+        continue;
+      if (!found ||
+          (last ? pane->index > found->index : pane->index < found->index))
+        found = pane;
+    }
+    return found ? found->id : TabId{};
+  };
   TabId previous, next;
   for (auto i = std::min(position, end); !previous && i > begin;)
-    if (const auto tab = TabOf(displayed_[--i]); tab && tab != drag_.tab)
-      previous = tab;
+    previous = neighbour(--i, true);
   for (auto i = std::max(position, begin); !next && i < end; ++i)
-    if (const auto tab = TabOf(displayed_[i]); tab && tab != drag_.tab)
-      next = tab;
+    next = neighbour(i, false);
   return {previous, next};
 }
 

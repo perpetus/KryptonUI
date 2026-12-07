@@ -5,6 +5,7 @@
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Windows.Graphics.h>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -60,8 +61,14 @@ class NativeTitleBar {
                            PointerChanged pointer_changed,
                            MoveSizeChanged move_size_changed);
   enum class RegionUpdate { kUnchanged, kSet, kCleared };
+  using CaptionTargets = std::array<std::array<Rect, 2>, 3>;
   RegionUpdate SetCaptionRegions(std::span<const Rect> caption,
-                                 std::span<const Rect> passthrough) noexcept;
+                                 std::span<const Rect> passthrough,
+                                 const CaptionTargets& buttons = {}) noexcept;
+  [[nodiscard]] static NativeTitleBar* ForWindow(HWND parent) noexcept;
+  void SetJoinedOwner(void* context, PointerChanged refresh) noexcept;
+  void ClearJoinedOwner(void* context) noexcept;
+  [[nodiscard]] bool HasJoinedOwner() const noexcept { return joined_owner_; }
   // `floor` is the opaque chrome painted under the caption buttons. Without
   // one, they stay transparent over the frame's own paint.
   void ApplyTheme(bool dark,
@@ -102,12 +109,17 @@ class NativeTitleBar {
   winrt::Microsoft::UI::Input::InputNonClientPointerSource caption_input_{
       nullptr};
   winrt::event_token pointer_entered_{}, pointer_exited_{}, pointer_moved_{},
-      entered_move_size_{}, exited_move_size_{};
+      pointer_pressed_{}, pointer_released_{}, entered_move_size_{},
+      exited_move_size_{};
+  void* joined_owner_ = nullptr;
+  PointerChanged joined_refresh_ = nullptr;
   std::vector<Rect> caption_regions_, passthrough_regions_, passthrough_bounds_;
+  CaptionTargets button_regions_{};
   DragRegions passthrough_partition_;
   using NativeRect = winrt::Windows::Graphics::RectInt32;
   std::vector<NativeRect> applied_caption_, applied_passthrough_,
       region_pixels_;
+  std::array<std::vector<NativeRect>, 3> applied_buttons_;
   std::shared_ptr<int> lifetime_;
   bool previous_extended_ = false;
   winrt::Microsoft::UI::Windowing::TitleBarHeightOption previous_height_{};

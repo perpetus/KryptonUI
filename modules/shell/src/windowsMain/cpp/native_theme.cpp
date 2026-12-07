@@ -1,5 +1,6 @@
 #include "native_theme.hpp"
 
+#include <Windows.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
@@ -81,6 +82,11 @@ void Brushes::Apply(const ThemeVm& theme) {
   }
   text.Color(NativeColor(foreground));
   muted.Color(NativeColor(subdued));
+  const auto gray = GetSysColor(COLOR_GRAYTEXT);
+  menu_disabled.Color(NativeColor(
+      contrast ? Color::FromArgb(255, GetRValue(gray), GetGValue(gray),
+                                 GetBValue(gray))
+               : WithOpacity(foreground, kTokens.app_menu.disabled_opacity)));
   icon.Color(NativeColor(contrast ? foreground : Color{palette.icon}));
   workspace_icon.Color(
       NativeColor(contrast ? foreground : Color{palette.workspace_icon}));
@@ -168,6 +174,11 @@ void Brushes::Apply(const ThemeVm& theme) {
       NativeColor(contrast ? selected : Color{palette.button_pressed}));
   separator.Color(
       NativeColor(contrast ? foreground : Color{palette.tab_separator}));
+  split_separator.Color(NativeColor(
+      contrast
+          ? foreground
+          : Color{theme.dark ? kTokens.split_view.member_separator_dark
+                             : kTokens.split_view.member_separator_light}));
   close_hover.Color(NativeColor(Color{kTokens.caption.close_hover}));
   close_pressed.Color(NativeColor(Color{kTokens.caption.close_pressed}));
   close_glyph.Color(NativeColor(Color{kTokens.caption.close_glyph_hover}));

@@ -46,6 +46,7 @@ struct Tab {
   std::string url;
   ImageId favicon;
   FolderId folder;
+  Color page_color;
 };
 
 enum class TabPreviewFlag : std::uint32_t {
@@ -128,6 +129,7 @@ enum class ActionFlag : std::uint32_t {
   kEnabled = 1u << 1,
   kActive = 1u << 2,
   kAttention = 1u << 3,
+  kReorderableExtension = 1u << 4,
 };
 template <>
 inline constexpr bool kIsFlagEnum<ActionFlag> = true;
@@ -161,6 +163,7 @@ enum class WindowFlag : std::uint32_t {
   kFullscreen = 1u << 2,
   kTabFullscreen = 1u << 3,
   kQuick = 1u << 4,
+  kContentRows = 1u << 5,
 };
 template <>
 inline constexpr bool kIsFlagEnum<WindowFlag> = true;
@@ -207,12 +210,13 @@ enum class LayoutFlag : std::uint32_t {
   kCompactPageBorders = 1u << 23,
   kFramelessMode = 1u << 24,
   kMinimalMargins = 1u << 25,
+  kSeamlessToolbar = 1u << 26,
 };
 template <>
 inline constexpr bool kIsFlagEnum<LayoutFlag> = true;
 
 struct LayoutPrefs {
-  Flags<LayoutFlag> flags;
+  Flags<LayoutFlag> flags = LayoutFlag::kMinimalMargins;
   float sidebar_width = 0;  // 0: use the token default
   friend bool operator==(const LayoutPrefs&, const LayoutPrefs&) = default;
 };
@@ -296,6 +300,16 @@ enum class MenuItemType : std::uint32_t {
   kFooter = 10,
 };
 
+namespace design::icon_packs {
+enum class IconRole : std::uint8_t;
+}
+
+struct MenuIcon {
+  design::icon_packs::IconRole role;
+  bool mirror = false;
+  friend bool operator==(const MenuIcon&, const MenuIcon&) = default;
+};
+
 struct MenuItem {
   std::int32_t command_id = 0;
   MenuItemType type = MenuItemType::kCommand;
@@ -311,6 +325,8 @@ struct MenuItem {
   std::optional<MenuItemMetadata> metadata;
   std::string badge;
   Color badge_color;
+  ActionId reorderable_extension;
+  std::optional<MenuIcon> role_icon;
 
   [[nodiscard]] bool IsVisible() const noexcept {
     return !metadata || metadata->flags.Has(MenuMetadataFlag::kVisible);

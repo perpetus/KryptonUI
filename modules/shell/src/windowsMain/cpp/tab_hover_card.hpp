@@ -30,17 +30,19 @@ class TabHoverCard {
   void Render(const ShellViewModel& vm);
   void Close();
   [[nodiscard]] bool IsOpen() const noexcept { return request_id_ != 0; }
+  [[nodiscard]] std::uint32_t RequestId() const noexcept { return request_id_; }
 
  private:
   void Build();
   void Schedule();
-  void Open();
+  void Open(bool pointer);
   void EndRequest();
   ViewContext& context_;
   winrt::weak_ref<xaml::FrameworkElement> target_;
   winrt::weak_ref<xaml::UIElement> focus_;
   TabId tab_;
   std::uint32_t request_id_ = 0;
+  bool pointer_preview_ = false;
   TabPreviewMetrics metrics_ = MeasureTabPreview(kTokens.tab_hover.width);
   bool text_current_ = false;
   controls::Border card_{nullptr}, viewport_{nullptr}, footer_{nullptr};

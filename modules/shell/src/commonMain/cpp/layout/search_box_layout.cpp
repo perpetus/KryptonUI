@@ -31,7 +31,7 @@ Rect ComputeSearchBoxBounds(Rect client,
   const float minimum =
       std::min(client.width * search.minimum_width_fraction,
                std::max(0.0f, root_font_size) * search.minimum_width_rem);
-  // Keep Zen's width limit even when the native root font/text scale makes
+  // Keep the address field's width limit even when the native root font/text scale makes
   // the relative minimum larger. Content wraps or scrolls within the popup.
   const float width =
       std::min({available.width, search.width, std::max(preferred, minimum)});

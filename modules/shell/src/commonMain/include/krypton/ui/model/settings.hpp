@@ -163,6 +163,7 @@ enum class LayoutChoice : std::uint32_t {
   kCollapsed
 };
 enum class LayoutOption {
+  kSeamlessToolbar,
   kSidebarRight,
   kCenteredAddress,
   kMinimalAddress,
@@ -182,7 +183,7 @@ enum class LayoutOption {
 struct LayoutEdit {
   LayoutOption option;
   bool enabled = false;
-  PageMargins page_margins = PageMargins::kStandard;
+  PageMargins page_margins = PageMargins::kMinimal;
 };
 
 enum class BrowserSetting : std::uint32_t { kStartup, kAskDownloadLocation };

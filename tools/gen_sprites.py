@@ -1,4 +1,4 @@
-"""Compile Zen's animated library sprites for WinUI's SvgImageSource.
+"""Compile animated Library sprites for WinUI's SvgImageSource.
 
 Each sprite is a horizontal strip of 36 nested <svg> frames. Direct2D's SVG
 renderer, which backs SvgImageSource, supports neither masks nor <style>, so
@@ -215,7 +215,7 @@ def convert_frame(frame, index, defs, glow=False, exclude_box=False):
 
 
 def glow_frame(frame):
-    """Retain Zen's dark-theme glow geometry, transforms, masks and opacity."""
+    """Retain the dark-theme glow geometry, transforms, masks and opacity."""
     frame = copy.deepcopy(frame)
 
     def retain(element):
@@ -241,7 +241,7 @@ def glow_frame(frame):
 
 
 def box_frame(frame):
-    """Keep Zen's stationary box, with the source's inherited fill rule."""
+    """Keep the stationary box, with the source's inherited fill rule."""
     frame = copy.deepcopy(frame)
 
     def retain(element):

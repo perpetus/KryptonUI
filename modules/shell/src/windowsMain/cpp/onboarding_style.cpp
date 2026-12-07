@@ -12,7 +12,7 @@ const auto& Onboarding() noexcept {
   return kTokens.onboarding;
 }
 
-// Pointer-over and pressed states keep the resting colours; Zen's feedback
+// Pointer-over and pressed states keep the resting colours. The feedback
 // is the scale, not a fill change.
 void HoldColors(const controls::Control& control,
                 const media::Brush& background,

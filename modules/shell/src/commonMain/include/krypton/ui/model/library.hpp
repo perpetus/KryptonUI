@@ -12,8 +12,8 @@
 #include "krypton/ui/core/ids.hpp"
 #include "krypton/ui/core/result.hpp"
 
-// Downloads, sidebar media sessions and the library panel, following Zen's
-// ZenLibraryWidget.sys.mjs, ZenMediaController.mjs and ZenLibrary.mjs.
+// Downloads, sidebar media sessions and the Library panel share these
+// catalogs and presentation state.
 namespace kr {
 using DownloadId = Id<struct DownloadTag>;
 using MediaId = Id<struct MediaTag>;

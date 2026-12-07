@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Host rendering of the gradient layers described by ZenGradientGenerator.mjs.
+// Host rendering of the workspace gradient layers.
 #include "theme_backdrop.hpp"
 
 #include <algorithm>

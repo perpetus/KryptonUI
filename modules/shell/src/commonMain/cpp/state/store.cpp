@@ -70,6 +70,7 @@ Result<void> Store::UpdateTab(Tab tab) {
   if (it == index_.end()) {
     return Fail(ErrorCode::kNotFound, std::format("no tab {}", tab.id));
   }
+  tab.page_color = tabs_[it->second].page_color;
   tabs_[it->second] = std::move(tab);
   MarkDirty(Dirty::kTabs);
   return {};
@@ -122,6 +123,21 @@ Result<void> Store::RemoveTab(TabId id) {
     MarkDirty(Dirty::kActiveTab);
   }
   MarkDirty(Dirty::kTabs);
+  return {};
+}
+
+Result<void> Store::SetTabPageColor(TabId id, Color color) {
+  const auto index = IndexOf(id);
+  if (!index)
+    return Fail(ErrorCode::kNotFound, "Unknown tab");
+  if (color.argb && color.a() != 255)
+    return Fail(ErrorCode::kInvalidArgument, "Page color must be opaque");
+  auto& current = tabs_[*index].page_color;
+  if (current != color) {
+    current = color;
+    if (id == active_tab_)
+      MarkDirty(Dirty::kPageColor);
+  }
   return {};
 }
 

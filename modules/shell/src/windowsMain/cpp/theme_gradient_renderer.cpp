@@ -109,6 +109,53 @@ struct Frame {
   int width = 0, height = 0;
 };
 
+// The physical pixels a frame covers. A pixel's colour depends only on the
+// gradient, client and scale, so a request inside them can reuse the frame.
+struct Coverage {
+  ThemeGradient gradient;
+  Rect client;
+  float scale = 1;
+  Point origin{};
+  int width = 0, height = 0;
+
+  [[nodiscard]] bool Contains(const Request& request) const noexcept {
+    return request.scale == scale && request.client == client &&
+           request.gradient == gradient && request.pixel_origin.x >= origin.x &&
+           request.pixel_origin.y >= origin.y &&
+           request.pixel_origin.x +
+                   std::ceil(request.region.width * request.scale) <=
+               origin.x + static_cast<float>(width) &&
+           request.pixel_origin.y +
+                   std::ceil(request.region.height * request.scale) <=
+               origin.y + static_cast<float>(height);
+  }
+};
+
+// The visible region plus overscan. Small resizes stay inside it without
+// stretching the old bitmap. On thin bars the padding is proportional to the
+// region, capped at 16 physical pixels.
+Coverage FrameCoverage(const Request& request) noexcept {
+  constexpr float kMaxDimension = 16384;
+  const auto visible_width =
+      static_cast<int>(std::ceil(request.region.width * request.scale));
+  const auto visible_height =
+      static_cast<int>(std::ceil(request.region.height * request.scale));
+  const auto margin = [](int extent) {
+    constexpr int kOverscan = 16;
+    return std::max(0,
+                    std::min({kOverscan, extent / 16,
+                              (static_cast<int>(kMaxDimension) - extent) / 2}));
+  };
+  const int pad_x = margin(visible_width), pad_y = margin(visible_height);
+  return {request.gradient,
+          request.client,
+          request.scale,
+          {request.pixel_origin.x - static_cast<float>(pad_x),
+           request.pixel_origin.y - static_cast<float>(pad_y)},
+          visible_width + 2 * pad_x,
+          visible_height + 2 * pad_y};
+}
+
 void CloseSurface(const media::LoadedImageSurface& surface) noexcept {
   try {
     if (surface)
@@ -135,6 +182,8 @@ struct UiState : std::enable_shared_from_this<UiState> {
   Point displayed_origin{}, requested_origin{};
   float displayed_scale = 1, scale = 1;
   std::optional<Frame> queued;
+  // What the displayed frame covers, and the newest raster still to arrive.
+  std::optional<Coverage> shown, requested;
   media::LoadedImageSurface loading{nullptr};
   winrt::event_token loaded{};
   bool reported = false;
@@ -212,6 +261,8 @@ UiState::~UiState() {
 }
 
 void UiState::Fail(const ThemeGradient& gradient) noexcept {
+  shown.reset();
+  requested.reset();
   try {
     if (!reported) {
       platform::WriteDefaultLog(LogLevel::kWarning,
@@ -279,6 +330,8 @@ void UiState::Ready(const media::LoadedImageSurface& sender,
         displayed_scale = frame.request.scale;
         brush->Set(sender, displayed_origin, displayed_scale, requested_origin,
                    scale);
+        shown = FrameCoverage(frame.request);
+        requested.reset();
         displayed = true;
         fallback(nullptr);
       } else {
@@ -311,20 +364,9 @@ Frame Rasterize(const Scene& scene, const Request& request) {
         height <= kMaxDimension && request.gradient.layer_count &&
         request.gradient.layer_count <= request.gradient.layers.size()))
     winrt::throw_hresult(E_INVALIDARG);
-  const auto visible_width = static_cast<int>(width);
-  const auto visible_height = static_cast<int>(height);
-  // Cover small resizes without stretching the old bitmap. On thin bars the
-  // padding is proportional to the region, capped at 16 physical pixels.
-  const auto margin = [](int extent) {
-    constexpr int kOverscan = 16;
-    return std::min({kOverscan, extent / 16,
-                     (static_cast<int>(kMaxDimension) - extent) / 2});
-  };
-  const int pad_x = margin(visible_width), pad_y = margin(visible_height);
-  const Point origin{request.pixel_origin.x - static_cast<float>(pad_x),
-                     request.pixel_origin.y - static_cast<float>(pad_y)};
-  Frame frame{request, nullptr, origin, visible_width + 2 * pad_x,
-              visible_height + 2 * pad_y};
+  const auto coverage = FrameCoverage(request);
+  Frame frame{request, nullptr, coverage.origin, coverage.width,
+              coverage.height};
 
   std::array<Layer, 3> layers{};
   for (std::size_t i = 0; i < request.gradient.layer_count; ++i) {
@@ -539,16 +581,52 @@ void ThemeGradientRenderer::Render(const ThemeGradient& gradient,
                                    Point pixel_origin,
                                    float scale) {
   auto& ui = *impl_->ui;
-  const Request request{gradient,     client, region,
-                        pixel_origin, scale,  ++ui.revision};
+  auto& scene = *impl_->scene;
+  Request request{gradient, client, region, pixel_origin, scale, ui.revision};
   ui.requested_origin = pixel_origin;
   ui.scale = request.scale;
   ui.brush->Map(ui.displayed_origin, ui.displayed_scale, ui.requested_origin,
                 scale);
+  if (ui.shown && ui.shown->Contains(request)) {
+    // The displayed pixels already cover the region. Drop any raster in
+    // flight: it was requested for other pixels and could be another
+    // gradient.
+    if (ui.requested) {
+      ui.requested.reset();
+      ui.queued.reset();
+      std::lock_guard lock(scene.mutex);
+      scene.revision = ++ui.revision;
+      scene.pending.reset();
+    }
+    return;
+  }
+  // The raster in flight covers it; superseding it would starve the brush.
+  if (ui.requested && ui.requested->Contains(request))
+    return;
+  // A region that changes inside an unchanged client is being dragged, as by
+  // the sidebar splitter. Rasterize ahead of it horizontally, so the drag
+  // reuses one frame instead of restarting a raster on every pointer move.
+  // Not a visual metric: the brush clips the frame to the region.
+  if (const auto& last = ui.requested ? ui.requested : ui.shown;
+      last && last->scale == scale && last->client == client &&
+      last->gradient == gradient) {
+    constexpr float kDragLookahead = 128;
+    const float reach = std::round(kDragLookahead * scale);
+    const float right_edge =
+        pixel_origin.x + std::ceil(region.width * request.scale);
+    const float left = std::clamp(pixel_origin.x, 0.0f, reach);
+    const float right =
+        std::clamp(std::round(client.width * scale) - right_edge, 0.0f, reach);
+    request.pixel_origin.x -= left;
+    request.region.x -= left / scale;
+    request.region.width += (left + right) / scale;
+  }
+  request.revision = ++ui.revision;
+  ui.requested = FrameCoverage(request);
   {
-    std::lock_guard lock(impl_->scene->mutex);
-    impl_->scene->revision = request.revision;
-    impl_->scene->pending = request;
+    std::lock_guard lock(scene.mutex);
+    scene.revision = request.revision;
+    scene.pending = request;
   }
   GetWorker().Wake();
 }

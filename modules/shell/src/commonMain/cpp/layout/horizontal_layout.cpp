@@ -129,7 +129,6 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
       window.flags.HasAny(WindowFlag::kFullscreen | WindowFlag::kTabFullscreen))
     return result;
 
-  const bool frameless = Frameless(prefs.flags);
   const float margin = PageFrameMargin(client, prefs.flags, tokens);
   const float reveal_width =
       std::min(tokens.compact.top_reveal_trigger, client.height);
@@ -192,12 +191,9 @@ ShellLayout ComputeHorizontalLayout(const WindowState& window,
   reserve_caption(result.tab_strip);
   result.tab_strip_visible = result.toolbar_visible &&
                              (separate || result.tabs == TabLayout::kCompact);
-  const float gap =
-      frameless || PageMarginsOf(prefs.flags) == PageMargins::kMinimal ? margin
-                                                                       : 0.0f;
   const float reserved_top =
       hidden ? margin
-             : std::min(client.height, std::max(caption, height) + gap);
+             : std::min(client.height, std::max(caption, height) + margin);
   result.card = client.Inset(margin, reserved_top, margin, margin);
   result.card_radius = PageFrameRadius(prefs.flags, tokens);
   if (result.toolbar_visible && !result.toolbar.empty())

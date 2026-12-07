@@ -1,5 +1,5 @@
 # Opt-in Windows production profile. The release-max preset selects the exact
-# clang-cl and LLD shipped in the sibling Chromium tree; ordinary builds retain
+# clang-cl and LLD shipped in the sibling Krypton tree; ordinary builds retain
 # their compiler, flags and output directory.
 include_guard(GLOBAL)
 
@@ -11,7 +11,7 @@ if(NOT KR_PLATFORM STREQUAL "windows" OR
   message(FATAL_ERROR "KR_RELEASE_MAX requires Windows clang-cl; use the release-max preset")
 endif()
 
-# Chromium ships the LLVM library driver inside lld-link.exe, not as a separate
+# The host toolchain provides the LLVM library driver through lld-link.exe instead of
 # llvm-lib.exe. Its /lib mode indexes the same LLVM bitcode used by ThinLTO.
 # Keep this override inside the opt-in graph so other profiles keep their ar.
 foreach(lang IN ITEMS C CXX)

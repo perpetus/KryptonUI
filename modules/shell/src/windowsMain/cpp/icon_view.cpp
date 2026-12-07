@@ -41,6 +41,20 @@ bool IconSet::Animates() const noexcept {
   return motion_.Enabled(brushes_.high_contrast());
 }
 
+media::Geometry MakeFluentIconGeometry(IconRole role, double size) {
+  const auto& source = Lookup(IconPack::kFluent, role);
+  const auto path = Parse(source.data);
+  const auto geometry = path.Data();
+  // Clear the temporary Path's association before the PathIcon adopts it.
+  path.Data(nullptr);
+  media::ScaleTransform transform;
+  const auto scale = size / std::max(source.width, source.height);
+  transform.ScaleX(scale);
+  transform.ScaleY(scale);
+  geometry.Transform(transform);
+  return geometry;
+}
+
 void IconSet::SetPack(IconPack pack, bool animate) {
   if (static_cast<std::size_t>(pack) >= packs::kPackCount)
     return;

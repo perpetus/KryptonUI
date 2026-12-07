@@ -94,7 +94,7 @@ def copy_from_deps():
 
 
 def setup_arc():
-    print("Setting up Arc browser icons...")
+    print("Preparing imported browser artwork...")
     arc_dir = DEST_DIR / "arc"
     arc_dir.mkdir(parents=True, exist_ok=True)
 
@@ -119,12 +119,12 @@ def setup_arc():
             im_128 = im.resize((128, int(128 * im.height / im.width)), Image.Resampling.LANCZOS)
             im_128.save(arc_dir / "arc_128x128.png")
         except Exception as e:
-            print(f"Failed to process Arc PNG: {e}", file=sys.stderr)
-    print("  [+] arc")
+            print(f"Failed to process source PNG: {e}", file=sys.stderr)
+    print("  [+] Imported artwork")
 
 
 def setup_thorium():
-    print("Setting up Thorium browser icons...")
+    print("Preparing imported browser artwork...")
     thorium_dir = DEST_DIR / "thorium"
     thorium_dir.mkdir(parents=True, exist_ok=True)
 
@@ -145,12 +145,12 @@ def setup_thorium():
             im_128 = im.resize((128, 128), Image.Resampling.LANCZOS)
             im_128.save(thorium_dir / "thorium_128x128.png")
         except Exception as e:
-            print(f"Failed to resize Thorium PNG: {e}", file=sys.stderr)
-    print("  [+] thorium")
+            print(f"Failed to resize source PNG: {e}", file=sys.stderr)
+    print("  [+] Imported artwork")
 
 
 def setup_helium():
-    print("Setting up Helium browser icons...")
+    print("Preparing imported browser artwork...")
     helium_dir = DEST_DIR / "helium"
     helium_dir.mkdir(parents=True, exist_ok=True)
 
@@ -171,12 +171,12 @@ def setup_helium():
             im_128 = im.resize((128, 128), Image.Resampling.LANCZOS)
             im_128.save(helium_dir / "helium_128x128.png")
         except Exception as e:
-            print(f"Failed to resize Helium PNG: {e}", file=sys.stderr)
-    print("  [+] helium")
+            print(f"Failed to resize source PNG: {e}", file=sys.stderr)
+    print("  [+] Imported artwork")
 
 
 def setup_zen():
-    print("Setting up Zen browser icons...")
+    print("Preparing imported browser artwork...")
     zen_dir = DEST_DIR / "zen"
     zen_dir.mkdir(parents=True, exist_ok=True)
 
@@ -198,8 +198,8 @@ def setup_zen():
             im_128 = im.resize((128, 128), Image.Resampling.LANCZOS)
             im_128.save(zen_dir / "zen_128x128.png")
         except Exception as e:
-            print(f"Failed to extract Zen PNG from ICO: {e}", file=sys.stderr)
-    print("  [+] zen")
+            print(f"Failed to extract source PNG from ICO: {e}", file=sys.stderr)
+    print("  [+] Imported artwork")
 
 
 def main():

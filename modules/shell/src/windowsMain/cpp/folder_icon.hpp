@@ -7,7 +7,7 @@
 #include "native_theme.hpp"
 
 namespace kr::win {
-// ZenFolder.mjs's layered SVG, drawn once per retained native row. Only a
+// Layered folder art, drawn once per retained native row. Only a
 // compositor scalar changes during the open/close transition.
 class FolderIcon {
  public:

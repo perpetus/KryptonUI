@@ -19,7 +19,7 @@ namespace kr {
                                                       TabId next) noexcept;
 
 // The sidebar section that receives a dropped tab. Each one promotes or
-// demotes the tab as Zen's moveToAnotherTabContainerIfNecessary does.
+// demotes the tab as the destination section requires.
 enum class TabDropSection : std::uint8_t {
   kKeep,        // a list without sections
   kEssentials,  // the Essentials grid shared by every space

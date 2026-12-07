@@ -156,7 +156,7 @@ void MockBrowser::PushPrivacyFeatures() const {
       20,
       Borrow("Online search suggestions"),
       Borrow("Shows suggestions from your default search engine as you type in "
-             "the address bar. Off by default, as in Helium. Changes apply "
+             "the address bar. Off by default in this profile. Changes apply "
              "immediately."),
       Borrow("Sends what you type in the address bar to your default search "
              "engine "

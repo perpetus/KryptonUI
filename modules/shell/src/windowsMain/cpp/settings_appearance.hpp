@@ -74,6 +74,7 @@ class AppearanceSettings {
   };
   std::array<controls::StackPanel, kSectionCount> sections_, groups_;
   controls::StackPanel root_, frameless_, tab_behavior_, behavior_rows_;
+  controls::TextBlock seamless_detail_{nullptr};
   controls::TextBlock pin_top_detail_{nullptr},
       frameless_margins_detail_{nullptr};
   controls::ComboBox scheme_, material_, icon_pack_, search_bar_, new_tab_,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "extension_reorder.hpp"
 #include "menu_material.hpp"
 #include "transient_surface.hpp"
 #include "view_context.hpp"
@@ -12,6 +13,13 @@ class AppMenuPresenter {
   AppMenuPresenter(HWND parent, ViewContext& context, Task on_closed);
   ~AppMenuPresenter();
   void Close(bool release = true) noexcept;
+  [[nodiscard]] bool IsExtensionDragging() const noexcept {
+    return extension_reorder_ && extension_reorder_->IsDragging();
+  }
+  void CancelExtensionDrag() noexcept {
+    if (extension_reorder_)
+      extension_reorder_->Cancel();
+  }
   void SetShortcutSymbols(bool symbols) { shortcut_symbols_ = symbols; }
   void SetText(const winrt::hstring& back, const winrt::hstring& zoom) {
     back_text_ = back;
@@ -57,6 +65,8 @@ class AppMenuPresenter {
                            bool show_shortcut = true,
                            const xaml::UIElement& tile_icon = nullptr);
   void Row(const MenuItem& item);
+  [[nodiscard]] controls::PathIcon RoleIcon(const MenuItem& item);
+  void UpdateCommandIcon(NativeButton& button, const MenuItem& item);
   void Controls(const MenuItem& item);
   void Tiles(const MenuItem& item);
   void Section(const MenuItem& item);
@@ -64,6 +74,7 @@ class AppMenuPresenter {
   void Separator();
   void FocusFirst();
   [[nodiscard]] bool RefreshInPlace(const MenuTree& tree);
+  [[nodiscard]] bool RefreshExtensionTiles(const MenuTree& tree);
   [[nodiscard]] bool RefreshLiveRows(const MenuTree& tree);
   [[nodiscard]] bool HasTileImage(std::size_t menu, std::size_t row) const;
   [[nodiscard]] bool LiveRows() const noexcept {
@@ -104,6 +115,7 @@ class AppMenuPresenter {
     NativeButton* button;
     ImageId id;
     controls::Image image;
+    controls::PathIcon fallback{nullptr};
   };
   std::vector<CommandImage> command_images_;
   struct TileImage {
@@ -112,6 +124,10 @@ class AppMenuPresenter {
     controls::TextBlock fallback;
   };
   std::vector<TileImage> tile_images_;
+  std::vector<ExtensionReorder::Tile> extension_tiles_;
+  std::unique_ptr<ExtensionReorder> extension_reorder_;
+  std::size_t extension_grid_menu_ = 0;
+  int extension_grid_columns_ = 0;
   const ImageStore* images_ = nullptr;
   controls::Primitives::Popup popup_;
   controls::Border surface_;

@@ -166,10 +166,29 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
       order_.push_back(tab.id);
   }
   const auto columns = std::max(std::size_t{1}, vm.favorite_columns);
+  const auto previous_columns = columns_;
+  const auto previous_width = std::exchange(grid_width_, vm.favorite_width);
   const bool reflow = columns_ != columns;
+  const bool motion_enabled =
+      (reflow || order_changed || reflow_) &&
+      context_.motion.Enabled(context_.brushes.high_contrast());
+  const bool animate_reflow = reflow && previous_columns &&
+                              previous_width > 0 && !dragging_ && !settling_ &&
+                              motion_enabled && vm.layout.sidebar_visible &&
+                              narrow_rail_ == vm.layout.narrow_sidebar_rail;
+  const auto origin = [&](std::size_t index, std::size_t count, float width) {
+    const float gap = kTokens.spacing.favorite_gap;
+    const float cell =
+        std::max(0.0f, (width - gap * static_cast<float>(count - 1)) /
+                           static_cast<float>(count));
+    return Point{static_cast<float>(index % count) * (cell + gap),
+                 static_cast<float>(index / count) * (row_height_ + gap)};
+  };
   if (reflow) {
-    root_.ColumnDefinitions().Clear();
-    for (std::size_t column = 0; column < columns; ++column)
+    const auto tracks = root_.ColumnDefinitions();
+    while (tracks.Size() > columns)
+      tracks.RemoveAtEnd();
+    while (tracks.Size() < columns)
       AddColumn(root_, 1, xaml::GridUnitType::Star);
     columns_ = columns;
   }
@@ -267,8 +286,17 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     if (inserted || reflow || tile.index != index) {
       Grid::SetRow(tile.cell, static_cast<int>(index / columns));
       Grid::SetColumn(tile.cell, static_cast<int>(index % columns));
+      if (!inserted && animate_reflow) {
+        const auto previous =
+            origin(tile.index, previous_columns, previous_width);
+        const auto next = origin(index, columns, grid_width_);
+        if (previous != next)
+          AnimateReflow(tile, {previous.x - next.x, previous.y - next.y});
+      }
       tile.index = index;
     }
+    if (tile.reflowed && (!motion_enabled || !vm.layout.sidebar_visible))
+      StopReflow(tile);
     tile.seen = generation_;
     const auto border = tab.active ? context_.brushes.favorite_active_border
                                    : context_.brushes.transparent;
@@ -446,12 +474,15 @@ void FavoritesGrid::BeginDrag(TabId dragged, bool accepts_tabs) {
     Settle(true);
   }
   ClosePreviews();
+  for (auto& [id, tile] : tiles_)
+    if (tile.reflowed)
+      StopReflow(tile);
   dragging_ = true;
   dragged_ = tiles_.contains(dragged) ? dragged : TabId{};
   accepts_tabs_ = accepts_tabs;
   gap_.reset();
   motion_ = context_.motion.Enabled(context_.brushes.high_contrast());
-  // Zen hides a dragged Essential; its image follows the pointer. Its icon
+  // Hide the dragged Essential; its image follows the pointer. Its icon
   // keeps its own visual for that image.
   if (dragged_)
     VisualOf(tiles_.at(dragged_)).Opacity(0);
@@ -471,6 +502,27 @@ const winrt::Microsoft::UI::Composition::Visual& FavoritesGrid::VisualOf(
         hosting::ElementCompositionPreview::GetElementVisual(tile.cell);
   }
   return tile.visual;
+}
+
+void FavoritesGrid::AnimateReflow(Tile& tile, Point offset) {
+  const auto& visual = VisualOf(tile);
+  if (!reflow_) {
+    const auto compositor = visual.Compositor();
+    reflow_ = compositor.CreateVector3KeyFrameAnimation();
+    reflow_.InsertExpressionKeyFrame(0, L"from");
+    reflow_.InsertKeyFrame(
+        1, {}, Bezier(compositor, kTokens.essentials_grid.reflow_easing));
+    reflow_.Duration(Ms(kTokens.essentials_grid.reflow_ms));
+  }
+  reflow_.SetVector3Parameter(L"from", {offset.x, offset.y, 0});
+  visual.StartAnimation(L"Translation", reflow_);
+  tile.reflowed = true;
+}
+
+void FavoritesGrid::StopReflow(Tile& tile) {
+  tile.visual.StopAnimation(L"Translation");
+  tile.visual.Properties().InsertVector3(L"Translation", {});
+  tile.reflowed = false;
 }
 
 void FavoritesGrid::Shift(Tile& tile, float2 offset, bool animate) {
@@ -510,8 +562,9 @@ std::optional<std::size_t> FavoritesGrid::SlotAt(Point point) const {
   const auto column = std::min(
       columns - 1,
       static_cast<std::size_t>(std::max(0.0f, point.x) / (cell.x + gap)));
-  const auto row =
-      static_cast<std::size_t>(std::max(0.0f, point.y) / (cell.y + gap));
+  const auto row = static_cast<std::size_t>(
+      std::max(0.0f, point.y - static_cast<float>(root_.Padding().Top)) /
+      (cell.y + gap));
   // A moved Essential lands among the others; an added tab among all of them.
   const auto last = dragged_ ? order_.size() - 1 : order_.size();
   return std::min(row * columns + column, last);
@@ -585,9 +638,10 @@ void FavoritesGrid::AppendAnchors(std::vector<Anchor>& anchors,
                        context_.bounds(tile.button->control), visible});
 }
 
-void FavoritesGrid::ClosePreviews() {
+void FavoritesGrid::ClosePreviews(std::uint32_t request) {
   for (const auto& [id, tile] : tiles_)
-    tile.preview->Close();
+    if (!request || tile.preview->RequestId() == request)
+      tile.preview->Close();
 }
 
 void FavoritesGrid::ResetPointerState() {

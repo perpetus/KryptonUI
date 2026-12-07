@@ -14,6 +14,11 @@
 namespace kr::win {
 namespace media = xaml::Media;
 using design::icon_packs::IconRole;
+
+// The generated pack shares path data and dimensions. Each XAML icon owns
+// the geometry made from them.
+[[nodiscard]] media::Geometry MakeFluentIconGeometry(IconRole role,
+                                                     double size);
 class NativeMotion;
 class IconView;
 

@@ -25,7 +25,7 @@ enum class Sprite {
   kPlaybackNotes,
 };
 
-// Zen's animated library icons: a 36-frame strip seen through a one-frame
+// Animated Library icons: a 36-frame strip seen through a one-frame
 // window, like the CSS sprites it comes from. Frames step on the compositor.
 // The strip is rasterized by SvgImageSource at the window's scale and only
 // re-rendered when its colours or scale change.
@@ -36,7 +36,7 @@ class SpriteIcon {
   SpriteIcon(const SpriteIcon&) = delete;
   SpriteIcon& operator=(const SpriteIcon&) = delete;
 
-  // Zen's context-stroke and context-fill; a transparent fill draws nothing.
+  // Context stroke and fill; a transparent fill draws nothing.
   void SetColors(Color stroke, Color fill, float scale, bool glow = false);
   void ShowFrame(int frame);
   // Steps from `from` to `to`, a frame at a time, like steps(36, jump-none).

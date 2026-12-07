@@ -60,6 +60,15 @@ Result<void> Shell::ShowTabRenameEditor(TabId tab, std::string_view title) {
       return {};
     }
     view_->TraceTabRename(ShellView::TabRenameTrace::kReplyAccepted);
+  } else if (const auto from_menu = menu_tab_renames_.find(tab);
+             from_menu != menu_tab_renames_.end()) {
+    const auto generation = from_menu->second;
+    menu_tab_renames_.erase(from_menu);
+    if (generation != tab_rename_interaction_) {
+      view_->TraceTabRename(ShellView::TabRenameTrace::kReplyStale);
+      return {};
+    }
+    view_->TraceTabRename(ShellView::TabRenameTrace::kReplyAccepted);
   }
   if (!browser_.CanRenameTabs())
     return Fail(ErrorCode::kUnsupported, "Host cannot rename tabs");

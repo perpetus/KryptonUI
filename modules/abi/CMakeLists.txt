@@ -1,5 +1,5 @@
 # The contract between the browser and a platform UI module. Plain C, header
-# only, so Chromium (or any host) can include it without adopting C++23.
+# only, so the browser host can include it without adopting C++23.
 add_library(kr_abi INTERFACE)
 target_include_directories(kr_abi INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 

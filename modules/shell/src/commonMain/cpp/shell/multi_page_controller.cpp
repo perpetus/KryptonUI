@@ -114,8 +114,106 @@ bool Shell::OnSplitChooserAccepted() {
     OnSplitChooserDismissed();
   return result.has_value();
 }
+SplitDrop Shell::SplitDropAt(TabId dragged, TabId target) const {
+  if (!browser_.CanMultiPage() || OnboardingActive() || dragged == target)
+    return SplitDrop::kReorder;
+  const auto available = [this](TabId id) {
+    const auto* tab = store_.FindTab(id);
+    return tab && !store_.IsTransientTab(id) &&
+           (!store_.active_space() || store_.active_space() == tab->space ||
+            tab->flags.Has(TabFlag::kFavorite));
+  };
+  if (!available(dragged) || !available(target))
+    return SplitDrop::kReorder;
+  const auto* group = store_.SplitForTab(target);
+  if (group && (group->count >= kMaxSplitMembers ||
+                store_.SplitForTab(dragged) == group))
+    return SplitDrop::kBlocked;
+  return SplitDrop::kAvailable;
+}
+
+void Shell::OnTabDroppedToSplit(TabId dragged, TabId target) {
+  if (SplitDropAt(dragged, target) != SplitDrop::kAvailable)
+    return;
+  const auto* group = store_.SplitForTab(target);
+  const auto* source = store_.FindTab(dragged);
+  std::array<TabId, kMaxSplitMembers> order{target, dragged};
+  std::size_t count = 2;
+  auto layout = SplitLayout::kColumns;
+  if (group) {
+    const auto tabs = group->tabs();
+    const auto position = std::ranges::find(tabs, target) - tabs.begin() + 1;
+    if (!store_.SplitForTab(dragged) &&
+        !source->flags.HasAny(TabFlag::kPinned | TabFlag::kFavorite) &&
+        !store_.FindTab(target)->flags.Has(TabFlag::kPinned)) {
+      const KrSplitEdit edit{sizeof(KrSplitEdit),
+                             KR_SPLIT_INSERT,
+                             group->revision,
+                             dragged.value,
+                             group->space.value,
+                             static_cast<std::size_t>(position),
+                             static_cast<KrSplitLayout>(group->layout),
+                             0.5f};
+      const KrMultiPageCommand command{
+          .struct_size = sizeof(KrMultiPageCommand),
+          .kind = KR_MULTI_PAGE_EDIT_SPLIT,
+          .tab = dragged.value,
+          .group = group->id.value,
+          .revision = group->revision,
+          .edit = &edit};
+      if (browser_.MultiPageCommand(command))
+        browser_.ActivateTab(dragged);
+      return;
+    }
+    // The existing group creation path handles saved-tab copies and detaching
+    // members from their old split, just as the split menu does.
+    std::ranges::copy(tabs.first(position), order.begin());
+    order[position] = dragged;
+    std::ranges::copy(tabs.subspan(position), order.begin() + position + 1);
+    count = group->count + 1;
+    layout = group->layout;
+  }
+  std::array<KrSplitMember, kMaxSplitMembers> members{};
+  for (std::size_t i = 0; i < count; ++i)
+    members[i] = {sizeof(KrSplitMember), order[i].value};
+  const KrMultiPageCommand command{
+      .struct_size = sizeof(KrMultiPageCommand),
+      .kind = KR_MULTI_PAGE_NEW_SPLIT,
+      .tab = dragged.value,
+      .members = members.data(),
+      .member_count = count,
+      .member_size = sizeof(KrSplitMember),
+      .layout = static_cast<KrSplitLayout>(layout)};
+  (void)browser_.MultiPageCommand(command);
+}
+
+bool Shell::DetachSplitPaneForDrop(TabId tab) {
+  const auto* group = store_.SplitForTab(tab);
+  if (!group)
+    return false;
+  const KrSplitEdit edit{sizeof(KrSplitEdit),
+                         KR_SPLIT_DETACH,
+                         group->revision,
+                         tab.value,
+                         group->space.value,
+                         0,
+                         static_cast<KrSplitLayout>(group->layout),
+                         0.5f};
+  const KrMultiPageCommand command{.struct_size = sizeof(KrMultiPageCommand),
+                                   .kind = KR_MULTI_PAGE_EDIT_SPLIT,
+                                   .tab = tab.value,
+                                   .group = group->id.value,
+                                   .revision = group->revision,
+                                   .edit = &edit};
+  return browser_.MultiPageCommand(command).has_value();
+}
+
 void Shell::OnSplitPaneActivated(TabId tab) {
   browser_.ActivateTab(tab);
+}
+void Shell::OnSplitPaneClosed(TabId tab) {
+  if (store_.SplitForTab(tab))
+    browser_.CloseTab(tab);
 }
 std::optional<SplitRowVm> Shell::OnSplitRowRequested(TabId tab) const {
   return PresentSplitRow(store_, tab);

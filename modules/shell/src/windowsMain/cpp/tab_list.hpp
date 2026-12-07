@@ -1,5 +1,6 @@
 #pragma once
 
+#include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
 
 #include <array>
@@ -58,19 +59,35 @@ struct ClearTabsButton {
   bool has_focus = false;
 };
 
+struct SplitPaneChrome {
+  ~SplitPaneChrome();
+  TabId id;
+  controls::Grid root{nullptr};
+  controls::Button select{nullptr};
+  controls::Grid content{nullptr};
+  controls::Grid icon{nullptr};
+  controls::Image image{nullptr};
+  controls::TextBlock glyph{nullptr};
+  controls::TextBlock title{nullptr};
+  std::unique_ptr<NativeButton> close;
+  std::string title_text;
+  std::size_t index = kMaxSplitMembers;
+  std::size_t total = 0;
+  controls::Border separator{nullptr};
+  controls::Button::Click_revoker selected;
+  xaml::UIElement::PointerEntered_revoker entered;
+  xaml::UIElement::PointerExited_revoker exited;
+  xaml::UIElement::RightTapped_revoker context;
+  xaml::Input::PointerEventHandler pressed{nullptr};
+  xaml::Input::PointerEventHandler released{nullptr};
+  xaml::UIElement::PointerCaptureLost_revoker capture_lost;
+  xaml::UIElement::PointerCanceled_revoker canceled;
+  xaml::FrameworkElement::SizeChanged_revoker sized;
+};
+
 struct SplitRowChrome {
   controls::Grid root{nullptr};
-  std::array<controls::Button, kMaxSplitMembers> buttons{nullptr, nullptr,
-                                                         nullptr, nullptr};
-  std::array<controls::Border, kMaxSplitMembers> indicators{nullptr, nullptr,
-                                                            nullptr, nullptr};
-  std::array<controls::Image, kMaxSplitMembers> images{nullptr, nullptr,
-                                                       nullptr, nullptr};
-  std::array<controls::TextBlock, kMaxSplitMembers> glyphs{nullptr, nullptr,
-                                                           nullptr, nullptr};
-  std::array<TabId, kMaxSplitMembers> tabs{};
-  std::array<std::string, kMaxSplitMembers> titles{};
-  std::array<controls::Button::Click_revoker, kMaxSplitMembers> clicks;
+  std::array<std::unique_ptr<SplitPaneChrome>, kMaxSplitMembers> panes;
   std::size_t count = 0;
 };
 
@@ -154,6 +171,7 @@ struct TabRow {
 
 struct TabRecord {
   TabId id;
+  SplitGroupId group;
   StripSlot slot;
   std::size_t depth = 0;
   std::uint64_t seen = 0;
@@ -180,6 +198,7 @@ class TabList {
   ~TabList();
   void Render(const ShellViewModel& vm);
   void SetIconOnly(bool icons, bool narrow);
+  void SetDockedFrame(bool sidebar_on_right, float outset, float row_inset);
   void SetHorizontal(bool horizontal);
   // Whether the active tab reaches the strip's bottom edge: where the strip
   // borders the navigation row or the page (Classic and Dynamic).
@@ -188,7 +207,7 @@ class TabList {
       std::move_only_function<void(float)> changed) {
     horizontal_extent_changed_ = std::move(changed);
   }
-  void DismissHover();
+  void DismissHover(std::uint32_t request = 0);
   void CancelPointerInteraction(bool cancel_rename = true);
   void ResetPointerState();
   void RefreshPointerHover();
@@ -227,6 +246,7 @@ class TabList {
   void SetHovered(TabRow& row, bool hovered);
   void LayoutHorizontalRows();
   void SizeHorizontalRow(TabRow& row);
+  [[nodiscard]] xaml::Thickness VerticalRowMargin() const;
   void AssignStripSlots();
   void EnsureFlares(TabRow& row);
   [[nodiscard]] bool Attached(const TabRow& row) const noexcept {
@@ -239,7 +259,14 @@ class TabList {
   [[nodiscard]] TabDropSection StripSectionAt(std::size_t index) const;
   void ApplyRowContent(TabRow& row);
   void UpdatePinnedReset(TabRow& row, bool visible);
-  void UpdateSplitRow(TabRow& row);
+  void UpdateSplitRow(TabRow& row, bool animate = false);
+  std::unique_ptr<SplitPaneChrome> MakeSplitPane(TabRow& row, TabId id);
+  void UpdateSplitPaneLayout(const TabRow& row, SplitPaneChrome& pane);
+  void PaintSplitRow(TabRow& row, bool animate);
+  void HideSplitRow(TabRow& row);
+  void RefreshSplitHover(TabRow& row, bool hovered);
+  void CloseSplitPaneWithPointer(TabId tab);
+  [[nodiscard]] TabId TabOf(const IInspectable& item) const;
   void CloseWithPointer(const TabRow& row);
   void SetHoverWidth(float width);
   std::unique_ptr<TabRow> CreateTabRow(const controls::ListViewItem& container,
@@ -263,11 +290,16 @@ class TabList {
       kList,        // between rows, before displayed_[position]
       kEssentials,  // the Essentials grid's `slot`
       kFolder,      // into `folder`
+      kSplit,
+      kSplitBlocked,
     };
     Kind kind = Kind::kNone;
     std::size_t position = 0;
     std::size_t slot = 0;
     FolderId folder;
+    std::size_t depth = 0;
+    TabId pane;
+    Rect split_bounds;
     friend bool operator==(const DropTarget&, const DropTarget&) = default;
   };
   // A realized row along the list's axis, in ItemsPanelRoot coordinates.
@@ -275,11 +307,17 @@ class TabList {
     std::size_t index = 0;
     float start = 0, end = 0;
     Rect bounds;
+    struct Pane {
+      TabId id;
+      Rect bounds;
+    };
+    std::array<Pane, kMaxSplitMembers> panes{};
   };
   struct DragState {
     DragPhase phase = DragPhase::kIdle;
     DragSource source = DragSource::kTab;
     TabId tab;
+    TabId pane;
     FolderId folder;
     std::uint32_t pointer = 0;
     Point origin;  // in tabs_
@@ -305,7 +343,12 @@ class TabList {
   void WatchScroll();
   void HighlightFolder(FolderId folder);
   void ShowDragTile(bool tile);
+  // The split cursor while `kind` is a split target, the inherited one
+  // otherwise.
+  void SetDragCursor(DropTarget::Kind kind);
   void EndDrag(bool dropped);
+  [[nodiscard]] DropTarget DragTarget(
+      const xaml::Input::PointerRoutedEventArgs& args);
   [[nodiscard]] TabDropSection SectionAt(std::size_t position) const;
   [[nodiscard]] std::pair<TabId, TabId> NeighboursAt(
       std::size_t position) const;
@@ -337,6 +380,13 @@ class TabList {
   foundation::Collections::IObservableVector<IInspectable> items_{nullptr};
   // Off-screen records retain only stable collection keys and row links.
   std::unordered_map<TabId, TabRecord> records_;
+  controls::ControlTemplate split_pane_template_{nullptr};
+  struct SplitListItem {
+    IInspectable item{nullptr};
+    std::uint64_t seen = 0;
+  };
+  std::unordered_map<SplitGroupId, SplitListItem> split_items_;
+  std::unordered_map<void*, TabId> split_representatives_;
   std::unordered_map<FolderId, FolderRecord> folder_records_;
   ThemeVm folder_theme_;
   std::array<winrt::hstring, kFolderTextKeys.size()> folder_text_{};
@@ -363,6 +413,8 @@ class TabList {
   std::uint64_t generation_ = 0;
   bool images_dirty_ = false;
   bool icon_only_ = false;
+  bool page_on_left_ = false;
+  float page_row_inset_ = -1;
   bool narrow_rail_ = false;
   bool horizontal_ = false;
   TabLayout attachment_layout_ = TabLayout::kVertical;
@@ -393,6 +445,7 @@ class TabList {
       MeasureTabPreview(kTokens.tab_hover.width);
   winrt::hstring agent_working_text_ = NativeText(UiText::kAgentWorking);
   winrt::hstring close_text_ = NativeText(UiText::kCloseTab);
+  winrt::hstring pane_position_text_ = NativeText(UiText::kSplitPanePosition);
   winrt::hstring pinned_reset_text_ = NativeText(UiText::kResetPinnedTab);
   winrt::hstring mute_text_ = NativeText(UiText::kMuteTab);
   winrt::hstring unmute_text_ = NativeText(UiText::kUnmuteTab);
@@ -408,6 +461,8 @@ class TabList {
   std::vector<DragSlot> drag_slots_;
   bool drag_slots_dirty_ = true;
   std::unique_ptr<TabDragVisuals> drag_visuals_;
+  winrt::Microsoft::UI::Input::InputCursor split_cursor_{nullptr},
+      blocked_cursor_{nullptr};
   std::unique_ptr<LiveFolderEditor> live_folder_editor_;
   TabId rename_tab_, rename_anchor_;
   bool rename_open_ = false;

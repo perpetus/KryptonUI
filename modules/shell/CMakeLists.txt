@@ -76,7 +76,7 @@ add_custom_command(
 add_custom_target(kr_design_provider_icons
                   DEPENDS "${KR_PROVIDER_ICONS_HEADER}")
 
-# Zen's animated library sprites, rewritten for SvgImageSource.
+# Animated library sprites compiled for SvgImageSource.
 file(GLOB KR_SPRITE_SOURCES CONFIGURE_DEPENDS
      "${PROJECT_SOURCE_DIR}/design/icons/library/*.svg")
 set(KR_SPRITES_HEADER

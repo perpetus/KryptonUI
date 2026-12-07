@@ -55,6 +55,12 @@ TabHoverCard::TabHoverCard(ViewContext& context,
                  winrt::Microsoft::UI::Input::PointerDeviceType::Mouse ||
              context_.pointer_over(target)))
           return;
+        if (IsOpen() && pointer_preview_ &&
+            args.Pointer().PointerDeviceType() ==
+                winrt::Microsoft::UI::Input::PointerDeviceType::Mouse) {
+          context_.hover_changed();
+          return;
+        }
         if (IsOpen())
           context_.tab_previews.NoteExit();
         Close();
@@ -66,7 +72,7 @@ TabHoverCard::TabHoverCard(ViewContext& context,
   focused_ = keyboard.GotFocus(winrt::auto_revoke, [this](auto&&, auto&&) {
     const auto element = focus_.get();
     if (element && element.FocusState() == xaml::FocusState::Keyboard)
-      Open();
+      Open(false);
   });
   blurred_ = keyboard.LostFocus(winrt::auto_revoke,
                                 [this](auto&&, auto&&) { Close(); });
@@ -95,7 +101,7 @@ void TabHoverCard::Schedule() {
     return;
   const auto delay = context_.tab_previews.ShowDelay();
   if (delay <= std::chrono::milliseconds::zero()) {
-    Open();
+    Open(true);
     return;
   }
   if (!timer_) {
@@ -105,21 +111,22 @@ void TabHoverCard::Schedule() {
     timer_ = target.DispatcherQueue().CreateTimer();
     timer_.IsRepeating(false);
     // A missed exit must not open a card for a tab the pointer has left.
-    tick_ = timer_.Tick(winrt::auto_revoke, [this](auto&&, auto&&) {
-      if (const auto target = target_.get();
-          target && context_.pointer_over(target))
-        Open();
-    });
+    tick_ =
+        timer_.Tick(winrt::auto_revoke, [this](auto&&, auto&&) { Open(true); });
   }
   timer_.Interval(delay);
   timer_.Start();
 }
 
-void TabHoverCard::Open() {
+void TabHoverCard::Open(bool pointer) {
   if (timer_)
     timer_.Stop();
   if (!tab_ || IsOpen())
     return;
+  const auto target = target_.get();
+  if (!target || (pointer && !context_.pointer_over(target)))
+    return;
+  pointer_preview_ = pointer;
   Build();
   title_.Text(target_title_);
   domain_.Text(target_domain_);
@@ -265,7 +272,7 @@ void TabHoverCard::Render(const ShellViewModel& vm) {
   }
   const auto target = target_.get();
   const bool horizontal = vm.layout.tabs != TabLayout::kVertical;
-  if (!target ||
+  if (!target || (pointer_preview_ && !context_.pointer_over(target)) ||
       !(horizontal ? vm.layout.tab_strip_visible : vm.layout.sidebar_visible)) {
     Close();
     return;
@@ -315,7 +322,8 @@ void TabHoverCard::Render(const ShellViewModel& vm) {
                                           : context_.brushes.preview_background;
   if (viewport_.Background() != backdrop)
     viewport_.Background(backdrop);
-  context_.tab_previews.Render(request_id_, card_, vm, anchor);
+  context_.tab_previews.Render(request_id_, card_, vm, anchor,
+                               pointer_preview_ ? target : nullptr);
 }
 
 }  // namespace kr::win

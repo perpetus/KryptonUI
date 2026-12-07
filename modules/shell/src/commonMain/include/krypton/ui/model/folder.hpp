@@ -7,7 +7,7 @@
 #include "krypton/ui/core/ids.hpp"
 
 namespace kr {
-// Zen's default includes the root folder in its five levels.
+// The five folder levels include the root folder.
 inline constexpr std::size_t kMaxFolderDepth = 5;
 enum class LiveFolderProvider : unsigned { kOff, kRss, kPullRequests, kIssues };
 struct Folder {

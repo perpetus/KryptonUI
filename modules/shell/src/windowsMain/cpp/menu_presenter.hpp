@@ -20,6 +20,8 @@ class MenuPresenter {
   MenuPresenter(HWND parent, ViewContext& context, Task on_closed);
   ~MenuPresenter();
   void Close(bool release = true) noexcept;
+  [[nodiscard]] bool IsExtensionDragging() const noexcept;
+  void CancelExtensionDrag() noexcept;
   void Show(std::uint32_t request,
             const MenuTree& tree,
             Rect anchor,
@@ -74,12 +76,10 @@ class MenuPresenter {
   [[nodiscard]] std::unique_ptr<NativeItem> CreateItem(
       const MenuItem& item,
       std::uint32_t request_id);
-  void SetSubmenu(const controls::MenuFlyoutSubItem& submenu,
-                  const MenuItem& item);
-  void SetItem(const controls::MenuFlyoutItem& native, const MenuItem& item);
-  void UpdateIcon(const controls::MenuFlyoutItem& native, const MenuItem& item);
-  void UpdateIcon(const controls::MenuFlyoutSubItem& native,
-                  const MenuItem& item);
+  void SetSubmenu(const controls::MenuFlyoutSubItem& submenu, NativeItem& row);
+  void SetItem(const controls::MenuFlyoutItem& native, NativeItem& row);
+  void RefreshNativeImages(
+      const std::vector<std::unique_ptr<NativeItem>>& rows);
   media::ImageSource Bitmap(ImageId id) {
     return context_.images.Get(id, images_);
   }
@@ -98,6 +98,7 @@ class MenuPresenter {
   std::vector<controls::MenuFlyoutPresenter> glass_menus_, seen_glass_menus_;
   bool refreshing_glass_ = false;
   bool menu_open_ = false;
+  bool menu_closing_ = false;
   bool menu_opened_for_input_ = false;
   bool shortcut_symbols_ = false;
   std::uint32_t menu_request_ = 0;

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <utility>
 
 #include "chrome_commands.hpp"
@@ -111,6 +112,7 @@ constexpr std::string_view kGlyphDownload = "";
 enum ActionIds : KrActionId {
   kActionBookmark = 1,
   kActionShield = 2,
+  kActionReadingList = 2001,
   kActionDownloads = 3,
   kActionSiteData = 4,
   kActionCopyLink = 5,
@@ -446,7 +448,8 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
          std::size_t index, std::uint32_t disposition) noexcept {
         AtBoundary([&] {
           auto& mock = Self(self);
-          if (request == mock.suggestion_request_ && generation == 1)
+          if (request == mock.suggestion_request_ &&
+              generation == mock.suggestion_generation_)
             mock.AcceptSuggestion(index, disposition);
         });
       };
@@ -455,9 +458,20 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
                                          std::size_t index) noexcept {
     AtBoundary([&] {
       auto& mock = Self(self);
-      if (request == mock.suggestion_request_ && generation == 1 &&
+      if (request == mock.suggestion_request_ &&
+          generation == mock.suggestion_generation_ &&
           index < mock.last_suggestions_.size())
         mock.selected_suggestion_ = index;
+    });
+  };
+  table_.delete_suggestion_snapshot = [](void* self, std::uint32_t request,
+                                         std::uint64_t generation,
+                                         std::size_t index) noexcept {
+    AtBoundary([&] {
+      auto& mock = Self(self);
+      if (request == mock.suggestion_request_ &&
+          generation == mock.suggestion_generation_)
+        mock.DeleteSuggestion(index);
     });
   };
   table_.cancel_suggestions = [](void* self, std::uint32_t request) noexcept {
@@ -538,6 +552,25 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
     });
   };
   table_.stop_dictation = [](void*, uint32_t) noexcept {};
+  table_.move_extension_action = [](void* self, KrActionId action, bool pinned,
+                                    std::size_t index) noexcept {
+    AtBoundary([&] {
+      auto& browser = Self(self);
+      const auto first = pinned ? kActionShield : 2002;
+      const auto second = pinned ? kActionReadingList : 2003;
+      if (index > 1 || (action != first && action != second))
+        return;
+      auto& reverse = pinned ? browser.reverse_pinned_extensions_
+                             : browser.reverse_menu_extensions_;
+      reverse = (action == first) == (index == 1);
+      if (pinned)
+        browser.PushActions();
+      else if (browser.chrome_menu_request_)
+        (void)browser.ShowChromeMenu(browser.chrome_menu_request_,
+                                     browser.chrome_menu_kind_,
+                                     browser.chrome_menu_target_);
+    });
+  };
   table_.invoke_action = [](void* self, KrActionId action,
                             KrRect anchor) noexcept {
     AtBoundary([&] {
@@ -600,7 +633,18 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
     AtBoundary([&] {
       MockBrowser& mock = Self(self);
       mock.content_bounds_ = bounds;
-      mock.content_radius_ = radius;
+      mock.content_top_radius_ = mock.content_radius_ = radius;
+      if (mock.callbacks_.page_changed)
+        mock.callbacks_.page_changed();
+    });
+  };
+  table_.set_content_bounds_with_radii = [](void* self, KrRect bounds,
+                                            float top, float bottom) noexcept {
+    AtBoundary([&] {
+      MockBrowser& mock = Self(self);
+      mock.content_bounds_ = bounds;
+      mock.content_top_radius_ = top;
+      mock.content_radius_ = bottom;
       if (mock.callbacks_.page_changed)
         mock.callbacks_.page_changed();
     });
@@ -816,8 +860,8 @@ void MockBrowser::Seed() {
   AddTab(2, KR_TAB_ATTENTION, "Team chat", "https://chat.example.com",
          0xFF4A154B);
 
-  AddTab(3, KR_TAB_PINNED, "Chromium code search",
-         "https://source.chromium.org", 0xFF4285F4);
+  AddTab(3, KR_TAB_PINNED, "Source code search", "https://source.chromium.org",
+         0xFF4285F4);
   AddTab(3, 0, "Perfetto UI", "https://ui.perfetto.dev", 0xFF0F9D58);
 
   for (int i = 0; i < options_.extra_tabs; ++i) {
@@ -980,6 +1024,12 @@ void MockBrowser::PushQuickWindowInfo() const {
   ui_.set_quick_window_info(ui_.self, &info);
 }
 
+void MockBrowser::SetTabPageColor(KrTabId id, KrColor color) {
+  if (attached_ && KR_HAS_SLOT(&ui_, KrShellUI, set_tab_page_color) &&
+      ui_.set_tab_page_color)
+    ui_.set_tab_page_color(ui_.self, id, color);
+}
+
 void MockBrowser::PushNav() const {
   if (!attached_)
     return;
@@ -1006,7 +1056,7 @@ void MockBrowser::PushActions() const {
     return;
   const std::uint32_t on = KR_ACTION_VISIBLE | KR_ACTION_ENABLED;
   const auto zoom = std::format("{}%", page_zoom_percent_);
-  const std::array actions = {
+  std::array actions = {
       KrAction{.struct_size = sizeof(KrAction),
                .id = kActionBookmark,
                .kind = KR_ACTION_PAGE,
@@ -1018,7 +1068,7 @@ void MockBrowser::PushActions() const {
       KrAction{.struct_size = sizeof(KrAction),
                .id = kActionShield,
                .kind = KR_ACTION_EXTENSION,
-               .flags = on,
+               .flags = on | KR_ACTION_REORDERABLE_EXTENSION,
                .label = Str("uBlock Origin"),
                .tooltip = Str("uBlock Origin: 12 blocked"),
                .glyph = Str(kGlyphShield),
@@ -1026,6 +1076,14 @@ void MockBrowser::PushActions() const {
                .badge_color = 0xFFB91C1C,
                .progress = -1,
                .badge_text_color = 0xFFFFFFFF},
+      KrAction{.struct_size = sizeof(KrAction),
+               .id = kActionReadingList,
+               .kind = KR_ACTION_EXTENSION,
+               .flags = on | KR_ACTION_REORDERABLE_EXTENSION,
+               .label = Str("Reading list"),
+               .tooltip = Str("Reading list"),
+               .glyph = Str(""),
+               .progress = -1},
       KrAction{.struct_size = sizeof(KrAction),
                .id = kActionCopyLink,
                .kind = KR_ACTION_COPY_LINK,
@@ -1074,6 +1132,8 @@ void MockBrowser::PushActions() const {
                .glyph = Str("\uEA86"),
                .progress = -1},
   };
+  if (reverse_pinned_extensions_)
+    std::swap(actions[1], actions[2]);
   ui_.set_actions(ui_.self, actions.data(), actions.size(), sizeof(KrAction));
 }
 
@@ -1247,11 +1307,20 @@ void MockBrowser::SetWindowState(float width,
       .struct_size = sizeof(KrWindowState),
       .flags = (active ? KR_WINDOW_ACTIVE : 0u) |
                (maximized ? KR_WINDOW_MAXIMIZED : 0u) |
-               (fullscreen_ ? KR_WINDOW_FULLSCREEN : 0u),
+               (fullscreen_ ? KR_WINDOW_FULLSCREEN : 0u) |
+               (content_rows_ ? KR_WINDOW_CONTENT_ROWS : 0u),
       .scale_factor = scale_factor,
       .client = {0, 0, width, height},
   };
   ui_.set_window_state(ui_.self, &state);
+}
+
+void MockBrowser::SetContentRows(bool shown) {
+  if (content_rows_ == shown)
+    return;
+  content_rows_ = shown;
+  SetWindowState(window_width_, window_height_, window_scale_, window_active_,
+                 window_maximized_);
 }
 
 void MockBrowser::FocusAddress(bool select_all) {
@@ -1533,7 +1602,11 @@ void MockBrowser::SwitchSpace(KrSpaceId id) {
 
 void MockBrowser::Suggest(std::uint32_t request_id, std::string_view text) {
   selected_suggestion_.reset();
+  if (request_id != suggestion_request_)
+    suggestion_generation_ = 0;
   suggestion_request_ = request_id;
+  suggestion_text_ = text;
+  ++suggestion_generation_;
   last_suggestions_.clear();
   std::vector<std::string> contents;
   std::vector<std::string> descriptions;
@@ -1543,7 +1616,8 @@ void MockBrowser::Suggest(std::uint32_t request_id, std::string_view text) {
   auto add = [&](std::uint32_t kind, std::uint32_t flags, std::string content,
                  std::string description, KrTabId switch_to = 0,
                  KrImageId icon = 0) {
-    last_suggestions_.push_back({content, switch_to});
+    last_suggestions_.push_back(
+        {content, switch_to, (flags & KR_SUGGESTION_DELETABLE) != 0});
     contents.push_back(std::move(content));
     descriptions.push_back(std::move(description));
     items.push_back({.struct_size = sizeof(KrSuggestion),
@@ -1573,7 +1647,8 @@ void MockBrowser::Suggest(std::uint32_t request_id, std::string_view text) {
   for (std::string_view entry : kHistory) {
     if (items.size() >= 8)
       break;
-    if (entry.contains(needle)) {
+    if (entry.contains(needle) &&
+        std::ranges::find(removed_history_, entry) == removed_history_.end()) {
       add(KR_SUGGESTION_HISTORY, KR_SUGGESTION_DELETABLE, std::string(entry),
           "From your history");
     }
@@ -1585,12 +1660,31 @@ void MockBrowser::Suggest(std::uint32_t request_id, std::string_view text) {
   if (attached_) {
     if (KR_HAS_SLOT(&ui_, KrShellUI, set_suggestion_snapshot) &&
         ui_.set_suggestion_snapshot)
-      ui_.set_suggestion_snapshot(ui_.self, request_id, 1, items.data(),
-                                  items.size(), sizeof(KrSuggestion));
+      ui_.set_suggestion_snapshot(ui_.self, request_id, suggestion_generation_,
+                                  items.data(), items.size(),
+                                  sizeof(KrSuggestion));
     else
       ui_.set_suggestions(ui_.self, request_id, items.data(), items.size(),
                           sizeof(KrSuggestion));
   }
+}
+
+void MockBrowser::DeleteSuggestion(std::size_t index) {
+  if (index >= last_suggestions_.size() || !last_suggestions_[index].deletable)
+    return;
+  auto selected = selected_suggestion_.value_or(index);
+  if (selected > index)
+    --selected;
+  removed_history_.push_back(last_suggestions_[index].text);
+  const auto text = suggestion_text_;
+  Suggest(suggestion_request_, text);
+  if (!last_suggestions_.empty())
+    selected_suggestion_ = std::min(selected, last_suggestions_.size() - 1);
+  if (attached_ && KR_HAS_SLOT(&ui_, KrShellUI, set_suggestion_selection) &&
+      ui_.set_suggestion_selection)
+    ui_.set_suggestion_selection(
+        ui_.self, suggestion_request_, suggestion_generation_,
+        selected_suggestion_.value_or(std::numeric_limits<std::size_t>::max()));
 }
 
 void MockBrowser::AcceptSuggestion(std::size_t index,
@@ -1898,7 +1992,7 @@ void MockBrowser::ShowMenu(std::uint32_t request_id,
       auto& item = menus[menu][index];
       metadata[menu][index] = {
           .struct_size = sizeof(KrMenuItemMetadata),
-          .source_type = -1,  // The fixture is not a Chromium MenuModel.
+          .source_type = -1,  // The fixture supplies no source model type.
           .source_command_id = item.command_id,
           .source_index = index,
           .source_button_type = -1,

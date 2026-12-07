@@ -319,7 +319,13 @@ ShellLayout ComputeLayout(const WindowState& window,
   const bool compact_toolbar =
       layout.compact_mode == CompactMode::kHideToolbar ||
       layout.compact_mode == CompactMode::kHideBoth;
-  const bool too_narrow = client.width < width + margin + kMinCardWidth;
+  const float sidebar_padding = layout.sidebar_icon_only
+                                    ? tokens.sidebar.collapsed_padding
+                                    : tokens.spacing.sidebar_padding;
+  const float tab_inset =
+      layout.narrow_sidebar_rail ? 0 : tokens.spacing.tab_inset;
+  const float docked_gap = std::max(0.0f, margin - sidebar_padding - tab_inset);
+  const bool too_narrow = client.width < width + docked_gap + kMinCardWidth;
   const bool autohide = prefs.flags.Has(LayoutFlag::kSidebarAutohide);
   const bool fully_hidden = prefs.flags.Has(LayoutFlag::kSidebarCollapsed);
   const bool sidebar_reserved =
@@ -375,16 +381,14 @@ ShellLayout ComputeLayout(const WindowState& window,
   // place: only deliberately revealed compact bars may cover its contents.
   const float reserved_caption =
       layout.caption_overlay || compact_toolbar ? 0.0f : native_height;
-  const float gap =
-      frameless || PageMarginsOf(prefs.flags) == PageMargins::kMinimal ? margin
-                                                                       : 0.0f;
+  const float gap = margin;
   const float top = std::min(
       client.height,
       std::max(margin, std::max(reserved_caption,
                                 has_toolbar && !compact_toolbar ? toolbar_height
                                                                 : 0.0f) +
                            gap));
-  const float side = sidebar_reserved ? reserved_width + gap : margin;
+  const float side = sidebar_reserved ? reserved_width + docked_gap : margin;
   layout.card = client.Inset(
       layout.sidebar_on_right ? margin : std::max(side, margin), top,
       layout.sidebar_on_right ? std::max(side, margin) : margin, margin);
@@ -405,6 +409,9 @@ ShellLayout ComputeLayout(const WindowState& window,
         std::max(0.0f, client.height - top_offset)};
   };
   if (sidebar_reserved) {
+    layout.sidebar_tabs_outset = std::max(0.0f, sidebar_padding - margin);
+    layout.sidebar_page_row_inset =
+        std::min(tab_inset, std::max(0.0f, margin - sidebar_padding));
     const bool shares_caption_edge =
         native_titlebar.enabled &&
         (!layout.caption_overlay || layout.caption_visible) &&
@@ -494,6 +501,71 @@ ShellLayout ComputeLayout(const WindowState& window,
   if (layout.toolbar_visible && !layout.toolbar.empty())
     layout.drag_regions[layout.drag_region_count++] = layout.toolbar;
   return layout;
+}
+
+void JoinToolbarToPage(ShellLayout& layout, float frame_margin) noexcept {
+  if (!layout.toolbar_visible || layout.toolbar_overlays ||
+      layout.toolbar.empty() || layout.card.empty())
+    return;
+  const float band_left = std::ceil(layout.card.x);
+  const float band_right = std::floor(layout.card.right());
+  if (band_right <= band_left)
+    return;
+  const bool vertical = layout.tabs == TabLayout::kVertical;
+  const bool classic = layout.tabs == TabLayout::kClassic;
+  const Rect old_toolbar = layout.toolbar;
+  const Rect row = vertical ? layout.toolbar : layout.navigation;
+  const float band_top = classic ? row.y : row.y + frame_margin;
+  const float join = std::ceil(band_top + row.height);
+  if (join >= layout.card.bottom())
+    return;
+  layout.toolbar_controls = {band_left, band_top, band_right - band_left,
+                             row.height};
+  if (!vertical) {
+    const float left = std::max(band_left, row.x);
+    const float right = std::min(band_right, row.right());
+    layout.navigation = {left, band_top, std::max(0.0f, right - left),
+                         row.height};
+    if (!classic)
+      layout.tab_strip = layout.navigation;
+  }
+  // Classic's tab strip stays on the window backdrop.
+  std::size_t retained = 0;
+  // The region list has a fixed capacity. A region past it is dropped, so
+  // the bar's own region goes in before the margin band above it.
+  const auto keep = [&layout, &retained](Rect region) noexcept {
+    if (retained < layout.drag_regions.size())
+      layout.drag_regions[retained++] = region;
+  };
+  for (auto region : layout.drag_area()) {
+    if (region == old_toolbar)
+      continue;
+    if (region.y == old_toolbar.bottom() && region.y < layout.card.y &&
+        region.x >= layout.card.x && region.right() <= layout.card.right())
+      continue;
+    keep(region);
+  }
+  layout.seamless_band = {band_left, band_top, band_right - band_left,
+                          join - band_top};
+  if (vertical) {
+    keep(layout.toolbar_controls);
+    if (frame_margin > 0)
+      keep({band_left, old_toolbar.y, band_right - band_left, frame_margin});
+    layout.toolbar = layout.seamless_band;
+  } else {
+    layout.toolbar.height = join - old_toolbar.y;
+    keep(layout.toolbar);
+  }
+  layout.drag_region_count = retained;
+  std::fill(layout.drag_regions.begin() + retained, layout.drag_regions.end(),
+            Rect{});
+  layout.card.height = layout.card.bottom() - join;
+  layout.card.y = join;
+  layout.card.x = band_left;
+  layout.card.width = band_right - band_left;
+  layout.toolbar_island = layout.toolbar_hover = layout.toolbar;
+  layout.seamless_toolbar = true;
+  layout.joined_captions = vertical;
 }
 
 bool PlaceAgentPanel(ShellLayout& layout,

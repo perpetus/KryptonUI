@@ -1171,7 +1171,7 @@ void OnboardingView::ShowMoment(const OnboardingVm& vm, bool first) {
   content_batch_.Begin(CompositorFor(content_));
   if (previous && previous != next) {
     if (animate && leaving_ignition) {
-      // Zen's start stage: everything lifts away together, then the card.
+      // At the start stage, everything lifts away together, then the card.
       std::vector<xaml::UIElement> parts{mark_.Root()};
       for (std::size_t i = 0; i < word_count_; ++i)
         parts.push_back(word_blocks_[i]);

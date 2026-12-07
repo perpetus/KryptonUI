@@ -1,7 +1,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Arc and keyframes adapted from ZenDownloadAnimation.mjs.
+// The download icon follows a curved path into the Library.
 #include "download_arrival.hpp"
 
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>

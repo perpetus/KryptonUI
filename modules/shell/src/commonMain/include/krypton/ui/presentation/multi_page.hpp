@@ -26,6 +26,8 @@ inline constexpr std::array kSplitLayoutChoices{
     float gap,
     bool right_to_left) noexcept;
 
+enum class SplitDrop { kReorder, kAvailable, kBlocked };
+
 struct SplitRowVm {
   SplitGroupId id;
   TabId representative;

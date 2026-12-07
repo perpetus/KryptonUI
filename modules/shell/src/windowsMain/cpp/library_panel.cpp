@@ -329,7 +329,7 @@ void LibraryPanel::BuildOptIn() {
   body_.Children().Append(opt_in_);
 }
 
-// Zen's library-tile.svg mask: rounded tiles about 150px across, repeated to
+// Library background mask: rounded tiles about 150px across, repeated to
 // fill the section, inset 6/122 and rounded 16/122 of their cell.
 void LibraryPanel::LayoutSkeleton() {
   if (!skeleton_)
@@ -398,7 +398,7 @@ void LibraryPanel::Place(const ShellViewModel& vm) {
     side_shade_.Background(nullptr);
   }
   if (!side_shade_.Background()) {
-    // Zen's side: linear-gradient(to right, transparent, white 8%).
+    // The sidebar rail uses linear-gradient(to right, transparent, white 8%).
     media::LinearGradientBrush shade;
     shade.StartPoint({on_right_ ? 1.0f : 0.0f, 0});
     shade.EndPoint({on_right_ ? 0.0f : 1.0f, 0});
@@ -447,7 +447,7 @@ void LibraryPanel::RenderRail(const ShellViewModel& vm) {
     resources.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"),
                      selected ? active : hover);
     resources.Insert(winrt::box_value(L"ButtonBackgroundPressed"), active);
-    // Zen fills the selected tab's sprite, and the downloads one while a
+    // Fill the selected tab's sprite, and the downloads one while a
     // download is coming in.
     const bool filled =
         selected ||
@@ -469,7 +469,7 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
   const auto& library = vm.library;
   const bool switched = shown_section_ != library.section;
   if (switched && shown_section_ && open_) {
-    // Zen replays the newly chosen tab's sprite and fades the section in.
+    // Replay the newly chosen tab's sprite and fade the section in.
     for (auto& tab : tabs_)
       if (tab.section == library.section && tab.icon &&
           context_.motion.Enabled(context_.brushes.high_contrast()))
@@ -588,7 +588,7 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
     if (pulse != pulsing_) {
       pulsing_ = pulse;
       if (pulse) {
-        // Zen's zen-library-media-wait: 1 -> 0.45 -> 1 over 1.8s, endlessly,
+        // Media loading pulse: 1 -> 0.45 -> 1 over 1.8s, endlessly,
         // and only while the note is shown.
         if (!pulse_) {
           const auto compositor =
@@ -672,7 +672,7 @@ void LibraryPanel::Slide(bool open) {
   batch_ = compositor.CreateScopedBatch(
       composition::CompositionBatchTypes::Animation);
   slider_.StartAnimation(spring);
-  // Zen fades and slightly shrinks the toolbox in the first third of the
+  // Fade and slightly shrink the toolbox in the first third of the
   // library's travel.
   if (!chrome_fade_)
     chrome_fade_ = compositor.CreateScalarKeyFrameAnimation();

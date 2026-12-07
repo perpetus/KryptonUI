@@ -119,6 +119,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsLayout,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
+      {SettingsSection::kAppearance, UiText::kSettingsSeamlessToolbar,
+       UiText::kSettingsSeamlessToolbarDetail, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsSidebarWidth,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsSidebarRight,

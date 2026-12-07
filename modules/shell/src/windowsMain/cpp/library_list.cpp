@@ -147,7 +147,7 @@ LibraryList::~LibraryList() {
 void LibraryList::SetWidth(double width) {
   if (!tiles_ || width <= 0)
     return;
-  // Zen's grid: repeat(auto-fill, minmax(110px, 1fr)) with 12px gaps.
+  // Use a grid with repeat(auto-fill, minmax(110px, 1fr)) with 12px gaps.
   const double inner = width - 2 * kLibrary.grid_padding;
   const double columns =
       std::max(1.0, std::floor((inner + kLibrary.grid_gap) /

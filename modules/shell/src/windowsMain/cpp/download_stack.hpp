@@ -12,7 +12,7 @@
 
 namespace kr::win {
 
-// Zen's ZenLibraryWidget: hovering the library button reveals the newest
+// Hovering the Library button reveals the newest
 // downloads above the sidebar's footer, and the button carries a progress
 // badge while the newest download is pending. Entries are created on first
 // reveal; every motion runs on the compositor.
@@ -40,7 +40,7 @@ class DownloadStack {
     return list_;
   }
   // The button badge, laid over the library button's cell. A Canvas, so the
-  // badge may reach past the button like Zen's.
+  // badge may reach past the button at the corner.
   [[nodiscard]] const controls::Canvas& Badge() const noexcept {
     return badge_host_;
   }

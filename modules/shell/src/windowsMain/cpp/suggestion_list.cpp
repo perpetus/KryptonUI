@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
 
@@ -53,7 +54,32 @@ std::wstring_view SuggestionGlyph(SuggestionKind kind) noexcept {
 }  // namespace
 
 struct SuggestionList::Row {
-  std::size_t index = kNoSuggestion;
+  IInspectable entry{nullptr};
+  controls::Grid content{nullptr};
+  std::unique_ptr<NativeButton> remove;
+  xaml::UIElement::PointerEntered_revoker entered;
+  xaml::UIElement::PointerExited_revoker exited;
+  xaml::Input::PointerEventHandler remove_pressed{nullptr};
+  // Clears a press that ended without a click, so a later programmatic
+  // invoke isn't mistaken for that stale press.
+  xaml::Input::PointerEventHandler remove_press_ended{nullptr};
+  IInspectable pressed_entry{nullptr};
+  std::uint64_t pressed_generation = 0;
+  std::uint32_t pressed_request = 0;
+
+  ~Row() {
+    if (!remove_pressed)
+      return;
+    try {
+      remove->control.RemoveHandler(xaml::UIElement::PointerPressedEvent(),
+                                    winrt::box_value(remove_pressed));
+      remove->control.RemoveHandler(xaml::UIElement::PointerCaptureLostEvent(),
+                                    winrt::box_value(remove_press_ended));
+      remove->control.RemoveHandler(xaml::UIElement::PointerCanceledEvent(),
+                                    winrt::box_value(remove_press_ended));
+    } catch (...) {
+    }
+  }
   controls::ListViewItem item{nullptr};
   controls::Image image{nullptr};
   controls::TextBlock glyph{nullptr};
@@ -77,7 +103,7 @@ struct SuggestionList::Row {
   Row(ViewContext& context,
       const controls::ListViewItem& container,
       const controls::Grid& content)
-      : item(container) {
+      : content(content), item(container) {
     const auto& tokens = kTokens.overlay;
     item.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
     item.IsTabStop(false);
@@ -89,6 +115,7 @@ struct SuggestionList::Row {
     item.CornerRadius(UniformCorners(tokens.row_radius));
     AddColumn(content, 0, xaml::GridUnitType::Auto);
     AddColumn(content, 1, xaml::GridUnitType::Star);
+    AddColumn(content, 0, xaml::GridUnitType::Auto);
     AddColumn(content, 0, xaml::GridUnitType::Auto);
     const auto icon_host =
         content.FindName(L"SuggestionIcon").as<controls::Border>();
@@ -173,9 +200,9 @@ SuggestionList::SuggestionList(ViewContext& context) : context_(context) {
   clicked_ = list_.ItemClick(
       winrt::auto_revoke,
       [this](auto&&, const controls::ItemClickEventArgs& args) {
-        const auto index =
-            winrt::unbox_value<std::uint32_t>(args.ClickedItem());
-        if (index < records_.size())
+        std::uint32_t index = 0;
+        if (list_.Items().IndexOf(args.ClickedItem(), index) &&
+            index < records_.size())
           context_.delegate.OnSuggestionChosen(index, ClickDisposition());
       });
 
@@ -189,8 +216,11 @@ SuggestionList::SuggestionList(ViewContext& context) : context_(context) {
                 MiddleButtonReleased)
           return;
         auto source = args.OriginalSource().try_as<xaml::DependencyObject>();
-        while (source && !source.try_as<controls::ListViewItem>())
+        while (source && !source.try_as<controls::ListViewItem>()) {
+          if (source.try_as<controls::Button>())
+            return;
           source = media::VisualTreeHelper::GetParent(source);
+        }
         if (!source)
           return;
         const auto index = list_.IndexFromContainer(source);
@@ -236,7 +266,11 @@ SuggestionList::SuggestionList(ViewContext& context) : context_(context) {
       const auto key = winrt::get_abi(container);
       if (args.InRecycleQueue()) {
         if (const auto found = rows_.find(key); found != rows_.end()) {
-          found->second->index = kNoSuggestion;
+          found->second->entry = nullptr;
+          found->second->pressed_entry = nullptr;
+          if (found->second->remove)
+            found->second->remove->control.Visibility(
+                xaml::Visibility::Collapsed);
           found->second->image.Source(nullptr);
         }
         return;
@@ -249,9 +283,16 @@ SuggestionList::SuggestionList(ViewContext& context) : context_(context) {
         return;
       }
       auto& row = rows_[key];
-      if (!row)
+      if (!row || row->content != content) {
         row = std::make_unique<Row>(context_, container, content);
-      row->index = winrt::unbox_value<std::uint32_t>(args.Item());
+        const auto hover = [this, weak](auto&&, auto&&) {
+          if (!weak.expired())
+            context_.hover_changed();
+        };
+        row->entered = container.PointerEntered(winrt::auto_revoke, hover);
+        row->exited = container.PointerExited(winrt::auto_revoke, hover);
+      }
+      row->entry = args.Item();
       UpdateRow(*row);
       args.Handled(true);
     } catch (...) {
@@ -270,9 +311,10 @@ SuggestionList::~SuggestionList() {
 }
 
 void SuggestionList::UpdateRow(Row& row) {
-  if (row.index >= records_.size())
+  const auto index = ResolveRow(row);
+  if (index >= records_.size())
     return;
-  const auto& record = records_[row.index];
+  const auto& record = records_[index];
   if (row.text_revision != record.text_revision) {
     row.paragraph.Inlines().Clear();
     row.runs.clear();
@@ -365,10 +407,139 @@ void SuggestionList::UpdateRow(Row& row) {
     if (span.run.Foreground() != brush)
       span.run.Foreground(brush);
   }
+  UpdateRemove(row, record);
 }
+
+std::size_t SuggestionList::ResolveRow(const Row& row) const {
+  std::uint32_t index = 0;
+  return row.entry && list_.Items().IndexOf(row.entry, index) ? index
+                                                              : kNoSuggestion;
+}
+
+void SuggestionList::SetText(const winrt::hstring& name,
+                             const winrt::hstring& tooltip) {
+  if (remove_name_ == name && remove_tooltip_ == tooltip)
+    return;
+  remove_name_ = name;
+  remove_tooltip_ = tooltip;
+  for (auto& [key, row] : rows_) {
+    if (row->remove) {
+      SetButtonText(*row->remove, remove_name_);
+      controls::ToolTipService::SetToolTip(row->remove->control,
+                                           winrt::box_value(remove_tooltip_));
+    }
+  }
+}
+
+void SuggestionList::RefreshHover() {
+  for (auto& [key, row] : rows_) {
+    const auto index = ResolveRow(*row);
+    if (index < records_.size() && (records_[index].deletable || row->remove))
+      UpdateRemove(*row, records_[index]);
+  }
+}
+
+void SuggestionList::UpdateRemove(Row& row, const Record& record) {
+  const bool visible = generation_ && record.deletable &&
+                       context_.delegate.CanRemoveSuggestion() &&
+                       (record.selected || context_.pointer_over(row.item));
+  if (visible && !row.remove) {
+    row.remove = IconButton(context_.brushes, glyphs::kClose, remove_name_,
+                            [this, &row] { Remove(row); });
+    const auto button = row.remove->control;
+    button.IsTabStop(false);
+    button.AllowFocusOnInteraction(false);
+    button.Width(kTokens.overlay.action_chip_size);
+    button.Height(kTokens.overlay.action_chip_size);
+    button.CornerRadius(UniformCorners(kTokens.overlay.action_chip_radius));
+    button.Margin({kTokens.overlay.icon_gap, 0, 0, 0});
+    row.remove->glyph.FontSize(kTokens.overlay.action_glyph_size);
+    controls::ToolTipService::SetToolTip(button,
+                                         winrt::box_value(remove_tooltip_));
+    row.remove_pressed = xaml::Input::PointerEventHandler(
+        [this, &row](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
+          if (!args.GetCurrentPoint(row.remove->control)
+                   .Properties()
+                   .IsLeftButtonPressed())
+            return;
+          row.pressed_entry = row.entry;
+          row.pressed_request = request_;
+          row.pressed_generation = generation_;
+          args.Handled(true);
+        });
+    button.AddHandler(xaml::UIElement::PointerPressedEvent(),
+                      winrt::box_value(row.remove_pressed), true);
+    // A click is raised on release before capture is lost, so clearing here
+    // never drops the press's own click.
+    row.remove_press_ended = xaml::Input::PointerEventHandler(
+        [&row](auto&&, auto&&) { row.pressed_entry = nullptr; });
+    button.AddHandler(xaml::UIElement::PointerCaptureLostEvent(),
+                      winrt::box_value(row.remove_press_ended), true);
+    button.AddHandler(xaml::UIElement::PointerCanceledEvent(),
+                      winrt::box_value(row.remove_press_ended), true);
+    row.remove->right_tapped = button.RightTapped(
+        winrt::auto_revoke,
+        [](auto&&, const auto& args) { args.Handled(true); });
+    controls::Grid::SetColumn(button, 3);
+    row.content.Children().Append(button);
+  }
+  if (!row.remove)
+    return;
+  const auto visibility =
+      visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+  if (row.remove->control.Visibility() != visibility)
+    row.remove->control.Visibility(visibility);
+  const auto& foreground = record.selected
+                               ? context_.brushes.search_selected_text
+                               : context_.brushes.search_text;
+  if (row.remove->glyph.Foreground() != foreground)
+    row.remove->glyph.Foreground(foreground);
+}
+
+void SuggestionList::Remove(Row& row) {
+  // A pointer press on a recycled or republished result cannot remove the
+  // result that took its place. The delegated call also checks the live edit.
+  const auto pressed = std::exchange(row.pressed_entry, nullptr);
+  if (pressed && (pressed != row.entry || row.pressed_request != request_ ||
+                  row.pressed_generation != generation_))
+    return;
+  const auto index = ResolveRow(row);
+  if (index >= records_.size() || !records_[index].deletable)
+    return;
+  removing_ = index;
+  if (!context_.delegate.OnSuggestionRemoved(request_, generation_, index))
+    removing_.reset();
+}
+
+void SuggestionList::ReconcileRemoved(
+    std::span<const SuggestionVm> suggestions) {
+  const auto removed = std::exchange(removing_, std::nullopt);
+  if (!removed || *removed >= records_.size() ||
+      suggestions.size() + 1 != records_.size())
+    return;
+  for (std::size_t i = 0; i < suggestions.size(); ++i) {
+    const auto& before = records_[i + (i >= *removed)];
+    const auto& after = suggestions[i];
+    if (before.contents != after.contents ||
+        before.description != after.description || before.kind != after.kind ||
+        before.tab_switch != after.tab_switch)
+      return;
+  }
+  records_.erase(records_.begin() + *removed);
+  list_.Items().RemoveAt(static_cast<std::uint32_t>(*removed));
+}
+
 void SuggestionList::Render(std::span<const SuggestionVm> suggestions,
                             int selected,
-                            const ImageStore* images) {
+                            const ImageStore* images,
+                            std::uint32_t request,
+                            std::uint64_t generation) {
+  if (request != request_)
+    removing_.reset();
+  else if (generation != generation_)
+    ReconcileRemoved(suggestions);
+  request_ = request;
+  generation_ = generation;
   records_.resize(suggestions.size());
   const int selection =
       selected >= 0 && static_cast<std::size_t>(selected) < suggestions.size()
@@ -392,7 +563,7 @@ void SuggestionList::Render(std::span<const SuggestionVm> suggestions,
       record.text_revision = ++text_revision_;
     }
     if (!record.item)
-      record.item = winrt::box_value(static_cast<std::uint32_t>(index));
+      record.item = winrt::box_value(++next_item_);
     if (record.contents != suggestion.contents) {
       record.contents = suggestion.contents;
       record.title = winrt::to_hstring(suggestion.contents);
@@ -404,6 +575,7 @@ void SuggestionList::Render(std::span<const SuggestionVm> suggestions,
     record.kind = suggestion.kind;
     record.rich_image = suggestion.rich_image;
     record.tab_switch = suggestion.tab_switch;
+    record.deletable = suggestion.deletable;
     record.selected = static_cast<int>(index) == selection;
     record.bitmap = context_.images.Get(suggestion.icon, images);
   }

@@ -81,6 +81,15 @@ void TabDragVisuals::Ensure() {
   image_.Children().InsertAtTop(tile_);
   image_.IsVisible(false);
 
+  split_target_ = compositor_.CreateShapeVisual();
+  split_shape_ = compositor_.CreateRoundedRectangleGeometry();
+  split_ink_ = compositor_.CreateColorBrush();
+  const auto outline = compositor_.CreateSpriteShape(split_shape_);
+  outline.StrokeBrush(split_ink_);
+  outline.StrokeThickness(kDrag.indicator_thickness);
+  split_target_.Shapes().Append(outline);
+  split_target_.IsVisible(false);
+  root_.Children().InsertAtTop(split_target_);
   root_.Children().InsertAtTop(indicator_);
   root_.Children().InsertAtTop(image_);
   hosting::ElementCompositionPreview::SetElementChildVisual(host_, root_);
@@ -166,7 +175,7 @@ void TabDragVisuals::ShowIndicator(Rect slot,
                                    bool vertical,
                                    Color color) {
   Ensure();
-  // Zen lays the line half its separation inside the row and starts it past
+  // Place the line half its separation inside the row and start it past
   // the ring. The ring's outer edge is two line widths from its centre.
   const float thickness = kDrag.indicator_thickness;
   const float start = (vertical ? slot.y : slot.x) +
@@ -198,12 +207,27 @@ void TabDragVisuals::ShowIndicator(Rect slot,
 void TabDragVisuals::HideIndicator() {
   if (indicator_)
     indicator_.IsVisible(false);
+  if (split_target_)
+    split_target_.IsVisible(false);
+}
+
+void TabDragVisuals::ShowSplitOutline(Rect bounds, Color color) {
+  const auto inset = kDrag.indicator_thickness / 2;
+  const auto radius = kTokens.radius.tab;
+  split_ink_.Color(NativeColor(color));
+  split_shape_.CornerRadius({radius, radius});
+  split_shape_.Offset({inset, inset});
+  split_shape_.Size({std::max(0.0f, bounds.width - inset * 2),
+                     std::max(0.0f, bounds.height - inset * 2)});
+  split_target_.Size({bounds.width, bounds.height});
+  split_target_.Offset({bounds.x, bounds.y, 0});
+  split_target_.IsVisible(true);
 }
 
 void TabDragVisuals::End() {
   if (!root_)
     return;
-  indicator_.IsVisible(false);
+  HideIndicator();
   image_.IsVisible(false);
   // Release the dragged elements' visuals until the next drag.
   row_surface_.SourceVisual(nullptr);
