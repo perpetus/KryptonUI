@@ -241,8 +241,7 @@ void AgentSettings::DismissDialog() noexcept {
 
 controls::TextBlock AgentSettings::Wrapped(double size, bool secondary) const {
   auto label = Label(L"", size);
-  label.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(label, InterfaceFontDefault::kSettings);
   label.TextWrapping(xaml::TextWrapping::Wrap);
   label.TextTrimming(xaml::TextTrimming::None);
   label.Foreground(secondary ? style_.secondary : style_.text);

@@ -161,6 +161,7 @@ void TabList::RenameFolder(TabRow& row) {
     controls::StackPanel content;
     content.Spacing(kTokens.spacing.section_gap);
     row.rename_input = controls::TextBox();
+    BindInterfaceFont(row.rename_input, InterfaceFontDefault::kSystem);
     row.rename_input.MinWidth(kTokens.tab_rename.width);
     row.rename_picker = std::make_unique<WorkspaceIconPicker>(context_, true);
     row.rename_save = controls::Button();

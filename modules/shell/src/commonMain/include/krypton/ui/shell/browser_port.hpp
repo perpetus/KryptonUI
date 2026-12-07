@@ -209,7 +209,8 @@ class BrowserPort {
   [[nodiscard]] ShortcutResult UnassignShortcut(std::uint32_t id) const;
   [[nodiscard]] ShortcutResult ResetShortcut(std::uint32_t id) const;
   [[nodiscard]] bool CanEditLayout() const noexcept;
-  void SetAppearancePrefs(const AppearancePrefs& prefs) const;
+  void SetAppearancePrefs(const AppearancePrefs& prefs,
+                          std::optional<std::string_view> interface_font) const;
   void FocusPage() const;
   [[nodiscard]] bool UnhandledKey(const void* native_message) const;
 

@@ -52,6 +52,16 @@ try {
     '--component', 'Runtime', '--prefix', $ArtifactDirectory)
 
   $files = @('krypton_ui.dll', 'Microsoft.WindowsAppRuntime.Bootstrap.dll')
+  $fonts = Get-Content -Raw -LiteralPath (Join-Path $root 'design/interface-fonts.json') |
+    ConvertFrom-Json
+  $fontPins = @{}
+  foreach ($family in $fonts) {
+    foreach ($entry in @($family.font, $family.license)) {
+      $relative = $entry.runtime_path
+      $fontPins.Add($relative, $entry)
+      $files += $relative
+    }
+  }
   $hashes = [ordered]@{}
   foreach ($relative in $files) {
     $path = Join-Path $ArtifactDirectory $relative
@@ -59,6 +69,11 @@ try {
       throw "Missing runtime file: $relative"
     }
     $hashes[$relative] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($fontPins.ContainsKey($relative) -and
+        ($hashes[$relative] -ne $fontPins[$relative].sha256 -or
+         (Get-Item -LiteralPath $path).Length -ne $fontPins[$relative].bytes)) {
+      throw "Installed font asset does not match its pin: $relative"
+    }
   }
   $contract = Join-Path $root 'modules/abi/include/krypton_ui/abi.h'
   [ordered]@{

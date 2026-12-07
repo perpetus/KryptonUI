@@ -79,8 +79,7 @@ std::unique_ptr<SplitPaneChrome> TabList::MakeSplitPane(TabRow& row, TabId id) {
   pane->title.MaxLines(1);
   pane->title.VerticalAlignment(xaml::VerticalAlignment::Center);
   pane->title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
-  pane->title.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+  BindInterfaceFont(pane->title);
   pane->title.Margin({kTokens.spacing.tab_icon_gap, 0, 0, 0});
   controls::Grid::SetColumn(pane->title, 1);
   pane->content.Children().Append(pane->title);

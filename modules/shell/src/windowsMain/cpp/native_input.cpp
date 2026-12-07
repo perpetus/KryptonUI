@@ -151,6 +151,7 @@ struct ThreadInput {
   bool forwarding_key = false;
 };
 thread_local ThreadInput input;
+thread_local NativeInputTarget::RootTypography root_typography = nullptr;
 
 bool WithinOwnedWindow(HWND owner, HWND window) noexcept {
   if (!owner)
@@ -197,6 +198,8 @@ Result<void> NativeInputTarget::Initialize(
                 "Native input requires a unique window on the owning thread");
   input.targets.emplace_back(window, root);
   window_ = window;
+  if (root_typography)
+    root_typography(window, root);
   return {};
 }
 
@@ -220,6 +223,9 @@ bool NativeInputTarget::Contains(HWND window) noexcept {
 
 std::span<const NativeInputRoot> NativeInputTarget::Roots() noexcept {
   return input.targets;
+}
+void NativeInputTarget::SetRootTypography(RootTypography apply) noexcept {
+  root_typography = apply;
 }
 
 bool NativeInputTarget::Owns(HWND window) const noexcept {

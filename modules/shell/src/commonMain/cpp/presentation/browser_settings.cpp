@@ -115,6 +115,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsShowShadowsHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsIcons,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kSettingsInterfaceFont,
+       UiText::kSettingsInterfaceFontDetail, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsHoverImages,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsHoverMemory,
@@ -250,6 +252,8 @@ void Presenter::PresentSettings(const Store& store) {
         break;
       case SettingsEntryKind::kAppearance:
         visible = settings.appearance_editable &&
+                  (entry.label != UiText::kSettingsInterfaceFont ||
+                   store.interface_font().has_value()) &&
                   (entry.label != UiText::kSettingsIcons ||
                    settings.icon_pack_editable) &&
                   (entry.section != SettingsSection::kBrowserIcon ||

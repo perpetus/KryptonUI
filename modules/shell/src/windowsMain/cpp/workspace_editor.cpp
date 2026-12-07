@@ -126,14 +126,17 @@ void WorkspaceEditor::Build() {
   controls::StackPanel content;
   content.Spacing(kTokens.spacing.section_gap);
   name_ = controls::TextBox();
+  BindInterfaceFont(name_, InterfaceFontDefault::kSystem);
   glyph_ = std::make_unique<WorkspaceIconPicker>(context_);
   error_ = Label(L"", kTokens.type.size);
   error_.TextWrapping(xaml::TextWrapping::Wrap);
   error_.Visibility(xaml::Visibility::Collapsed);
   profile_ = controls::ComboBox();
+  BindInterfaceFont(profile_, InterfaceFontDefault::kSystem);
   profile_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
   profile_.Visibility(xaml::Visibility::Collapsed);
   new_profile_ = controls::TextBox();
+  BindInterfaceFont(new_profile_, InterfaceFontDefault::kSystem);
   new_profile_.MaxLength(128);
   new_profile_.Visibility(xaml::Visibility::Collapsed);
   profile_note_ = Label(L"", kTokens.type.size);

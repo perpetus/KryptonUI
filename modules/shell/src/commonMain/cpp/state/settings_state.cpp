@@ -1,8 +1,10 @@
 #include "krypton/ui/state/store.hpp"
 
 namespace kr {
-Result<void> Store::SetAppearancePrefs(const AppearancePrefs& prefs,
-                                       bool icon_pack_editable) {
+Result<void> Store::SetAppearancePrefs(
+    const AppearancePrefs& prefs,
+    bool icon_pack_editable,
+    std::optional<std::string_view> interface_font) {
   if (prefs.scheme > ColorScheme::kDark ||
       prefs.menu_material > MenuMaterialKind::kAcrylicThin ||
       prefs.icon_pack > IconPack::kRadix ||
@@ -18,6 +20,12 @@ Result<void> Store::SetAppearancePrefs(const AppearancePrefs& prefs,
       MarkDirty(Dirty::kLayout);
     appearance_ = effective;
     MarkDirty(Dirty::kSettings | Dirty::kTheme | Dirty::kTabPreview);
+  }
+  if (this->interface_font() != interface_font) {
+    interface_font_ = interface_font
+                          ? std::optional<std::string>(*interface_font)
+                          : std::nullopt;
+    MarkDirty(Dirty::kSettings);
   }
   if (ui_.settings.icon_pack_editable != icon_pack_editable) {
     ui_.settings.icon_pack_editable = icon_pack_editable;

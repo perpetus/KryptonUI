@@ -90,6 +90,16 @@ controls::RowDefinition AddRow(const controls::Grid& grid,
                                xaml::GridUnitType unit);
 
 [[nodiscard]] controls::TextBlock Label(std::wstring_view text, double size);
+enum class InterfaceFontDefault { kChrome, kSettings, kSystem };
+void BindInterfaceFont(
+    const controls::TextBlock& element,
+    InterfaceFontDefault defaults = InterfaceFontDefault::kChrome);
+void BindInterfaceFont(
+    const controls::RichTextBlock& element,
+    InterfaceFontDefault defaults = InterfaceFontDefault::kChrome);
+void BindInterfaceFont(
+    const controls::Control& element,
+    InterfaceFontDefault defaults = InterfaceFontDefault::kChrome);
 [[nodiscard]] controls::TextBlock Glyph(
     std::wstring_view glyph,
     double size = kTokens.spacing.icon_size);

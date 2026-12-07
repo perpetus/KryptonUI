@@ -61,6 +61,11 @@ class NativeInputTarget {
   // Borrow only during a synchronous notification on the owning UI thread.
   [[nodiscard]] static std::span<const NativeInputRoot> Roots() noexcept;
 
+  using RootTypography =
+      void (*)(HWND,
+               const winrt::Microsoft::UI::Xaml::FrameworkElement&) noexcept;
+  static void SetRootTypography(RootTypography apply) noexcept;
+
  private:
   std::shared_ptr<IslandInputHost> island_host_;
   HWND window_ = nullptr;

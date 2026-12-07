@@ -763,6 +763,12 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
       if (KR_HAS_FIELD(prefs, KrAppearancePrefs, browser_icon) &&
           prefs->browser_icon <= KR_BROWSER_ICON_COSMIC_GALAXY)
         mock.options_.appearance.browser_icon = prefs->browser_icon;
+      if (KR_HAS_FIELD(prefs, KrAppearancePrefs, interface_font)) {
+        const auto font = prefs->interface_font;
+        if (!font.size || font.data)
+          mock.options_.appearance.interface_font.assign(
+              font.data ? font.data : "", font.size);
+      }
       mock.options_.appearance.appearance_flags =
           prefs->flags &
           (KR_APPEARANCE_HIDE_HOVER_IMAGES | KR_APPEARANCE_HIDE_HOVER_MEMORY |

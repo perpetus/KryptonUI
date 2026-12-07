@@ -287,6 +287,7 @@ const ShellViewModel& Presenter::Present(const Store& store,
                                         SettingsSection::kAppearance,
                   .state = store.ui().settings,
                   .appearance = store.appearance_prefs(),
+                  .interface_font = store.interface_font(),
                   .layout = store.layout_prefs(),
                   .selected_layout = SelectedLayout(store.layout_prefs()),
                   .minimum_sidebar_width = MinSidebarWidth(

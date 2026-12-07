@@ -14,8 +14,7 @@ namespace kr::win {
 namespace {
 controls::TextBlock Wrapped(double size) {
   auto label = Label(L"", size);
-  label.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(label, InterfaceFontDefault::kSettings);
   label.TextWrapping(xaml::TextWrapping::Wrap);
   return label;
 }
@@ -621,8 +620,7 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
   r.control.VerticalAlignment(xaml::VerticalAlignment::Center);
   if (const auto control = r.control.try_as<controls::Control>()) {
     control.FontSize(kTokens.settings.body_size);
-    control.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+    BindInterfaceFont(control, InterfaceFontDefault::kSettings);
   }
   controls::Grid::SetColumn(r.control, 1);
   xaml::Automation::AutomationProperties::SetLabeledBy(r.control, r.title);

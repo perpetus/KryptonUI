@@ -15,7 +15,8 @@ void MockBrowser::PushAppearance() const {
       prefs.glass_mode,
       prefs.window_material,
       0,
-      prefs.browser_icon};
+      prefs.browser_icon,
+      {prefs.interface_font.data(), prefs.interface_font.size()}};
   (void)ui_.set_appearance_prefs(ui_.self, &value);
 }
 bool MockBrowser::TryOpenSettings(std::string_view url) {

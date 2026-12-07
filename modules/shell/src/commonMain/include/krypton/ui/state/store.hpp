@@ -196,7 +196,8 @@ class Store {
   bool SetLayoutPrefs(const LayoutPrefs& prefs);
   [[nodiscard]] Result<void> SetAppearancePrefs(
       const AppearancePrefs& prefs,
-      bool icon_pack_editable = false);
+      bool icon_pack_editable = false,
+      std::optional<std::string_view> interface_font = {});
   void OpenSettings(SettingsSection section,
                     bool appearance_editable,
                     bool layout_editable);
@@ -218,6 +219,10 @@ class Store {
   void SetSettingsNavigationCollapsed(bool collapsed);
   [[nodiscard]] const AppearancePrefs& appearance_prefs() const noexcept {
     return appearance_;
+  }
+  [[nodiscard]] std::optional<std::string_view> interface_font()
+      const noexcept {
+    return interface_font_;
   }
   [[nodiscard]] Result<void> SetUiText(std::string_view key,
                                        std::string_view text);
@@ -380,6 +385,7 @@ class Store {
   std::unordered_map<FolderId, std::size_t> folder_index_;
   std::unique_ptr<MultiPageState> multi_page_;
   AppearancePrefs appearance_;
+  std::optional<std::string> interface_font_;
   std::unordered_map<TabId, std::size_t> index_;
   TabId active_tab_;
   std::vector<Space> spaces_;

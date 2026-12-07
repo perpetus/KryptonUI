@@ -294,8 +294,7 @@ void CommandBar::EnsureCommandBar() {
   command_input_.VerticalAlignment(xaml::VerticalAlignment::Center);
   command_input_.IsSpellCheckEnabled(false);
   command_input_.IsTextPredictionEnabled(false);
-  command_input_.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+  BindInterfaceFont(command_input_);
   command_input_.FontSize(kTokens.type.size * kTokens.overlay.input_font_scale);
   command_input_.FontWeight(kMedium);
   const auto set = [&](std::wstring_view key, const auto& brush) {

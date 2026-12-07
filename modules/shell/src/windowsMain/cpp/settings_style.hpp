@@ -39,6 +39,7 @@ struct SettingsStyle {
     layout_preview.Apply(theme, system, surface.Color(), text.Color());
   }
   void Dropdown(const controls::ComboBox& control) const {
+    BindInterfaceFont(control, InterfaceFontDefault::kSettings);
     control.Width(kTokens.settings.dropdown_width);
     control.MaxDropDownHeight(kTokens.settings.dropdown_max_height);
     control.HorizontalAlignment(xaml::HorizontalAlignment::Right);
@@ -50,6 +51,7 @@ struct SettingsStyle {
     control.ItemContainerStyle(items);
   }
   static void Button(const controls::Button& control) {
+    BindInterfaceFont(control, InterfaceFontDefault::kSettings);
     control.MinHeight(kTokens.settings.button_min_height);
     const auto horizontal = kTokens.settings.button_padding_inline;
     const auto vertical = kTokens.settings.button_padding_block;
@@ -57,6 +59,7 @@ struct SettingsStyle {
   }
 
   void Toggle(const controls::ToggleSwitch& control) const {
+    BindInterfaceFont(control, InterfaceFontDefault::kSettings);
     control.OnContent(nullptr);
     control.OffContent(nullptr);
     // The native template otherwise reserves 154 DIPs for its state labels.

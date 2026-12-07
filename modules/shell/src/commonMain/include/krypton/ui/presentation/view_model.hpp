@@ -261,6 +261,7 @@ struct ShellViewModel {
     bool appearance_visible = false;
     SettingsState state;
     AppearancePrefs appearance;
+    std::optional<std::string_view> interface_font;
     LayoutPrefs layout;
     LayoutChoice selected_layout = LayoutChoice::kSidebarAndToolbar;
     float minimum_sidebar_width = 0;

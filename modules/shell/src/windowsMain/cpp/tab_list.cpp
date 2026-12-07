@@ -72,6 +72,7 @@ void TabList::EnsureTabRenameEditor() {
   if (rename_editor_)
     return;
   rename_title_ = TextBox();
+  BindInterfaceFont(rename_title_, InterfaceFontDefault::kSystem);
   rename_title_.Header(winrt::box_value(rename_text_[0]));
   rename_save_ = Button();
   rename_save_.Content(winrt::box_value(rename_text_[1]));
@@ -188,7 +189,7 @@ bool TabList::ShowTabRenameEditor(TabId tab,
     auto& row = *record->second.row;
     try {
       EnsureInlineTabRenameEditor();
-      inline_rename_.FontFamily(row.title.FontFamily());
+      BindInterfaceFont(inline_rename_);
       inline_rename_.FontSize(row.title.FontSize());
       inline_rename_.FontWeight(row.title.FontWeight());
       inline_rename_.Foreground(row.title.Foreground());
@@ -920,10 +921,12 @@ float TabList::FolderChipWidth(const winrt::hstring& title) {
   const auto& h = kTokens.horizontal_tabs;
   if (!chip_measure_) {
     chip_measure_ = TextBlock();
-    chip_measure_.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+    BindInterfaceFont(chip_measure_);
     chip_measure_.FontSize(kTokens.type.size);
   }
+  const auto inherited = tabs_.DataContext();
+  if (chip_measure_.DataContext() != inherited)
+    chip_measure_.DataContext(inherited);
   chip_measure_.Text(title);
   constexpr auto kUnbounded = std::numeric_limits<float>::infinity();
   chip_measure_.Measure({kUnbounded, kUnbounded});
@@ -1442,8 +1445,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.image.Width(kTokens.spacing.icon_size);
   row.image.Height(kTokens.spacing.icon_size);
   row.image.HorizontalAlignment(xaml::HorizontalAlignment::Left);
-  row.title.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+  BindInterfaceFont(row.title);
   row.title.VerticalAlignment(xaml::VerticalAlignment::Center);
   row.title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
   row.close.control.Width(kTokens.spacing.close_button_size);
@@ -1710,7 +1712,6 @@ void TabList::UpdatePinnedReset(TabRow& row, bool visible) {
       return;
     row.pinned_reset = Button();
     auto slash = Label(L"/", row.title.FontSize());
-    slash.FontFamily(row.title.FontFamily());
     slash.Foreground(context_.brushes.text);
     slash.IsHitTestVisible(false);
     row.pinned_reset.Content(slash);

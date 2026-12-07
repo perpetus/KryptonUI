@@ -24,8 +24,7 @@ void SetMenuItemResources(const controls::Control& control) {
   const auto& t = kTokens.app_menu;
   control.Padding({t.row_padding_inline, t.row_padding_block,
                    t.row_padding_inline, t.row_padding_block});
-  control.FontFamily(
-      xaml::Media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+  BindInterfaceFont(control);
   control.FontSize(kTokens.type.size);
 }
 

@@ -407,9 +407,13 @@ void SidebarChrome::Render(std::span<const SpaceVm> spaces) {
       button->glyph.Text(indicator);
       const bool symbol = indicator.size() == 1 && indicator[0] >= 0xE000 &&
                           indicator[0] <= 0xF8FF;
-      if (!inserted || !symbol)
-        button->glyph.FontFamily(media::FontFamily(winrt::to_hstring(
-            symbol ? kTokens.type.icon_family : kTokens.type.family)));
+      if (symbol) {
+        if (!inserted)
+          button->glyph.FontFamily(
+              media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
+      } else {
+        BindInterfaceFont(button->glyph);
+      }
     }
     button->glyph.Foreground(!context_.brushes.high_contrast() &&
                                      space.icon_color.a()
@@ -460,8 +464,11 @@ void SidebarChrome::Render(std::span<const SpaceVm> spaces) {
       workspace_glyph_.Text(glyph);
       const bool symbol =
           glyph.size() == 1 && glyph[0] >= 0xE000 && glyph[0] <= 0xF8FF;
-      workspace_glyph_.FontFamily(media::FontFamily(winrt::to_hstring(
-          symbol ? kTokens.type.icon_family : kTokens.type.family)));
+      if (symbol)
+        workspace_glyph_.FontFamily(
+            media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
+      else
+        BindInterfaceFont(workspace_glyph_);
     }
     workspace_glyph_.Visibility(!incognito_ && workspace_symbol_
                                     ? Visibility::Visible

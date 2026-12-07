@@ -823,6 +823,16 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 input->browser_icon <= KR_BROWSER_ICON_COSMIC_GALAXY
             ? input->browser_icon
             : std::uint32_t{KR_BROWSER_ICON_DEFAULT};
+    std::optional<std::string_view> interface_font;
+    if (KR_HAS_FIELD(input, KrAppearancePrefs, interface_font)) {
+      const auto name = input->interface_font;
+      if (name.size && !name.data)
+        return KR_ERR_INVALID_ARGUMENT;
+      interface_font = name.size ? std::string_view(name.data, name.size)
+                                 : std::string_view{};
+      if (interface_font->contains('\0'))
+        return KR_ERR_INVALID_ARGUMENT;
+    }
     Guard("set_appearance_prefs", [&] {
       const auto changed = AsShell(self).SetAppearancePrefs(
           {.scheme = static_cast<ColorScheme>(input->color_scheme),
@@ -845,7 +855,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
            .glass_mode = static_cast<GlassMode>(glass_mode),
            .window_material = static_cast<WindowMaterialKind>(window_material),
            .browser_icon = static_cast<BrowserIcon>(browser_icon)},
-          icon_pack_supplied);
+          icon_pack_supplied, interface_font);
       result = changed ? KR_OK : KR_ERR_INVALID_ARGUMENT;
     });
     return result;

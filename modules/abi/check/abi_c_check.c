@@ -217,6 +217,8 @@ _Static_assert(offsetof(KrAppearancePrefs, window_material) == 40,
                "window material follows the complete x64 appearance record");
 _Static_assert(offsetof(KrAppearancePrefs, browser_icon) == 48,
                "browser icon follows the complete x64 window material record");
+_Static_assert(offsetof(KrAppearancePrefs, interface_font) == 56,
+               "interface font follows the complete x64 appearance record");
 _Static_assert(offsetof(KrWindowBackdrop, window_material_tint) == 120,
                "window tint follows the complete x64 backdrop record");
 _Static_assert(offsetof(KrAppearancePrefs, glass_mode) == 32,

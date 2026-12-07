@@ -79,12 +79,14 @@ Runtime& State() {
   return *runtime;
 }
 
-std::filesystem::path ModuleDirectory() {
+}  // namespace
+
+std::filesystem::path RuntimeDirectory() {
   HMODULE module = nullptr;
-  winrt::check_bool(
-      GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCWSTR>(&ModuleDirectory), &module));
+  winrt::check_bool(GetModuleHandleExW(
+      GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+          GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+      reinterpret_cast<LPCWSTR>(&RuntimeDirectory), &module));
   std::wstring path(32768, L'\0');
   const auto length =
       GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
@@ -92,6 +94,8 @@ std::filesystem::path ModuleDirectory() {
   path.resize(length);
   return std::filesystem::path(path).parent_path();
 }
+
+namespace {
 
 Error ToError(const winrt::hresult_error& error) {
   return {ErrorCode::kPlatform,
@@ -105,7 +109,7 @@ void BootstrapRuntime() {
   if (runtime.bootstrapped)
     return;
   const auto dll =
-      ModuleDirectory() / L"Microsoft.WindowsAppRuntime.Bootstrap.dll";
+      RuntimeDirectory() / L"Microsoft.WindowsAppRuntime.Bootstrap.dll";
   runtime.bootstrap = LoadLibraryExW(
       dll.c_str(), nullptr,
       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);

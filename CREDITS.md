@@ -23,6 +23,14 @@ checkout is included in this repository.
 | [Kube](https://kube.io/blog/liquid-glass-css-svg#searchbox) | Liquid-glass optical model and filter-sequence research | Attribution and scope are recorded in [third-party notices](THIRD_PARTY_NOTICES.md). The research checkout is not vendored. |
 | [hoshiizumiya / WinUI.Composition.Hlsl](https://github.com/Millennium-Science-Technology-R-D-Inst/WinUI.Composition.Hlsl) | Windows composition/glass research | The original MIT notice is reproduced in [third-party notices](THIRD_PARTY_NOTICES.md). KryptonUI does not load that library or its private interop. |
 
+| [Inter](https://github.com/rsms/inter) | Bundled roman variable font, v4.1 | SIL OFL 1.1; [upstream copyright and licence](fonts/inter/OFL.txt). |
+| [Geist](https://github.com/vercel/geist-font) | Bundled roman variable font, v1.9.2 | SIL OFL 1.1; [upstream copyright and licence](fonts/geist/OFL.txt). |
+| [IBM Plex Sans](https://github.com/IBM/plex) | Bundled roman variable font, @ibm/plex-sans-variable@0.2.0 | SIL OFL 1.1; [upstream copyright and licence](fonts/ibm-plex-sans/OFL.txt). |
+| [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) | Bundled roman variable font, 2.001 at `7925f50f` | SIL OFL 1.1; [upstream copyright and licence](fonts/atkinson-hyperlegible-next/OFL.txt). |
+| [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) | Bundled roman variable font, 2.7.1 | SIL OFL 1.1; [upstream copyright and licence](fonts/plus-jakarta-sans/OFL.txt). |
+| [DM Sans](https://github.com/googlefonts/dm-fonts) | Bundled roman variable font, 4.004 at `4412393b` | SIL OFL 1.1; [upstream copyright and licence](fonts/dm-sans/OFL.txt). |
+| [Manrope](https://github.com/aaronbell/manrope) | Bundled roman variable font, 4.505 at `468c0dbe` | SIL OFL 1.1; [upstream copyright and licence](fonts/manrope/OFL.txt). |
+
 The layout-preview images contain demonstration browser data. Microsoft retains
 rights in the Windows desktop artwork visible in those screenshots. Product
 names and marks identify interoperability or provenance; they do not imply

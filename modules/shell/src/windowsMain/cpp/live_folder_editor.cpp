@@ -49,6 +49,7 @@ LiveFolderEditor::LiveFolderEditor(ViewContext& context) : context_(context) {
   flyout_.AreOpenCloseAnimationsEnabled(false);
   flyout_.ShouldConstrainToRootBounds(false);
   provider_ = controls::ComboBox();
+  BindInterfaceFont(provider_, InterfaceFontDefault::kSystem);
   provider_.Header(winrt::box_value(NativeText(UiText::kLiveFolderProvider)));
   for (const auto label : {UiText::kLiveFolderOff, UiText::kLiveFolderRss,
                            UiText::kLiveFolderPulls, UiText::kLiveFolderIssues})
@@ -57,6 +58,7 @@ LiveFolderEditor::LiveFolderEditor(ViewContext& context) : context_(context) {
   provider_.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
   provider_.MinWidth(0);
   source_ = controls::TextBox();
+  BindInterfaceFont(source_, InterfaceFontDefault::kSystem);
   source_.MaxLength(2048);
   source_.MinWidth(0);
   source_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);

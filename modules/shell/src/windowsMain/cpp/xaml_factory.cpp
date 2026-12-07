@@ -2,6 +2,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
+#include <winrt/Microsoft.UI.Xaml.Data.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -62,18 +63,66 @@ controls::RowDefinition AddRow(const controls::Grid& grid,
   return result;
 }
 
-controls::TextBlock Label(std::wstring_view text, double size) {
+namespace {
+const xaml::Data::Binding& InterfaceFontBinding(InterfaceFontDefault defaults) {
+  const auto binding = [](winrt::hstring family) {
+    xaml::Data::Binding value;
+    const media::FontFamily fallback(family);
+    value.FallbackValue(fallback);
+    value.TargetNullValue(fallback);
+    return value;
+  };
+  static const auto chrome = binding(winrt::to_hstring(kTokens.type.family));
+  static const auto settings =
+      binding(winrt::to_hstring(kTokens.settings.font_family));
+  static const auto system = binding(L"XamlAutoFontFamily");
+  switch (defaults) {
+    case InterfaceFontDefault::kSettings:
+      return settings;
+    case InterfaceFontDefault::kSystem:
+      return system;
+    case InterfaceFontDefault::kChrome:
+      return chrome;
+  }
+  return chrome;
+}
+
+controls::TextBlock TextLabel(std::wstring_view text, double size) {
   controls::TextBlock result;
   result.Text(winrt::hstring(text));
-  result.FontFamily(media::FontFamily(winrt::to_hstring(kTokens.type.family)));
   result.FontSize(size);
   result.VerticalAlignment(xaml::VerticalAlignment::Center);
   result.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
   return result;
 }
+}  // namespace
+
+void BindInterfaceFont(const controls::TextBlock& element,
+                       InterfaceFontDefault defaults) {
+  element.SetBinding(controls::TextBlock::FontFamilyProperty(),
+                     InterfaceFontBinding(defaults));
+}
+
+void BindInterfaceFont(const controls::RichTextBlock& element,
+                       InterfaceFontDefault defaults) {
+  element.SetBinding(controls::RichTextBlock::FontFamilyProperty(),
+                     InterfaceFontBinding(defaults));
+}
+
+void BindInterfaceFont(const controls::Control& element,
+                       InterfaceFontDefault defaults) {
+  element.SetBinding(controls::Control::FontFamilyProperty(),
+                     InterfaceFontBinding(defaults));
+}
+
+controls::TextBlock Label(std::wstring_view text, double size) {
+  auto result = TextLabel(text, size);
+  BindInterfaceFont(result);
+  return result;
+}
 
 controls::TextBlock Glyph(std::wstring_view text, double size) {
-  auto result = Label(text, size);
+  auto result = TextLabel(text, size);
   result.FontFamily(
       media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
   result.HorizontalAlignment(xaml::HorizontalAlignment::Center);

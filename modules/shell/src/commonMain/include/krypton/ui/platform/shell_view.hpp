@@ -115,6 +115,7 @@ class ShellViewDelegate {
   virtual void OnSettingsSectionSelected(SettingsSection section) = 0;
   virtual void OnSettingsNavigationChanged(bool /*collapsed*/) {}
   virtual void OnAppearanceEdited(AppearanceEdit edit) = 0;
+  virtual void OnInterfaceFontSelected(std::string_view family) = 0;
   [[nodiscard]] virtual bool CanRequestGlassBackdrop() const { return false; }
   virtual void OnGlassBackdropRequested(const GlassBackdropRequest&) {}
   virtual void OnSettingsLayoutSelected(LayoutChoice choice) = 0;

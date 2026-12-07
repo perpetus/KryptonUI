@@ -1,8 +1,11 @@
 #pragma once
 
+#include <filesystem>
+
 #include "krypton/ui/core/result.hpp"
 
 namespace kr::windows {
+[[nodiscard]] std::filesystem::path RuntimeDirectory();
 
 [[nodiscard]] Result<void> CheckRuntimeSupport() noexcept;
 [[nodiscard]] Result<void> EnsureRuntime() noexcept;

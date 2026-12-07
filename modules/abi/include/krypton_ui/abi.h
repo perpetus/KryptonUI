@@ -905,6 +905,7 @@ typedef struct KrAppearancePrefs {
   uint32_t window_material; /* KrWindowMaterial; absent means Solid. */
   uint32_t browser_icon_reserved; /* Legacy x64 tail padding; ignored. */
   uint32_t browser_icon; /* KrBrowserIcon; absent means Default. */
+  KrStr interface_font; /* Optional UTF-8 family name; empty means Default. */
 } KrAppearancePrefs;
 
 /* Live glass: BGRA8 premultiplied NT shared D3D11 texture, no CPU pixels.

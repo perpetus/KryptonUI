@@ -46,6 +46,7 @@
 #include "native_frame.hpp"
 #include "native_input.hpp"
 #include "native_titlebar.hpp"
+#include "native_typography.hpp"
 #include "onboarding_view.hpp"
 #include "permission_prompt.hpp"
 #include "quick_window_cards.hpp"
@@ -269,7 +270,8 @@ class WinUIShellView final : public ShellView {
             [this](const xaml::FrameworkElement& ancestor) {
               return download_drag_source_ &&
                      WithinRoot(download_drag_source_, ancestor);
-            }},
+            },
+            [this](std::string_view family) { typography_.Retry(family); }},
         header_(CreateNativeComponent<ChromeHeader>("Chrome header",
                                                     context_,
                                                     anchors_dirty_)),
@@ -457,6 +459,8 @@ class WinUIShellView final : public ShellView {
       UpdateSeamlessToolbarColor(vm);
       return;
     }
+    if (!rendered_ || vm.changed.Has(Dirty::kSettings))
+      typography_.Update(vm.settings.interface_font);
     glass_.Update(vm);
     if (vm.split_chooser.open && !split_chooser_)
       split_chooser_ = std::make_unique<SplitChooser>(
@@ -3954,6 +3958,7 @@ class WinUIShellView final : public ShellView {
   NativeTitleBar titlebar_;
   NativeFrame frame_;
   NativeInput input_;
+  NativeTypography typography_{input_};
   std::array<NativeInputTarget, 3> input_targets_;
   std::array<IslandHide, 3> island_hide_;
   std::optional<CaptionRegion> toolbar_caption_region_;

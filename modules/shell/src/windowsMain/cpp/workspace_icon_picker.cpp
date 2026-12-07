@@ -119,6 +119,7 @@ void WorkspaceIconPicker::EnsurePopup() {
   content.Width(t.width);
   content.Spacing(t.gap);
   search_ = controls::TextBox();
+  BindInterfaceFont(search_, InterfaceFontDefault::kSystem);
   search_.PlaceholderText(labels_[2]);
   mode_ = controls::RadioButtons();
   mode_.MaxColumns(2);

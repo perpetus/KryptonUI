@@ -10,24 +10,33 @@ bool BrowserPort::CanEditLayout() const noexcept {
   return KR_HAS_SLOT(&table_, KrBrowser, set_layout_prefs) &&
          table_.set_layout_prefs;
 }
-void BrowserPort::SetAppearancePrefs(const AppearancePrefs& prefs) const {
+void BrowserPort::SetAppearancePrefs(
+    const AppearancePrefs& prefs,
+    std::optional<std::string_view> interface_font) const {
   if (!CanEditAppearance())
     return;
-  const KrAppearancePrefs value{sizeof(KrAppearancePrefs),
-                                std::to_underlying(prefs.scheme),
-                                std::to_underlying(prefs.menu_material),
-                                prefs.flags.bits(),
-                                std::to_underlying(prefs.icon_pack),
-                                std::to_underlying(prefs.glass_mode),
-                                std::to_underlying(prefs.window_material),
-                                0,
-                                std::to_underlying(prefs.browser_icon)};
+  const auto family = interface_font.value_or(std::string_view{});
+  const KrAppearancePrefs value{
+      interface_font ? sizeof(KrAppearancePrefs)
+                     : offsetof(KrAppearancePrefs, interface_font),
+      std::to_underlying(prefs.scheme),
+      std::to_underlying(prefs.menu_material),
+      prefs.flags.bits(),
+      std::to_underlying(prefs.icon_pack),
+      std::to_underlying(prefs.glass_mode),
+      std::to_underlying(prefs.window_material),
+      0,
+      std::to_underlying(prefs.browser_icon),
+      {family.data(), family.size()}};
   table_.set_appearance_prefs(table_.self, &value);
 }
-Result<void> Shell::SetAppearancePrefs(const AppearancePrefs& prefs,
-                                       bool icon_pack_supplied) {
+Result<void> Shell::SetAppearancePrefs(
+    const AppearancePrefs& prefs,
+    bool icon_pack_supplied,
+    std::optional<std::string_view> interface_font) {
   auto result = store_.SetAppearancePrefs(
-      prefs, icon_pack_supplied && browser_.CanEditAppearance());
+      prefs, icon_pack_supplied && browser_.CanEditAppearance(),
+      interface_font);
   if (result) {
     const auto& settings = store_.ui().settings;
     if (settings.section == SettingsSection::kBrowserIcon &&
@@ -165,7 +174,14 @@ void Shell::OnAppearanceEdited(AppearanceEdit edit) {
     return;
   const auto prefs = EditAppearance(store_.appearance_prefs(), edit);
   if (prefs && *prefs != store_.appearance_prefs())
-    browser_.SetAppearancePrefs(*prefs);
+    browser_.SetAppearancePrefs(*prefs, store_.interface_font());
+}
+void Shell::OnInterfaceFontSelected(std::string_view family) {
+  const auto& settings = store_.ui().settings;
+  const auto current = store_.interface_font();
+  if (settings.open && settings.section == SettingsSection::kAppearance &&
+      settings.appearance_editable && current && *current != family)
+    browser_.SetAppearancePrefs(store_.appearance_prefs(), family);
 }
 void Shell::OnSettingsLayoutSelected(LayoutChoice choice) {
   if (!store_.ui().settings.open ||

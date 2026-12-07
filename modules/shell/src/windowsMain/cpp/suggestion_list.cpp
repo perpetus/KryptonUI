@@ -135,7 +135,7 @@ struct SuggestionList::Row {
     glyph.HorizontalAlignment(xaml::HorizontalAlignment::Center);
     glyph.VerticalAlignment(xaml::VerticalAlignment::Center);
     text = content.FindName(L"SuggestionText").as<controls::RichTextBlock>();
-    text.FontFamily(media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+    BindInterfaceFont(text);
     text.FontSize(kTokens.type.size);
     text.FontWeight(kMedium);
     text.TextWrapping(xaml::TextWrapping::Wrap);
@@ -153,8 +153,7 @@ struct SuggestionList::Row {
     action.Visibility(xaml::Visibility::Collapsed);
     action_text =
         content.FindName(L"SuggestionActionText").as<controls::TextBlock>();
-    action_text.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+    BindInterfaceFont(action_text);
     action_text.FontSize(kTokens.type.size_small);
     action_text.FontWeight(kSemiBold);
     action_text.VerticalAlignment(xaml::VerticalAlignment::Center);

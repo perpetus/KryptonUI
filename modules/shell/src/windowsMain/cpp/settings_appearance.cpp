@@ -1,6 +1,7 @@
 #include "settings_appearance.hpp"
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 
@@ -15,8 +16,7 @@ namespace kr::win {
 controls::TextBlock AppearanceSettings::Text(UiText key, bool heading) {
   auto label = Label(L"", heading ? kTokens.settings.heading_size
                                   : kTokens.settings.body_size);
-  label.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(label, InterfaceFontDefault::kSettings);
   label.TextWrapping(xaml::TextWrapping::Wrap);
   label.Foreground(style_.text);
   if (heading)
@@ -39,8 +39,7 @@ controls::Grid AppearanceSettings::Row(UiText key,
   row.BorderBrush(style_.border);
   if (const auto native = control.try_as<controls::Control>()) {
     native.FontSize(kTokens.settings.body_size);
-    native.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+    BindInterfaceFont(native, InterfaceFontDefault::kSettings);
   }
   auto label = Text(key);
   label.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -81,10 +80,10 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     : context_(context), style_(style) {
   root_.Spacing(kTokens.settings.section_gap);
   constexpr std::array headings{
-      UiText::kSettingsTheme,           UiText::kSettingsLayout,
-      UiText::kSettingsSidebarGroup,    UiText::kSettingsAddressGroup,
-      UiText::kSettingsTabsGroup,       UiText::kSettingsWindowGroup,
-      UiText::kSettingsTabPreviewsGroup};
+      UiText::kSettingsTheme,        UiText::kSettingsFont,
+      UiText::kSettingsLayout,       UiText::kSettingsSidebarGroup,
+      UiText::kSettingsAddressGroup, UiText::kSettingsTabsGroup,
+      UiText::kSettingsWindowGroup,  UiText::kSettingsTabPreviewsGroup};
   for (std::size_t index = 0; index < sections_.size(); ++index) {
     sections_[index].Spacing(kTokens.settings.heading_gap);
     auto heading = Text(headings[index], true);
@@ -449,6 +448,108 @@ void AppearanceSettings::ReflowRows() {
   }
 }
 
+void AppearanceSettings::RequestFonts() {
+  fonts_requested_ = true;
+  text_ready_ = false;
+  font_picker_ = controls::ComboBox();
+  font_picker_.IsEnabled(false);
+  groups_[kFont].Children().Append(Row(UiText::kSettingsInterfaceFont,
+                                       font_picker_,
+                                       UiText::kSettingsInterfaceFontDetail));
+  font_changed_ =
+      font_picker_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
+        const auto choice = font_picker_.SelectedIndex();
+        if (reconciling_ || !fonts_ready_ || choice < 0 ||
+            static_cast<std::size_t>(choice) >= fonts_.size())
+          return;
+        const auto& name = fonts_[choice].family;
+        if (choice != 0 && name.empty())
+          return;
+        if (context_.retry_interface_font)
+          context_.retry_interface_font(name);
+        context_.delegate.OnInterfaceFontSelected(name);
+      });
+  font_closed_ = font_picker_.DropDownClosed(
+      winrt::auto_revoke,
+      [this, weak = std::weak_ptr(font_lifetime_)](auto&&, auto&&) {
+        if (!weak.expired())
+          context_.hover_changed();
+      });
+  RequestFontChoices(root_.DispatcherQueue(),
+                     [this, weak = std::weak_ptr(font_lifetime_)](
+                         std::vector<FontChoice> choices) {
+                       if (!weak.expired())
+                         SetFontChoices(std::move(choices));
+                     });
+}
+
+void AppearanceSettings::SetFontChoices(std::vector<FontChoice> choices) {
+  try {
+    // The ComboBox realises the text visuals from the retained choice data.
+    font_picker_.ItemTemplate(
+        xaml::Markup::XamlReader::Load(
+            LR"(<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><TextBlock Text="{Binding [Label]}" AutomationProperties.Name="{Binding [Label]}" FontFamily="{Binding [Family]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DataTemplate>)")
+            .as<xaml::DataTemplate>());
+    auto items = winrt::single_threaded_observable_vector<IInspectable>();
+    default_font_ = controls::ComboBoxItem();
+    bundled_fonts_ = controls::ComboBoxItem();
+    installed_fonts_ = controls::ComboBoxItem();
+    bundled_fonts_.IsEnabled(false);
+    installed_fonts_.IsEnabled(false);
+    default_font_.Content(winrt::box_value(font_default_label_));
+    bundled_fonts_.Content(winrt::box_value(font_bundled_label_));
+    installed_fonts_.Content(winrt::box_value(font_installed_label_));
+    items.Append(default_font_);
+    fonts_.emplace_back();
+    bool bundled = false, installed = false;
+    for (auto& choice : choices) {
+      if (choice.bundled) {
+        if (!bundled) {
+          bundled = true;
+          items.Append(bundled_fonts_);
+          fonts_.emplace_back();
+        }
+      } else {
+        if (!installed) {
+          installed = true;
+          items.Append(installed_fonts_);
+          fonts_.emplace_back();
+        }
+      }
+      winrt::Windows::Foundation::Collections::PropertySet item;
+      item.Insert(L"Label", winrt::box_value(winrt::to_hstring(choice.label)));
+      auto font = CachedInterfaceFont(choice.source);
+      if (!font)
+        font = CachedInterfaceFont(
+            winrt::to_hstring(kTokens.settings.font_family));
+      item.Insert(L"Family", font);
+      items.Append(item);
+      fonts_.push_back(std::move(choice));
+    }
+    font_picker_.ItemsSource(items);
+    fonts_ready_ = true;
+    ReconcileFontSelection();
+    font_picker_.IsEnabled(true);
+  } catch (const winrt::hresult_error&) {
+    font_picker_.IsEnabled(false);
+  }
+}
+
+void AppearanceSettings::ReconcileFontSelection() {
+  if (!fonts_ready_)
+    return;
+  const auto match =
+      std::ranges::find(fonts_, selected_font_, &FontChoice::family);
+  const auto index = match == fonts_.end() || match->source.empty()
+                         ? 0
+                         : static_cast<int>(match - fonts_.begin());
+  if (font_picker_.SelectedIndex() != index) {
+    const bool prior = std::exchange(reconciling_, true);
+    font_picker_.SelectedIndex(index);
+    reconciling_ = prior;
+  }
+}
+
 void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
                                 UiTextView text,
                                 const ThemeVm& theme,
@@ -468,6 +569,15 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   const bool layout = vm.state.layout_editable;
   const bool vertical = TabLayoutOf(vm.layout.flags) == TabLayout::kVertical;
   show(sections_[kTheme], appearance);
+  const bool show_fonts =
+      vm.appearance_visible && appearance && vm.interface_font.has_value();
+  show(sections_[kFont], show_fonts);
+  if (show_fonts && !fonts_requested_)
+    RequestFonts();
+  if (show_fonts && selected_font_ != *vm.interface_font) {
+    selected_font_ = *vm.interface_font;
+    ReconcileFontSelection();
+  }
   show(sections_[kLayout], layout);
   show(sections_[kSidebar], layout && vertical);
   show(sections_[kAddress], layout || appearance);
@@ -476,6 +586,14 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   show(sections_[kTabPreviews], appearance);
   const bool text_changed = !text_ready_ || refresh_text;
   if (text_changed) {
+    font_default_label_ = NativeText(UiText::kMaterialDefault, text);
+    font_bundled_label_ = NativeText(UiText::kSettingsBundledFonts, text);
+    font_installed_label_ = NativeText(UiText::kSettingsInstalledFonts, text);
+    if (fonts_ready_) {
+      default_font_.Content(winrt::box_value(font_default_label_));
+      bundled_fonts_.Content(winrt::box_value(font_bundled_label_));
+      installed_fonts_.Content(winrt::box_value(font_installed_label_));
+    }
     for (const auto& entry : labels_) {
       const auto value = NativeText(entry.key, text);
       if (entry.label.Text() != value)

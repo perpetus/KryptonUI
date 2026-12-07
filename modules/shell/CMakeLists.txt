@@ -165,6 +165,20 @@ add_dependencies(kr_shell_common kr_onboarding_icons)
 target_compile_definitions(kr_shell_common PRIVATE KR_UI_BUILDING)
 
 if(KR_PLATFORM STREQUAL "windows")
+  set(KR_FONT_DIR "${PROJECT_SOURCE_DIR}/fonts")
+  set(KR_FONT_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/interface_fonts.generated.hpp")
+  file(GLOB_RECURSE KR_FONT_FILES CONFIGURE_DEPENDS
+    "${KR_FONT_DIR}/*.ttf" "${KR_FONT_DIR}/OFL.txt")
+  add_custom_command(
+    OUTPUT "${KR_FONT_HEADER}"
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_interface_fonts.py"
+      "${PROJECT_SOURCE_DIR}" "${KR_FONT_HEADER}"
+    DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_interface_fonts.py"
+      "${PROJECT_SOURCE_DIR}/design/interface-fonts.json" ${KR_FONT_FILES}
+    COMMENT "Verifying bundled interface fonts"
+    VERBATIM)
+  target_sources(kr_shell PRIVATE "${KR_FONT_HEADER}")
   set_property(SOURCE "src/windowsMain/cpp/settings_browser.cpp" APPEND
     PROPERTY COMPILE_DEFINITIONS "KR_UI_VERSION=\"${PROJECT_VERSION}\"")
   enable_language(RC)
@@ -178,15 +192,18 @@ if(KR_PLATFORM STREQUAL "windows")
   target_sources(kr_shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/krypton_ui.rc")
   include(KryptonGlass)
   target_link_libraries(kr_shell PRIVATE kr::WindowsAppSDK dwmapi comctl32
-    shlwapi shcore d2d1 d3d11 dxgi windowscodecs)
+    shlwapi shcore d2d1 d3d11 dxgi windowscodecs bcrypt dwrite)
   # Loaded by path at runtime, from the module's own folder.
   add_custom_command(TARGET kr_shell POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${KR_WINAPPSDK_BOOTSTRAP_DLL}" "$<TARGET_FILE_DIR:kr_shell>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+      "${KR_FONT_DIR}" "$<TARGET_FILE_DIR:kr_shell>/fonts"
     VERBATIM)
   install(TARGETS kr_shell RUNTIME DESTINATION . COMPONENT Runtime)
   install(FILES "${KR_WINAPPSDK_BOOTSTRAP_DLL}" DESTINATION .
     COMPONENT Runtime)
+  install(DIRECTORY "${KR_FONT_DIR}/" DESTINATION fonts COMPONENT Runtime)
 endif()
 
 if(KR_PLATFORM STREQUAL "windows" AND KR_BUILD_TESTS)

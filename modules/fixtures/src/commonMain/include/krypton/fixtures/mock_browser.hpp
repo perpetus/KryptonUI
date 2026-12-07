@@ -40,6 +40,7 @@ struct AppearancePrefs {
   std::uint32_t glass_mode = KR_GLASS_OFF;
   std::uint32_t window_material = KR_WINDOW_MATERIAL_SOLID;
   std::uint32_t browser_icon = KR_BROWSER_ICON_DEFAULT;
+  std::string interface_font;
   std::array<std::uint32_t, 3> workspace_colors{};
   std::array<KrWorkspaceTheme, 3> workspace_themes{};
 };

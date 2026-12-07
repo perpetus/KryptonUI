@@ -159,6 +159,7 @@ void LibraryPanel::Build() {
   AddColumn(actions_, 1, xaml::GridUnitType::Star);
   AddColumn(actions_, 0, xaml::GridUnitType::Auto);
   search_ = controls::TextBox();
+  BindInterfaceFont(search_, InterfaceFontDefault::kSystem);
   search_.MinWidth(0);
   search_.MaxLength(2048);
   actions_.Children().Append(search_);

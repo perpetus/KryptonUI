@@ -645,6 +645,11 @@ enum class UiText : std::size_t {
   kSettingsUpdates,
   kSettingsReleaseNotes,
   kSettingsReleaseNotesDetail,
+  kSettingsFont,
+  kSettingsInterfaceFont,
+  kSettingsInterfaceFontDetail,
+  kSettingsBundledFonts,
+  kSettingsInstalledFonts,
   kCount,
 };
 
@@ -1412,6 +1417,12 @@ inline constexpr std::array<UiTextDefault,
         {"settings_release_notes_detail",
          "Opens what's new on krypton.run the first time Krypton starts "
          "after an update."},
+        {"settings_font", "Font"},
+        {"settings_interface_font", "Interface font"},
+        {"settings_interface_font_detail",
+         "Used for tabs, menus, the address bar and Settings."},
+        {"settings_bundled_fonts", "Included with Krypton"},
+        {"settings_installed_fonts", "Installed fonts"},
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

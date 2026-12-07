@@ -108,6 +108,7 @@ void BrowserToolWindow::Build() {
   search_row.ColumnSpacing(t.gap);
   AddColumn(search_row, 1, xaml::GridUnitType::Star);
   search_ = TextBox();
+  BindInterfaceFont(search_, InterfaceFontDefault::kSystem);
   const auto search_label = winrt::to_hstring(
       tasks_ ? kTaskSearchPlaceholder : kPermissionSearchPlaceholder);
   search_.PlaceholderText(search_label);
@@ -391,8 +392,7 @@ void BrowserToolWindow::Realize(const ContainerContentChangingEventArgs& args) {
                   kTokens.app_menu.row_padding_inline, 0});
     for (auto& cell : row.cells)
       if (cell) {
-        cell.FontFamily(
-            media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+        BindInterfaceFont(cell);
         cell.FontSize(kTokens.type.size_small);
         cell.VerticalAlignment(xaml::VerticalAlignment::Center);
         cell.TextTrimming(xaml::TextTrimming::CharacterEllipsis);

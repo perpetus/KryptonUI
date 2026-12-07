@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "native_typography.hpp"
 #include "settings_style.hpp"
 #include "view_context.hpp"
 
@@ -59,11 +60,15 @@ class AppearanceSettings {
                      const xaml::UIElement& control,
                      UiText description = UiText::kCount);
   void BuildLayouts(bool horizontal, controls::Grid group);
+  void RequestFonts();
+  void SetFontChoices(std::vector<FontChoice> choices);
+  void ReconcileFontSelection();
   void ReflowRows();
   ViewContext& context_;
   const SettingsStyle& style_;
   enum Section {
     kTheme,
+    kFont,
     kLayout,
     kSidebar,
     kAddress,
@@ -79,6 +84,17 @@ class AppearanceSettings {
       frameless_margins_detail_{nullptr};
   controls::ComboBox scheme_, material_, icon_pack_, search_bar_, new_tab_,
       middle_click_, page_margins_, window_material_;
+  controls::ComboBox font_picker_{nullptr};
+  controls::ComboBoxItem default_font_{nullptr}, bundled_fonts_{nullptr},
+      installed_fonts_{nullptr};
+  std::vector<FontChoice> fonts_;
+  std::shared_ptr<int> font_lifetime_ = std::make_shared<int>();
+  std::string selected_font_;
+  winrt::hstring font_default_label_, font_bundled_label_,
+      font_installed_label_;
+  bool fonts_requested_ = false, fonts_ready_ = false;
+  controls::Primitives::Selector::SelectionChanged_revoker font_changed_;
+  controls::ComboBox::DropDownClosed_revoker font_closed_;
   std::array<controls::ComboBoxItem, 4> window_material_choices_{
       nullptr, nullptr, nullptr, nullptr};
   controls::Primitives::Selector::SelectionChanged_revoker

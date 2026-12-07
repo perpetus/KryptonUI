@@ -99,7 +99,8 @@ class Shell final : public ShellViewDelegate {
   void SetLayoutPrefs(const LayoutPrefs& prefs);
   [[nodiscard]] Result<void> SetAppearancePrefs(
       const AppearancePrefs& prefs,
-      bool icon_pack_supplied = false);
+      bool icon_pack_supplied = false,
+      std::optional<std::string_view> interface_font = {});
   [[nodiscard]] Result<void> ShowSettings(
       std::optional<SettingsSection> section);
   [[nodiscard]] Result<void> UpsertPrivacyFeature(PrivacyFeature value);
@@ -195,6 +196,7 @@ class Shell final : public ShellViewDelegate {
   void OnSettingsSectionSelected(SettingsSection section) override;
   void OnSettingsNavigationChanged(bool collapsed) override;
   void OnAppearanceEdited(AppearanceEdit edit) override;
+  void OnInterfaceFontSelected(std::string_view family) override;
   [[nodiscard]] bool CanRequestGlassBackdrop() const override;
   void OnGlassBackdropRequested(const GlassBackdropRequest& request) override;
   [[nodiscard]] Result<void> RegisterGlassBackdrop(

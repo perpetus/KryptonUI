@@ -88,8 +88,7 @@ void SettingsWindow::Build() {
   for (const auto key : {L"TextOnAccentFillColorPrimaryBrush",
                          L"TextOnAccentFillColorSecondaryBrush"})
     root_.Resources().Insert(winrt::box_value(key), accent_text_);
-  navigation_.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(navigation_, InterfaceFontDefault::kSettings);
   for (const auto key :
        {L"AccentFillColorDefaultBrush", L"AccentFillColorSecondaryBrush",
         L"AccentFillColorTertiaryBrush", L"SystemControlHighlightAccentBrush",
@@ -104,6 +103,7 @@ void SettingsWindow::Build() {
       winrt::box_value(L"NavigationViewContentBackground"),
       content_background_);
   search_ = controls::AutoSuggestBox();
+  BindInterfaceFont(search_, InterfaceFontDefault::kSettings);
   search_.Margin(UniformThickness(kTokens.settings.search_margin));
   search_.QueryIcon(controls::SymbolIcon(controls::Symbol::Find));
   navigation_.PaneFooter(search_);
@@ -144,16 +144,14 @@ void SettingsWindow::Build() {
        kTokens.settings.page_padding, kTokens.settings.page_padding});
   title_ = Label(L"", kTokens.settings.page_title_size);
   title_.FontWeight(kSemiBold);
-  title_.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(title_, InterfaceFontDefault::kSettings);
   title_.TextWrapping(xaml::TextWrapping::Wrap);
   title_.Foreground(style_.text);
   title_.Margin({kTokens.settings.row_inset, 0, 0, 0});
 
   content_.Children().Append(title_);
   description_ = Label(L"", kTokens.settings.body_size);
-  description_.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(description_, InterfaceFontDefault::kSettings);
   description_.TextWrapping(xaml::TextWrapping::Wrap);
   description_.Foreground(context_.brushes.muted);
   description_.Visibility(xaml::Visibility::Collapsed);

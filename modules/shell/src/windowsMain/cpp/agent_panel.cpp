@@ -646,7 +646,7 @@ void AgentPanel::BuildComposer() {
   prompt_.MinHeight(kAgent.composer_min_height);
   prompt_.MaxHeight(kAgent.composer_max_height);
   prompt_.MaxLength(static_cast<std::int32_t>(kAgentMaxPromptChars));
-  prompt_.FontFamily(media::FontFamily(winrt::to_hstring(kTokens.type.family)));
+  BindInterfaceFont(prompt_);
   prompt_.FontSize(kTokens.type.size * kTokens.overlay.input_font_scale);
   prompt_.Padding({kAgent.composer_padding / 2, kAgent.composer_padding / 2,
                    kAgent.composer_padding / 2, 0});
@@ -906,6 +906,7 @@ void AgentPanel::BuildPicker() {
   magnifier.VerticalAlignment(xaml::VerticalAlignment::Center);
   search.Children().Append(magnifier);
   picker_search_ = controls::TextBox();
+  BindInterfaceFont(picker_search_, InterfaceFontDefault::kSystem);
   picker_search_.MinWidth(0);
   picker_search_.BorderThickness(UniformThickness(0));
   picker_search_.Background(brushes.transparent);

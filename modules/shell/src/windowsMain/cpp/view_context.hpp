@@ -66,6 +66,7 @@ struct ViewContext {
       begin_file_drag;
   std::move_only_function<bool(const xaml::FrameworkElement&)>
       owns_download_drag;
+  std::move_only_function<void(std::string_view)> retry_interface_font;
   // The pressed row unregisters on release, capture loss and teardown.
   DownloadEntry* download_press = nullptr;
 };

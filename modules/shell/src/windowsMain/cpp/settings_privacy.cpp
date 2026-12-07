@@ -10,8 +10,7 @@ namespace {
 controls::TextBlock Wrapped(bool heading = false) {
   auto label = Label(L"", heading ? kTokens.settings.heading_size
                                   : kTokens.settings.description_size);
-  label.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.settings.font_family)));
+  BindInterfaceFont(label, InterfaceFontDefault::kSettings);
   label.TextWrapping(xaml::TextWrapping::Wrap);
   if (heading)
     label.FontWeight(kSemiBold);
