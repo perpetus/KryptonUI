@@ -36,6 +36,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsDownloadsHelp, SettingsEntryKind::kAskDownload},
       {SettingsSection::kAbout, UiText::kSettingsVersion,
        UiText::kSettingsAboutHelp, SettingsEntryKind::kVersion},
+      {SettingsSection::kAbout, UiText::kSettingsReleaseNotes,
+       UiText::kSettingsReleaseNotesDetail, SettingsEntryKind::kReleaseNotes},
       {SettingsSection::kPrivacy, UiText::kSettingsSitePermissions,
        UiText::kSettingsPrivacyHelp, SettingsEntryKind::kPermissions},
       {SettingsSection::kGeneral, UiText::kSettingsManageStartup,
@@ -235,6 +237,9 @@ void Presenter::PresentSettings(const Store& store) {
         break;
       case SettingsEntryKind::kVersion:
         visible = browser.Supports(SettingsControl::kVersion);
+        break;
+      case SettingsEntryKind::kReleaseNotes:
+        visible = browser.Supports(SettingsControl::kReleaseNotes);
         break;
       case SettingsEntryKind::kSearch:
         visible = browser.Supports(SettingsControl::kSearch) &&

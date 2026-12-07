@@ -20,6 +20,7 @@ enum class SettingsEntryKind {
   kLocation,
   kAskDownload,
   kVersion,
+  kReleaseNotes,
   kSearch,
   kAction,
   kAppearance,

@@ -30,6 +30,11 @@ _Static_assert(offsetof(KrSettingsSnapshot, struct_size) == 0,
 _Static_assert(offsetof(KrSettingsSnapshot, base_product) ==
                    offsetof(KrSettingsSnapshot, build) + sizeof(KrStr),
                "optional About fields append after the legacy build field");
+_Static_assert(offsetof(KrSettingsSnapshot, show_release_notes) ==
+                   offsetof(KrSettingsSnapshot, platform) + sizeof(KrStr),
+               "release notes append after the platform field");
+_Static_assert(KR_SETTINGS_RELEASE_NOTES == 7 && KR_SETTING_RELEASE_NOTES == 2,
+               "release notes control and edit values remain append-only");
 _Static_assert(offsetof(KrSettingsEdit, struct_size) == 0,
                "sized settings edit");
 _Static_assert(offsetof(KrSettingsOperationResult, struct_size) == 0,

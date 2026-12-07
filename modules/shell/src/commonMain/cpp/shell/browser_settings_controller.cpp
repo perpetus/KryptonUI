@@ -108,32 +108,25 @@ Result<void> Shell::CompleteSettingsOperation(std::uint64_t request,
 }
 void Shell::OnBrowserSettingEdited(BrowserSetting setting,
                                    std::uint32_t value) {
-  if (!store_.ui().settings.open ||
-      setting > BrowserSetting::kAskDownloadLocation)
+  constexpr std::array sections{SettingsSection::kGeneral,
+                                SettingsSection::kDownloads,
+                                SettingsSection::kAbout};
+  static_assert(sections.size() == std::to_underlying(BrowserSetting::kCount));
+  const auto index = std::to_underlying(setting);
+  const auto& settings = store_.ui().settings;
+  if (!settings.open || index >= sections.size() ||
+      settings.section != sections[index])
     return;
-  const auto section = store_.ui().settings.section;
-  if ((setting == BrowserSetting::kStartup &&
-       section != SettingsSection::kGeneral) ||
-      (setting == BrowserSetting::kAskDownloadLocation &&
-       section != SettingsSection::kDownloads))
-    return;
-  const auto control = setting == BrowserSetting::kStartup
-                           ? SettingsControl::kStartup
-                           : SettingsControl::kAskDownloadLocation;
+  const auto control = ControlFor(setting);
   auto& state = store_.EditBrowserSettings();
   if (!state.Supports(control) || !state.editable || state.Managed(control) ||
       state.Pending(setting) ||
       value > (setting == BrowserSetting::kStartup ? 2u : 1u))
     return;
-  const auto actual =
-      setting == BrowserSetting::kStartup
-          ? state.value.startup
-          : static_cast<std::uint32_t>(state.value.ask_download_location);
-  if (value == actual)
+  if (value == state.value.ValueOf(setting))
     return;
   const auto request = state.next_request++;
-  state.edits[std::to_underlying(setting)] = {
-      .request = request, .setting = setting, .value = value};
+  state.edits[index] = {.request = request, .setting = setting, .value = value};
   state.error = false;
   ++state.revision;
   ScheduleRender();

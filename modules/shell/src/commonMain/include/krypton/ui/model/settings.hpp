@@ -186,7 +186,12 @@ struct LayoutEdit {
   PageMargins page_margins = PageMargins::kMinimal;
 };
 
-enum class BrowserSetting : std::uint32_t { kStartup, kAskDownloadLocation };
+enum class BrowserSetting : std::uint32_t {
+  kStartup,
+  kAskDownloadLocation,
+  kReleaseNotes,
+  kCount
+};
 enum class SettingsAction : std::uint32_t {
   kMakeDefault,
   kChooseDownloadFolder,
@@ -222,8 +227,21 @@ enum class SettingsControl : std::uint32_t {
   kAskDownloadLocation,
   kVersion,
   kSearch,
+  kReleaseNotes,
   kCount
 };
+constexpr SettingsControl ControlFor(BrowserSetting setting) noexcept {
+  switch (setting) {
+    case BrowserSetting::kStartup:
+      return SettingsControl::kStartup;
+    case BrowserSetting::kAskDownloadLocation:
+      return SettingsControl::kAskDownloadLocation;
+    case BrowserSetting::kReleaseNotes:
+      return SettingsControl::kReleaseNotes;
+    default:
+      return SettingsControl::kCount;
+  }
+}
 constexpr std::uint64_t SettingsBit(SettingsControl value) noexcept {
   return std::uint64_t{1} << std::to_underlying(value);
 }
@@ -237,6 +255,20 @@ struct BrowserSettingsSnapshot {
   std::string profile_name, download_location, product, version, build;
   std::string base_product, base_version, engine_product, engine_version,
       platform;
+  bool show_release_notes = true;
+
+  [[nodiscard]] std::uint32_t ValueOf(BrowserSetting setting) const noexcept {
+    switch (setting) {
+      case BrowserSetting::kStartup:
+        return startup;
+      case BrowserSetting::kAskDownloadLocation:
+        return ask_download_location;
+      case BrowserSetting::kReleaseNotes:
+        return show_release_notes;
+      default:
+        return 0;
+    }
+  }
 };
 struct SettingsOperation {
   std::uint64_t request = 0;
@@ -253,7 +285,9 @@ struct BrowserSettingsState {
   bool available = false, editable = false, actionable = false,
        default_actionable = false;
   std::uint64_t pending_engine = 0;
-  std::array<SettingsOperation, 2> edits{};
+  std::array<SettingsOperation,
+             static_cast<std::size_t>(BrowserSetting::kCount)>
+      edits{};
   SettingsOperation action;
   std::uint64_t next_request = 1, revision = 0;
   bool error = false;

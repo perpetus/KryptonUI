@@ -38,9 +38,7 @@ Result<void> BrowserSettingsState::Apply(BrowserSettingsSnapshot snapshot) {
   for (auto& edit : edits) {
     if (!edit.setting)
       continue;
-    const auto control = *edit.setting == BrowserSetting::kStartup
-                             ? SettingsControl::kStartup
-                             : SettingsControl::kAskDownloadLocation;
+    const auto control = ControlFor(*edit.setting);
     if (!Supports(control) || Managed(control))
       edit = {};
   }
@@ -60,13 +58,8 @@ Result<void> BrowserSettingsState::Complete(std::uint64_t request,
       found = &edit;
   if (!found)
     return {};  // a stale result cannot affect a newer operation
-  if (success && found->setting) {
-    const auto actual =
-        *found->setting == BrowserSetting::kStartup
-            ? value.startup
-            : static_cast<std::uint32_t>(value.ask_download_location);
-    success = actual == found->value;
-  }
+  if (success && found->setting)
+    success = value.ValueOf(*found->setting) == found->value;
   *found = {};
   error = !success;
   ++revision;

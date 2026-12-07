@@ -1,3 +1,4 @@
+#include <array>
 #include <iterator>
 
 #include "krypton/fixtures/mock_browser.hpp"
@@ -61,12 +62,13 @@ void MockBrowser::InitSettings() {
                            const KrSettingsEdit* edit) noexcept -> KrResult {
     try {
       if (!edit || !KR_HAS_FIELD(edit, KrSettingsEdit, value) ||
-          !edit->request_id || edit->setting > KR_SETTING_ASK_DOWNLOAD)
+          !edit->request_id || edit->setting > KR_SETTING_RELEASE_NOTES)
         return KR_ERR_INVALID_ARGUMENT;
       auto& mock = Self(self);
-      const auto control = edit->setting == KR_SETTING_STARTUP
-                               ? KR_SETTINGS_STARTUP
-                               : KR_SETTINGS_ASK_DOWNLOAD;
+      constexpr std::array controls{KR_SETTINGS_STARTUP,
+                                    KR_SETTINGS_ASK_DOWNLOAD,
+                                    KR_SETTINGS_RELEASE_NOTES};
+      const auto control = controls[edit->setting];
       if (!mock.settings_visible_ ||
           !(mock.settings_controls_ & (UINT64_C(1) << control)) ||
           (mock.settings_managed_ & (UINT64_C(1) << control)) ||
@@ -74,8 +76,10 @@ void MockBrowser::InitSettings() {
         return KR_ERR_INVALID_ARGUMENT;
       if (edit->setting == KR_SETTING_STARTUP)
         mock.settings_startup_ = edit->value;
-      else
+      else if (edit->setting == KR_SETTING_ASK_DOWNLOAD)
         mock.settings_ask_download_ = edit->value != 0;
+      else
+        mock.settings_show_release_notes_ = edit->value != 0;
       mock.PushSettings();
       mock.CompleteSettings(edit->request_id, KR_OK);
       return KR_OK;
@@ -132,7 +136,8 @@ void MockBrowser::PushSettings() {
                                     Borrow("2.0.0"),
                                     Borrow("Sample engine"),
                                     Borrow("3.0.0"),
-                                    Borrow("Sample platform")};
+                                    Borrow("Sample platform"),
+                                    settings_show_release_notes_};
   (void)ui_.set_settings_snapshot(ui_.self, &snapshot);
 }
 void MockBrowser::PushLocalModels() {

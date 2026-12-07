@@ -486,7 +486,18 @@ BrowserSettingsPanel::BrowserSettingsPanel(ViewContext& context,
   root_.Spacing(kTokens.settings.section_gap);
   for (std::size_t index = 0; index < groups_.size(); ++index) {
     cards_[index] = style_.Card(groups_[index]);
-    root_.Children().Append(cards_[index]);
+    if (index == kUpdates) {
+      updates_.Spacing(kTokens.settings.heading_gap);
+      updates_heading_ = Wrapped(kTokens.settings.body_size);
+      updates_heading_.FontWeight(kSemiBold);
+      updates_heading_.Foreground(style_.text);
+      updates_.Children().Append(updates_heading_);
+      updates_.Children().Append(cards_[index]);
+      updates_.Visibility(xaml::Visibility::Collapsed);
+      root_.Children().Append(updates_);
+    } else {
+      root_.Children().Append(cards_[index]);
+    }
   }
   workspaces_.Spacing(kTokens.settings.section_gap);
 }
@@ -551,6 +562,7 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
           });
       break;
     case SettingsEntryKind::kAskDownload:
+    case SettingsEntryKind::kReleaseNotes:
     case SettingsEntryKind::kWorkspaceSwipe:
       r.toggle = controls::ToggleSwitch();
       style_.Toggle(r.toggle);
@@ -564,7 +576,9 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
                   {LayoutOption::kWorkspaceSwipe, ptr->toggle.IsOn()});
             else
               context_.delegate.OnBrowserSettingEdited(
-                  BrowserSetting::kAskDownloadLocation,
+                  ptr->entry.kind == SettingsEntryKind::kReleaseNotes
+                      ? BrowserSetting::kReleaseNotes
+                      : BrowserSetting::kAskDownloadLocation,
                   ptr->toggle.IsOn() ? 1u : 0u);
           });
       break;
@@ -620,7 +634,10 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
   }
   r.sized = r.grid.SizeChanged(
       winrt::auto_revoke, [this, ptr = &r](auto&&, auto&&) { Reflow(*ptr); });
-  const auto group = entry.kind == SettingsEntryKind::kAction ? 1u : 0u;
+  const auto group = entry.kind == SettingsEntryKind::kAction ? kActions
+                     : entry.kind == SettingsEntryKind::kReleaseNotes
+                         ? kUpdates
+                         : kDetails;
   groups_[group].Children().Append(r.grid);
   auto* result = row.get();
   rows_.emplace(entry.label, std::move(row));
@@ -676,11 +693,12 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
   if (!text_ready_ || refresh_text) {
     for (std::size_t i = 0; i < text_.size(); ++i)
       text_[i] = NativeText(static_cast<UiText>(i), text);
+    updates_heading_.Text(Text(UiText::kSettingsUpdates));
     text_ready_ = true;
   }
   for (auto& [key, row] : rows_) {
     (void)key;
-    row->grid.Visibility(xaml::Visibility::Collapsed);
+    row->visible = false;
   }
   const auto& state = *vm.browser;
   const auto& value = state.value;
@@ -691,12 +709,15 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
       continue;
     auto found = rows_.find(entry.label);
     auto& r = found == rows_.end() ? Build(entry) : *found->second;
-    r.grid.Visibility(xaml::Visibility::Visible);
+    r.visible = true;
+    if (r.grid.Visibility() != xaml::Visibility::Visible)
+      r.grid.Visibility(xaml::Visibility::Visible);
     r.title.Text(Text(entry.label));
     r.description.Text(Text(entry.description));
     r.state.Text(L"");
-    if (const auto control = r.control.try_as<controls::Control>())
-      control.IsEnabled(true);
+    if (entry.kind != SettingsEntryKind::kReleaseNotes)
+      if (const auto control = r.control.try_as<controls::Control>())
+        control.IsEnabled(true);
     if (r.button) {
       if (entry.kind == SettingsEntryKind::kAction)
         r.value.Text(Text(entry.label));
@@ -742,6 +763,19 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
         if (state.Pending(BrowserSetting::kAskDownloadLocation))
           r.state.Text(Text(UiText::kSettingsPending));
         break;
+      case SettingsEntryKind::kReleaseNotes: {
+        control = SettingsControl::kReleaseNotes;
+        const bool pending = state.Pending(BrowserSetting::kReleaseNotes);
+        const bool enabled =
+            state.editable && !pending && !state.Managed(*control);
+        if (r.toggle.IsOn() != value.show_release_notes)
+          r.toggle.IsOn(value.show_release_notes);
+        if (r.toggle.IsEnabled() != enabled)
+          r.toggle.IsEnabled(enabled);
+        if (pending)
+          r.state.Text(Text(UiText::kSettingsPending));
+        break;
+      }
       case SettingsEntryKind::kWorkspaceSwipe:
         r.toggle.IsOn(vm.layout.flags.Has(LayoutFlag::kWorkspaceSwipe));
         r.control.as<controls::Control>().IsEnabled(vm.state.layout_editable);
@@ -830,7 +864,8 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
         break;
     }
     if (control && state.Managed(*control)) {
-      if (const auto native = r.control.try_as<controls::Control>())
+      if (const auto native = r.control.try_as<controls::Control>();
+          native && native.IsEnabled())
         native.IsEnabled(false);
       r.state.Text(Text(UiText::kSettingsManaged));
     }
@@ -850,6 +885,11 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
                                               : xaml::Visibility::Visible);
     Reflow(r);
   }
+  for (const auto& [key, row] : rows_) {
+    (void)key;
+    if (!row->visible && row->grid.Visibility() != xaml::Visibility::Collapsed)
+      row->grid.Visibility(xaml::Visibility::Collapsed);
+  }
   bool has_content = false;
   for (std::size_t index = 0; index < groups_.size(); ++index) {
     bool first = true;
@@ -863,8 +903,12 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
         row.BorderThickness(divider);
       first = false;
     }
-    cards_[index].Visibility(first ? xaml::Visibility::Collapsed
-                                   : xaml::Visibility::Visible);
+    const auto visibility =
+        first ? xaml::Visibility::Collapsed : xaml::Visibility::Visible;
+    if (cards_[index].Visibility() != visibility)
+      cards_[index].Visibility(visibility);
+    if (index == kUpdates && updates_.Visibility() != visibility)
+      updates_.Visibility(visibility);
     has_content |= !first;
   }
   root_.Visibility(has_content ? xaml::Visibility::Visible

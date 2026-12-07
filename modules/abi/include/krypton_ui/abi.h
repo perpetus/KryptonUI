@@ -835,9 +835,14 @@ enum KrSettingsControl {
   KR_SETTINGS_DOWNLOAD_LOCATION,
   KR_SETTINGS_ASK_DOWNLOAD,
   KR_SETTINGS_VERSION,
-  KR_SETTINGS_SEARCH_ENGINE
+  KR_SETTINGS_SEARCH_ENGINE,
+  KR_SETTINGS_RELEASE_NOTES
 };
-enum KrBrowserSetting { KR_SETTING_STARTUP, KR_SETTING_ASK_DOWNLOAD };
+enum KrBrowserSetting {
+  KR_SETTING_STARTUP,
+  KR_SETTING_ASK_DOWNLOAD,
+  KR_SETTING_RELEASE_NOTES = 2 /* 0 off, 1 on */
+};
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
   KR_SETTINGS_ACTION_CHOOSE_DOWNLOAD_FOLDER,
@@ -875,6 +880,8 @@ typedef struct KrSettingsSnapshot {
   KrStr base_product, base_version;     /* upstream display name and version */
   KrStr engine_product, engine_version; /* display name and version */
   KrStr platform;                       /* OS and architecture display text */
+  /* Optional. Whether Krypton opens its release notes once after an update. */
+  bool show_release_notes;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

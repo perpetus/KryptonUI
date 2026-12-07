@@ -111,6 +111,7 @@ class BrowserSettingsPanel {
     controls::Primitives::Selector::SelectionChanged_revoker selected;
     controls::ToggleSwitch::Toggled_revoker toggled;
     xaml::FrameworkElement::SizeChanged_revoker sized;
+    bool visible = false;
   };
   struct WorkspaceRow {
     Space space;
@@ -127,8 +128,11 @@ class BrowserSettingsPanel {
   [[nodiscard]] const winrt::hstring& Text(UiText key) const;
   ViewContext& context_;
   const SettingsStyle& style_;
-  std::array<controls::StackPanel, 2> groups_;
-  std::array<controls::Border, 2> cards_;
+  enum GroupIndex : std::size_t { kDetails, kUpdates, kActions, kGroupCount };
+  std::array<controls::StackPanel, kGroupCount> groups_;
+  std::array<controls::Border, kGroupCount> cards_;
+  controls::StackPanel updates_;
+  controls::TextBlock updates_heading_;
   controls::StackPanel root_, workspaces_;
   std::unordered_map<UiText, std::unique_ptr<Row>> rows_;
   std::unordered_map<SpaceId, std::unique_ptr<WorkspaceRow>> spaces_;

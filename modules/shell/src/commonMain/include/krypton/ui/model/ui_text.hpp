@@ -642,6 +642,9 @@ enum class UiText : std::size_t {
   kRemoveSuggestion,
   kRemoveSuggestionTooltip,
   kSplitPanePosition,
+  kSettingsUpdates,
+  kSettingsReleaseNotes,
+  kSettingsReleaseNotesDetail,
   kCount,
 };
 
@@ -1404,6 +1407,11 @@ inline constexpr std::array<UiTextDefault,
         {"remove_suggestion", "Remove suggestion"},
         {"remove_suggestion_tooltip", "Remove suggestion (Shift+Delete)"},
         {"split_pane_position", "Pane {0} of {1}"},
+        {"settings_updates", "Updates"},
+        {"settings_release_notes", "Show release notes after updates"},
+        {"settings_release_notes_detail",
+         "Opens what's new on krypton.run the first time Krypton starts "
+         "after an update."},
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

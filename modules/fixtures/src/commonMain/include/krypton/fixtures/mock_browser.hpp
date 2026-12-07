@@ -74,8 +74,8 @@ struct MockHostCallbacks {
 };
 
 // A fake browser with spaces, tabs, favicons, suggestions and menus. It plays
-// The browser-host side of abi.h: it owns all browser state and pushes it into the
-// UI, and it reacts to the intents the UI sends back.
+// The browser-host side of abi.h: it owns all browser state and pushes it into
+// the UI, and it reacts to the intents the UI sends back.
 class MockBrowser {
  public:
   struct Page {
@@ -428,9 +428,10 @@ class MockBrowser {
   std::uint32_t settings_section_ = KR_SETTINGS_APPEARANCE,
                 settings_startup_ = 0;
   std::uint64_t settings_revision_ = 0, settings_managed_ = 0;
-  std::uint64_t settings_controls_ = (UINT64_C(1) << 7) - 1;
+  std::uint64_t settings_controls_ =
+      (UINT64_C(1) << (KR_SETTINGS_RELEASE_NOTES + 1)) - 1;
   std::uint64_t settings_actions_ = (UINT64_C(1) << 23) - 1;
-  bool settings_ask_download_ = false;
+  bool settings_ask_download_ = false, settings_show_release_notes_ = true;
   bool translation_installed_ = false, voice_installed_ = true;
   bool translation_notice_ = false, voice_notice_ = false;
   bool voice_selected_ = false;

@@ -88,13 +88,19 @@ void FillSettingsUi(KrShellUI& ui) {
       if (!Valid(base_product) || !Valid(base_version) ||
           !Valid(engine_product) || !Valid(engine_version) || !Valid(platform))
         return Fail(ErrorCode::kInvalidArgument, "Invalid About details");
+      const bool has_release_notes =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, show_release_notes);
+      const auto supported = has_release_notes
+                                 ? ~std::uint64_t{0}
+                                 : ~SettingsBit(SettingsControl::kReleaseNotes);
       return static_cast<Shell*>(self)->SetBrowserSettings(
-          {value->revision, value->controls, value->managed, value->actions,
-           value->startup, value->ask_download_location,
-           Copy(value->profile_name), Copy(value->download_location),
-           Copy(value->product), Copy(value->version), Copy(value->build),
-           Copy(base_product), Copy(base_version), Copy(engine_product),
-           Copy(engine_version), Copy(platform)});
+          {value->revision, value->controls & supported,
+           value->managed & supported, value->actions, value->startup,
+           value->ask_download_location, Copy(value->profile_name),
+           Copy(value->download_location), Copy(value->product),
+           Copy(value->version), Copy(value->build), Copy(base_product),
+           Copy(base_version), Copy(engine_product), Copy(engine_version),
+           Copy(platform), !has_release_notes || value->show_release_notes});
     });
   };
   ui.set_local_models = [](void* self,
@@ -167,6 +173,10 @@ static_assert(std::to_underlying(SettingsAction::kLocalModels) ==
               KR_SETTINGS_ACTION_LOCAL_MODELS);
 static_assert(std::to_underlying(SettingsControl::kSearch) ==
               KR_SETTINGS_SEARCH_ENGINE);
+static_assert(std::to_underlying(SettingsControl::kReleaseNotes) ==
+              KR_SETTINGS_RELEASE_NOTES);
+static_assert(std::to_underlying(BrowserSetting::kReleaseNotes) ==
+              KR_SETTING_RELEASE_NOTES);
 static_assert(std::to_underlying(VoiceModelSize::kTiny) == KR_VOICE_MODEL_TINY);
 static_assert(std::to_underlying(VoiceModelSize::kSmall) ==
               KR_VOICE_MODEL_SMALL);
