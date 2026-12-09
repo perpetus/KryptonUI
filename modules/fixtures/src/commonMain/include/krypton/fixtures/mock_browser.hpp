@@ -458,6 +458,7 @@ class MockBrowser {
   bool privacy_autoplay_ = false, privacy_running_autoplay_ = false;
   bool privacy_search_suggestions_ = false;
   void PushShortcuts() const;
+  void CollapseSidebar();
   std::array<KrShortcutChord, 2> shortcuts_{
       {{'T', KR_SHORTCUT_CTRL}, {'W', KR_SHORTCUT_CTRL}}};
   bool shortcuts_suspended_ = false;

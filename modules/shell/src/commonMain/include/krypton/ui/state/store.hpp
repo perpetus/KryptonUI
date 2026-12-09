@@ -122,7 +122,8 @@ struct UiState {
   NativeTitleBarMetrics native_titlebar;
   WorkspaceSwipeState workspace_swipe;
   CommandBarState command_bar;
-  bool sidebar_revealed = false;  // autohide: pointer is at the edge
+  bool sidebar_revealed = false;           // autohide: pointer is at the edge
+  std::optional<bool> sidebar_visibility;  // Window-local explicit override.
   bool toolbar_revealed = false;
 };
 
@@ -259,6 +260,7 @@ class Store {
   void MoveCommandSelection(int delta);
   void SetCommandSelection(std::size_t index);
   void SetSidebarRevealed(bool revealed);
+  void SetSidebarVisibility(bool visible);
   void SetToolbarRevealed(bool revealed);
   void OpenTabSwitcher(std::vector<TabId> tabs, std::size_t selected);
   void MoveTabSwitcher(int delta);

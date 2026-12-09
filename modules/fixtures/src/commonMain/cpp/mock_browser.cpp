@@ -1358,6 +1358,12 @@ void MockBrowser::ToggleCompactMode() {
 }
 
 void MockBrowser::ToggleSidebar() {
+  if (attached_ && KR_HAS_SLOT(&ui_, KrShellUI, toggle_sidebar) &&
+      ui_.toggle_sidebar)
+    ui_.toggle_sidebar(ui_.self);
+}
+
+void MockBrowser::CollapseSidebar() {
   if (options_.appearance.layout_flags & KR_LAYOUT_TOOLBAR_COLLAPSED)
     options_.appearance.layout_flags &=
         ~(KR_LAYOUT_TOOLBAR_COLLAPSED | KR_LAYOUT_SIDEBAR_ICON_ONLY);
@@ -2253,7 +2259,7 @@ void MockBrowser::RunMenuCommand(std::int32_t command_id) {
       AppearanceChanged();
       break;
     case kCmdSidebarToggle:
-      ToggleSidebar();
+      CollapseSidebar();
       break;
     case kCmdTheme:
       options_.appearance.scheme =

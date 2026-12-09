@@ -96,7 +96,7 @@ class CommandBar {
   xaml::UIElement::PreviewKeyDown_revoker command_key_;
   xaml::UIElement::PreviewKeyDown_revoker microphone_key_;
   xaml::UIElement::ProcessKeyboardAccelerators_revoker fallback_key_;
-  controls::TextBox::TextChanged_revoker command_text_;
+  controls::TextBox::TextChanging_revoker command_text_;
   controls::TextBox::SelectionChanged_revoker command_selection_;
   controls::TextBox::TextCompositionStarted_revoker composition_started_;
   controls::TextBox::TextCompositionChanged_revoker composition_changed_;

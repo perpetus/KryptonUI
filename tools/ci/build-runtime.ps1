@@ -44,6 +44,8 @@ function Invoke-CMake([string]$LogName, [string[]]$Arguments) {
 
 Push-Location -LiteralPath $root
 try {
+  & python tools/gen_abi.py --check
+  if ($LASTEXITCODE -ne 0) { throw 'The checked-in ABI amalgamation is out of date.' }
   Invoke-CMake 'configure.log' @('--preset', 'windows', '-B', $buildDirectory,
     "-DCMAKE_MAKE_PROGRAM:FILEPATH=$ninja", '-DKR_BUILD_TESTS=OFF', '-DKR_BUILD_PREVIEW=OFF')
   Invoke-CMake 'build.log' @('--build', $buildDirectory, '--config', 'Release',

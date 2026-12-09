@@ -19,6 +19,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "glass_gpu.hpp"
 #include "krypton/ui/core/env.hpp"
@@ -399,14 +400,15 @@ class Worker {
   std::uint64_t device_generation_ = 0;
   std::jthread thread_;
 };
-std::unique_ptr<Worker>& GraphicsWorker() {
-  static std::unique_ptr<Worker> worker;
+Worker*& GraphicsWorker() noexcept {
+  // Terminal runtime shutdown owns the join and SDK resource release.
+  static Worker* worker = nullptr;
   return worker;
 }
 Worker& GetWorker() {
   auto& worker = GraphicsWorker();
   if (!worker)
-    worker = std::make_unique<Worker>();
+    worker = new Worker;
   return *worker;
 }
 winrt::handle Duplicate(std::uintptr_t handle) {
@@ -1015,6 +1017,6 @@ Result<void> GlassMaterials::Drop(std::uint64_t id) {
   return {};
 }
 void ShutdownGlassWorker() noexcept {
-  GraphicsWorker().reset();
+  delete std::exchange(GraphicsWorker(), nullptr);
 }
 }  // namespace kr::win

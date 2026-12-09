@@ -388,6 +388,8 @@ class WinUIShellView final : public ShellView {
                   !(view.returning_focus_ && view.HostFocus(target)))
                 view.delegate_.OnTabRenameInteractionChanged();
               view.command_bar_.NativeFocusChanged(target, previous);
+              if (view.HostFocus(target))
+                view.QueueInlineRenamePageDismissal();
               if (!NativeInputTarget::Contains(target) ||
                   !view.input_.Owns(target))
                 return;
@@ -1505,6 +1507,21 @@ class WinUIShellView final : public ShellView {
             return;
       focus_.Enter(FocusOwner::kPointerChrome);
       QueueFocusReturn();
+    });
+  }
+
+  void QueueInlineRenamePageDismissal() {
+    const auto session = tabs_.InlineRenameSession();
+    if (!session)
+      return;
+    const auto interaction = input_interaction_;
+    // Win32 focus can leave while the island still remembers its TextBox.
+    PostNativeTask([this, session, interaction] {
+      if (presented_ && interaction == input_interaction_ &&
+          tabs_.InlineRenameSession() == session && HostFocus(GetFocus())) {
+        tabs_.CloseTabRenameEditor(/*return_focus=*/false);
+        SyncFocusSurfaces(false);
+      }
     });
   }
 
@@ -3113,7 +3130,7 @@ class WinUIShellView final : public ShellView {
       return;
     }
     const bool sidebar_revealable =
-        !layout_.sidebar.empty() &&
+        !layout_.sidebar_visibility_overridden && !layout_.sidebar.empty() &&
         (!layout_.sidebar_visible || layout_.sidebar_overlays);
     const bool toolbar_revealable =
         !layout_.toolbar.empty() &&
@@ -3616,12 +3633,15 @@ class WinUIShellView final : public ShellView {
     // A transparent XAML root still leaves the native child surface present.
     // Hide that surface too; host messages already drive edge-hover reveals.
     const auto index = source == source_ ? 0u : 1u;
+    const bool sidebar_toggled = index == 0 && presented_ && !fullscreen_ &&
+                                 layout_.sidebar_visibility_overridden;
     if (!visible || region.empty()) {
       if (placed_chrome_[index]) {
         placed_chrome_[index].reset();
         InvalidateChromePlacement();
       }
-      const bool hold_focus = reveal_animated_[index] || reveal_closing_[index];
+      const bool animate_reveal = reveal_animated_[index] || sidebar_toggled;
+      const bool hold_focus = animate_reveal || reveal_closing_[index];
       if (!hold_focus)
         ReleaseFocus(WindowOf(source), return_focus_, parent_);
       if (root.Visibility() == xaml::Visibility::Collapsed)
@@ -3635,7 +3655,7 @@ class WinUIShellView final : public ShellView {
       const auto bridge = source.SiteBridge();
       root.IsHitTestVisible(false);
       reveals_[index].Hide(
-          !instant && reveal_animated_[index] &&
+          !instant && animate_reveal &&
               motion_.Enabled(brushes_.high_contrast()),
           [this, weak = std::weak_ptr<int>(lifetime_), index, root, bridge,
            hold_focus, window = WindowOf(source)] {
@@ -3693,7 +3713,7 @@ class WinUIShellView final : public ShellView {
     // bottom uses the same integral DIP row and lround as the page top.
     const auto height = std::max(1, px(island.bottom()) - top);
     reveal_animated_[index] = source == source_
-                                  ? layout_.sidebar_overlays
+                                  ? layout_.sidebar_overlays || sidebar_toggled
                                   : layout_.toolbar_overlays || caption_bar_;
     const auto distance =
         source == source_ ? winrt::Windows::Foundation::Numerics::
@@ -4074,8 +4094,6 @@ std::string_view Name() noexcept {
 }
 
 Result<void> ShutdownRuntime() noexcept {
-  win::ShutdownThemeGradientWorker();
-  win::ShutdownGlassWorker();
   return windows::ShutdownRuntime();
 }
 

@@ -395,8 +395,11 @@ void CommandBar::EnsureCommandBar() {
       winrt::auto_revoke, [this](auto&&, auto&&) { Reposition(); });
   input_size_ = input_row_.SizeChanged(
       winrt::auto_revoke, [this](auto&&, auto&&) { Reposition(); });
-  command_text_ = command_input_.TextChanged(
-      winrt::auto_revoke, [this](auto&&, auto&&) { QueueEdit(); });
+  command_text_ = command_input_.TextChanging(winrt::auto_revoke,
+                                              [this](auto&&, const auto& args) {
+                                                if (args.IsContentChanging())
+                                                  QueueEdit();
+                                              });
   command_selection_ = command_input_.SelectionChanged(
       winrt::auto_revoke, [this](auto&&, auto&&) { QueueEdit(); });
   composition_started_ = command_input_.TextCompositionStarted(
@@ -576,9 +579,11 @@ void CommandBar::FocusInput() noexcept {
     // Focus() also succeeds when this same input already owns focus. A new
     // address session still needs its actual focus reported in that case.
     context_.delegate.OnAddressFocusChanged(true);
-    command_input_.Select(static_cast<std::int32_t>(selection_pending_.start),
-                          static_cast<std::int32_t>(selection_pending_.end -
-                                                    selection_pending_.start));
+    if (!edit_pending_ && !composing_)
+      command_input_.Select(
+          static_cast<std::int32_t>(selection_pending_.start),
+          static_cast<std::int32_t>(selection_pending_.end -
+                                    selection_pending_.start));
     focus_pending_ = false;
   } catch (...) {
     platform::WriteDefaultLog(LogLevel::kWarning,
@@ -776,17 +781,18 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
     voice_.Render(vm.listening, vm.voice_serial, vm.voice_level,
                   theme == xaml::ElementTheme::Dark, context_.motion,
                   context_.brushes.high_contrast());
-  if (!composing_ && command_input_.Text() != winrt::to_hstring(vm.text))
-    command_input_.Text(winrt::to_hstring(vm.text));
-  selection_pending_ = vm.selection;
-  if (!composing_ &&
-      (command_input_.SelectionStart() !=
-           static_cast<std::int32_t>(vm.selection.start) ||
-       command_input_.SelectionLength() !=
-           static_cast<std::int32_t>(vm.selection.end - vm.selection.start))) {
-    command_input_.Select(
-        static_cast<std::int32_t>(vm.selection.start),
-        static_cast<std::int32_t>(vm.selection.end - vm.selection.start));
+  // Suggestion results can render before the queued native edit reaches Store.
+  if (!edit_pending_ && !composing_) {
+    const auto text = winrt::to_hstring(vm.text);
+    if (command_input_.Text() != text)
+      command_input_.Text(text);
+    selection_pending_ = vm.selection;
+    const auto start = static_cast<std::int32_t>(vm.selection.start);
+    const auto length =
+        static_cast<std::int32_t>(vm.selection.end - vm.selection.start);
+    if (command_input_.SelectionStart() != start ||
+        command_input_.SelectionLength() != length)
+      command_input_.Select(start, length);
   }
   const auto results =
       address_only_ ? std::span<const SuggestionVm>{} : vm.suggestions;

@@ -245,7 +245,8 @@ ShellLayout ComputeLayout(const WindowState& window,
                           const NativeTitleBarMetrics& native_titlebar,
                           std::size_t tab_count,
                           bool show_shadows,
-                          bool quick_address_only) {
+                          bool quick_address_only,
+                          std::optional<bool> sidebar_visibility) {
   if (window.flags.Has(WindowFlag::kQuick)) {
     ShellLayout quick;
     quick.quick = true;
@@ -328,15 +329,16 @@ ShellLayout ComputeLayout(const WindowState& window,
   const bool too_narrow = client.width < width + docked_gap + kMinCardWidth;
   const bool autohide = prefs.flags.Has(LayoutFlag::kSidebarAutohide);
   const bool fully_hidden = prefs.flags.Has(LayoutFlag::kSidebarCollapsed);
-  const bool sidebar_reserved =
-      !fully_hidden && !too_narrow && !autohide && !compact_sidebar;
+  layout.sidebar_visibility_overridden = sidebar_visibility.has_value();
+  const bool sidebar_reserved = sidebar_visibility.value_or(!fully_hidden) &&
+                                !too_narrow && !autohide && !compact_sidebar;
   if (single && native_titlebar.enabled)
     layout.caption_overlay = !layout.sidebar_on_right || frameless ||
                              layout.compact_mode != CompactMode::kOff;
   else if (native_titlebar.enabled)
     layout.caption_overlay = compact_toolbar;
-  const bool sidebar_revealable =
-      !fully_hidden && (compact_sidebar || autohide || (too_narrow && single));
+  const bool sidebar_revealable = sidebar_visibility.value_or(
+      !fully_hidden && (compact_sidebar || autohide || (too_narrow && single)));
   const bool has_toolbar = layout.toolbar_layout != ToolbarLayout::kSingle;
   const float native_height =
       native_titlebar.enabled
@@ -422,8 +424,8 @@ ShellLayout ComputeLayout(const WindowState& window,
         shares_caption_edge && !layout.single_frameless ? native_height : 0.0f);
     layout.sidebar_visible = true;
   } else if (sidebar_revealable) {
-    layout.sidebar_visible = sidebar_revealed;
-    layout.sidebar_overlays = sidebar_revealed;
+    layout.sidebar_visible = sidebar_visibility.value_or(sidebar_revealed);
+    layout.sidebar_overlays = layout.sidebar_visible;
     // Only Sidebar shares the top edge with the page. In other layouts the
     // floating sidebar starts below the top bar and its input strip.
     const float top_offset =
@@ -436,7 +438,7 @@ ShellLayout ComputeLayout(const WindowState& window,
                            ? native_height
                            : 0.0f);
     layout.sidebar = sidebar_at_edge(
-        sidebar_revealed
+        layout.sidebar_visible
             ? width
             : std::min({reveal_width, client.width, client.height}),
         top_offset);

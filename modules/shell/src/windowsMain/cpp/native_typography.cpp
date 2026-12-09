@@ -1,6 +1,7 @@
 #include "native_typography.hpp"
 
 #include <bcrypt.h>
+#include <winrt/Microsoft.UI.Xaml.Data.h>
 #include <winrt/Windows.Foundation.Collections.h>
 
 #include <algorithm>
@@ -18,6 +19,20 @@ namespace kr::win {
 namespace {
 namespace dispatching = winrt::Microsoft::UI::Dispatching;
 using design::kBundledFonts;
+
+struct InterfaceFontCache {
+  xaml::Data::Binding chrome{nullptr}, settings{nullptr}, system{nullptr};
+  std::unordered_map<std::wstring, xaml::Media::FontFamily> fonts;
+};
+constinit InterfaceFontCache* font_cache = nullptr;
+
+InterfaceFontCache& FontCache() {
+  // Only the runtime's UI thread uses this cache. Its references are released
+  // before XAML shutdown, never by the CRT during DLL detach.
+  if (!font_cache)
+    font_cache = new InterfaceFontCache;
+  return *font_cache;
+}
 
 struct BundledSource {
   bool attempted = false;
@@ -151,12 +166,48 @@ thread_local std::vector<NativeTypography*> active;
 xaml::Media::FontFamily CachedInterfaceFont(std::wstring_view source) {
   if (source.empty())
     return nullptr;
-  static std::unordered_map<std::wstring, xaml::Media::FontFamily> fonts;
+  auto& fonts = FontCache().fonts;
   std::wstring key(source);
   if (const auto found = fonts.find(key); found != fonts.end())
     return found->second;
   auto font = xaml::Media::FontFamily(winrt::hstring(source));
   return fonts.emplace(std::move(key), font).first->second;
+}
+
+const xaml::Data::Binding& InterfaceFontBinding(InterfaceFontDefault defaults) {
+  auto& cache = FontCache();
+  const auto binding = [](winrt::hstring family) {
+    xaml::Data::Binding value;
+    const xaml::Media::FontFamily fallback(family);
+    value.FallbackValue(fallback);
+    value.TargetNullValue(fallback);
+    return value;
+  };
+  switch (defaults) {
+    case InterfaceFontDefault::kSettings:
+      if (!cache.settings)
+        cache.settings =
+            binding(winrt::to_hstring(kTokens.settings.font_family));
+      return cache.settings;
+    case InterfaceFontDefault::kSystem:
+      if (!cache.system)
+        cache.system = binding(L"XamlAutoFontFamily");
+      return cache.system;
+    case InterfaceFontDefault::kChrome:
+      break;
+  }
+  if (!cache.chrome)
+    cache.chrome = binding(winrt::to_hstring(kTokens.type.family));
+  return cache.chrome;
+}
+
+void ClearInterfaceFontCache() noexcept {
+  if (!font_cache)
+    return;
+  font_cache->chrome = nullptr;
+  font_cache->settings = nullptr;
+  font_cache->system = nullptr;
+  font_cache->fonts.clear();
 }
 
 winrt::fire_and_forget LoadFontChoices(

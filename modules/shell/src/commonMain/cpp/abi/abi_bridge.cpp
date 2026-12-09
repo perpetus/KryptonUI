@@ -1112,6 +1112,14 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
     });
     return result;
   };
+  ui.toggle_sidebar = [](void* self) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    Guard("toggle_sidebar", [&] {
+      const auto toggled = AsShell(self).ToggleSidebar();
+      result = toggled ? KR_OK : ToKrResult(toggled.error().code);
+    });
+    return result;
+  };
   std::memcpy(&output, &ui, ui.struct_size);
 }
 

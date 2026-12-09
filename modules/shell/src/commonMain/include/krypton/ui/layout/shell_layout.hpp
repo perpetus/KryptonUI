@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 
 #include "krypton/ui/core/geometry.hpp"
@@ -35,6 +36,7 @@ struct ShellLayout {
   Rect sidebar_island;
   Rect sidebar_hover;
   bool sidebar_visible = false;
+  bool sidebar_visibility_overridden = false;
   // Sidebar floats over the card (autohide reveal) instead of beside it.
   bool sidebar_overlays = false;
   bool sidebar_on_right = false;
@@ -188,6 +190,7 @@ void PlaceAgentPage(ShellLayout& layout,
     const NativeTitleBarMetrics& native_titlebar = {},
     std::size_t tab_count = 0,
     bool show_shadows = true,
-    bool quick_address_only = false);
+    bool quick_address_only = false,
+    std::optional<bool> sidebar_visibility = std::nullopt);
 
 }  // namespace kr

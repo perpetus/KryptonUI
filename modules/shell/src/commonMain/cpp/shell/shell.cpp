@@ -753,6 +753,8 @@ void Shell::OnCommandBarDismissed() {
 }
 
 void Shell::OnSidebarRevealChanged(bool revealed) {
+  if (store_.ui().sidebar_visibility)
+    return;
   const auto serial = ++sidebar_hover_serial_;
   if (revealed) {
     if (!store_.ui().sidebar_revealed) {
@@ -770,6 +772,19 @@ void Shell::OnSidebarRevealChanged(bool revealed) {
         std::chrono::milliseconds(
             static_cast<int>(design::kTokens.compact.sidebar_keep_hover_ms)));
   }
+}
+
+Result<void> Shell::ToggleSidebar() {
+  const auto& window = store_.window();
+  if (TabLayoutOf(store_.layout_prefs().flags) != TabLayout::kVertical ||
+      window.flags.HasAny(WindowFlag::kQuick | WindowFlag::kFullscreen |
+                          WindowFlag::kTabFullscreen) ||
+      window.client.empty())
+    return Fail(ErrorCode::kUnsupported, "This layout has no sidebar");
+  store_.SetSidebarVisibility(!CurrentLayout().sidebar_visible);
+  ++sidebar_hover_serial_;
+  ScheduleRender();
+  return {};
 }
 
 void Shell::OnToolbarRevealChanged(bool revealed) {
@@ -980,7 +995,8 @@ ShellLayout Shell::CurrentLayout() const {
       store_.window(), prefs, store_.ui().sidebar_revealed, toolbar_revealed,
       design::kTokens, store_.ui().native_titlebar, tab_count,
       !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows),
-      store_.quick_window_info() && store_.quick_window_info()->address_only);
+      store_.quick_window_info() && store_.quick_window_info()->address_only,
+      store_.ui().sidebar_visibility);
   // The chat tab uses the page area for the native panel and transcript.
   if (!layout.quick && agent.supported && agent.panel.open &&
       !store_.window().flags.Has(WindowFlag::kTabFullscreen)) {

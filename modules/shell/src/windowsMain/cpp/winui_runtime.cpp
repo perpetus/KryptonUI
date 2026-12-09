@@ -1,6 +1,9 @@
 #include "winui_runtime.hpp"
 
+#include "glass_material.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
+#include "theme_gradient_renderer.hpp"
 
 // clang-format off
 #include <windows.h>
@@ -209,6 +212,9 @@ Result<void> ShutdownRuntime() noexcept {
   // shutdown from reentering while that terminal lifecycle is in progress.
   runtime.shutting_down = true;
   try {
+    win::ShutdownThemeGradientWorker();
+    win::ShutdownGlassWorker();
+    win::ClearInterfaceFontCache();
     // The native shutdown method runs the framework's final dispatcher work.
     // Only the controller we created is ours to stop; a host-owned queue keeps
     // its own lifecycle and WinUI observes its framework shutdown notification.

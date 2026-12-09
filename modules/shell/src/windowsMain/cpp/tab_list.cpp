@@ -182,6 +182,7 @@ bool TabList::ShowTabRenameEditor(TabId tab,
   rename_tab_ = tab;
   rename_anchor_ = anchor_id;
   rename_open_ = true;
+  ++rename_session_;
   const auto record = records_.find(anchor_id);
   if (record != records_.end() && record->second.row &&
       record->second.row->grid.Visibility() == Visibility::Visible &&
@@ -231,7 +232,7 @@ bool TabList::ShowTabRenameEditor(TabId tab,
   return true;
 }
 
-void TabList::CloseTabRenameEditor() noexcept {
+void TabList::CloseTabRenameEditor(bool return_focus) noexcept {
   if (!rename_tab_)
     return;
   rename_tab_ = {};
@@ -253,7 +254,7 @@ void TabList::CloseTabRenameEditor() noexcept {
     inline_rename_composing_ = false;
     rename_open_ = false;
     if (lifetime_) {
-      if (owned_focus)
+      if (owned_focus && return_focus)
         context_.inline_tab_rename_ended();
       context_.hover_changed();
     }

@@ -150,7 +150,9 @@ struct ThreadInput {
   std::vector<NativeInputRoot> targets;
   bool forwarding_key = false;
 };
-thread_local ThreadInput input;
+// Registered roots release in NativeInputTarget::Reset on the UI thread.
+// A forced process exit must not release remaining roots from TLS teardown.
+thread_local ThreadInput& input = *new ThreadInput;
 thread_local NativeInputTarget::RootTypography root_typography = nullptr;
 
 bool WithinOwnedWindow(HWND owner, HWND window) noexcept {

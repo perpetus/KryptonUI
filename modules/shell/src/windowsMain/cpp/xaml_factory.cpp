@@ -12,6 +12,7 @@
 
 #include "krypton/ui/platform/platform.hpp"
 #include "native_theme.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 namespace media = xaml::Media;
@@ -64,29 +65,6 @@ controls::RowDefinition AddRow(const controls::Grid& grid,
 }
 
 namespace {
-const xaml::Data::Binding& InterfaceFontBinding(InterfaceFontDefault defaults) {
-  const auto binding = [](winrt::hstring family) {
-    xaml::Data::Binding value;
-    const media::FontFamily fallback(family);
-    value.FallbackValue(fallback);
-    value.TargetNullValue(fallback);
-    return value;
-  };
-  static const auto chrome = binding(winrt::to_hstring(kTokens.type.family));
-  static const auto settings =
-      binding(winrt::to_hstring(kTokens.settings.font_family));
-  static const auto system = binding(L"XamlAutoFontFamily");
-  switch (defaults) {
-    case InterfaceFontDefault::kSettings:
-      return settings;
-    case InterfaceFontDefault::kSystem:
-      return system;
-    case InterfaceFontDefault::kChrome:
-      return chrome;
-  }
-  return chrome;
-}
-
 controls::TextBlock TextLabel(std::wstring_view text, double size) {
   controls::TextBlock result;
   result.Text(winrt::hstring(text));

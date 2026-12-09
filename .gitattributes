@@ -1,4 +1,5 @@
 * text=auto
 modules/abi/include/krypton_ui/abi.h text eol=lf
+modules/abi/include/krypton_ui/abi/** text eol=lf
 fonts/** -text
 fonts/**/*.ttf binary

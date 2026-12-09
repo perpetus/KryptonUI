@@ -405,6 +405,13 @@ void Store::SetSidebarRevealed(bool revealed) {
   MarkDirty(Dirty::kLayout);
 }
 
+void Store::SetSidebarVisibility(bool visible) {
+  if (ui_.sidebar_visibility == visible)
+    return;
+  ui_.sidebar_visibility = visible;
+  MarkDirty(Dirty::kLayout);
+}
+
 void Store::BeginTabPreview(TabId tab, std::uint32_t request_id) {
   ui_.tab_preview = {.tab = tab, .request_id = request_id};
   MarkDirty(Dirty::kTabPreview);

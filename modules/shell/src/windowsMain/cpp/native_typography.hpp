@@ -12,6 +12,10 @@
 
 #include "xaml_factory.hpp"
 
+namespace winrt::Microsoft::UI::Xaml::Data {
+struct Binding;
+}
+
 namespace kr::win {
 class NativeInput;
 
@@ -24,6 +28,9 @@ struct FontChoice {
 
 [[nodiscard]] xaml::Media::FontFamily CachedInterfaceFont(
     std::wstring_view source);
+[[nodiscard]] const xaml::Data::Binding& InterfaceFontBinding(
+    InterfaceFontDefault defaults);
+void ClearInterfaceFontCache() noexcept;
 
 // The catalog and file verification use the thread pool. The callback runs on
 // the requesting dispatcher and its caller guards the lifetime of its panel.

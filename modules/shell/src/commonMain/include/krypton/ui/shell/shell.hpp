@@ -244,6 +244,7 @@ class Shell final : public ShellViewDelegate {
   void RemoveTab(TabId id);
   void SetActiveTab(TabId id);
   [[nodiscard]] Result<void> SetTabPageColor(TabId id, Color color);
+  [[nodiscard]] Result<void> ToggleSidebar();
   void SetNav(NavState nav);
   [[nodiscard]] Result<void> SetLoadProgress(const LoadProgressUpdate& update);
   void SetActions(std::vector<Action> actions);

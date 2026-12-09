@@ -347,3 +347,6 @@ _Static_assert(offsetof(KrBrowser, set_content_bounds_with_radii) >
 _Static_assert(offsetof(KrShellUI, set_tab_page_color) >
                    offsetof(KrShellUI, set_quick_window_info),
                "tab color tail");
+_Static_assert(offsetof(KrShellUI, toggle_sidebar) >
+                   offsetof(KrShellUI, set_tab_page_color),
+               "sidebar toggle slot appended");

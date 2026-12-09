@@ -215,7 +215,11 @@ class TabList {
   [[nodiscard]] bool ShowTabRenameEditor(TabId tab,
                                          TabId anchor,
                                          std::string_view title);
-  void CloseTabRenameEditor() noexcept;
+  void CloseTabRenameEditor(bool return_focus = true) noexcept;
+  [[nodiscard]] std::optional<std::uint64_t> InlineRenameSession()
+      const noexcept {
+    return inline_rename_host_ ? std::optional(rename_session_) : std::nullopt;
+  }
   [[nodiscard]] bool TabRenameOwnsInput() const noexcept {
     return rename_open_;
   }
@@ -465,6 +469,7 @@ class TabList {
       blocked_cursor_{nullptr};
   std::unique_ptr<LiveFolderEditor> live_folder_editor_;
   TabId rename_tab_, rename_anchor_;
+  std::uint64_t rename_session_ = 0;
   bool rename_open_ = false;
   controls::Flyout rename_editor_{nullptr};
   controls::TextBox rename_title_{nullptr};

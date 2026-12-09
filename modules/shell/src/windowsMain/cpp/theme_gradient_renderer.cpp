@@ -529,15 +529,16 @@ class Worker {
   PTP_WORK work_ = nullptr;
 };
 
-std::unique_ptr<Worker>& GradientWorker() {
-  static std::unique_ptr<Worker> worker;
+Worker*& GradientWorker() noexcept {
+  // Terminal runtime shutdown owns the wait and dispatcher release.
+  static Worker* worker = nullptr;
   return worker;
 }
 
 Worker& GetWorker() {
   auto& worker = GradientWorker();
   if (!worker)
-    worker = std::make_unique<Worker>();
+    worker = new Worker;
   return *worker;
 }
 }  // namespace
@@ -632,6 +633,6 @@ void ThemeGradientRenderer::Render(const ThemeGradient& gradient,
 }
 
 void ShutdownThemeGradientWorker() noexcept {
-  GradientWorker().reset();
+  delete std::exchange(GradientWorker(), nullptr);
 }
 }  // namespace kr::win
