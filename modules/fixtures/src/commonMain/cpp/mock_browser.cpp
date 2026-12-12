@@ -23,6 +23,8 @@ bool MockBrowser::FocusNative(std::uint32_t element) {
 }
 
 namespace {
+// The UI uses the existing host-persisted appearance flags word.
+constexpr std::uint32_t kMonochromeIcons = 1u << 14;
 
 constexpr auto& kTokens = design::kTokens;
 constexpr KrImageId kThemeSwatchBase = KrImageId{1} << 63;
@@ -777,7 +779,8 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
            KR_APPEARANCE_SEARCH_BAR_MENU_BACKDROP | KR_APPEARANCE_NEW_TAB_PAGE |
            KR_APPEARANCE_SWITCHER_AWAKE_ONLY |
            KR_APPEARANCE_FULL_COLOR_SLEEPING_TABS | KR_APPEARANCE_HIDE_SHADOWS |
-           KR_APPEARANCE_HIDE_ADDRESS_GLOW | KR_APPEARANCE_SHORTCUT_SYMBOLS);
+           KR_APPEARANCE_HIDE_ADDRESS_GLOW | KR_APPEARANCE_SHORTCUT_SYMBOLS |
+           kMonochromeIcons);
       if (KR_HAS_FIELD(prefs, KrAppearancePrefs, icon_pack) &&
           prefs->icon_pack <= KR_ICON_PACK_RADIX)
         mock.options_.appearance.icon_pack =
@@ -1919,6 +1922,10 @@ void MockBrowser::ShowMenu(std::uint32_t request_id,
         command(kCmdCloseOthers, "Close Other Tabs"),
         command(kCmdCloseLeft, "Close Tabs to the Left"),
         command(kCmdCloseRight, "Close Tabs to the Right")};
+    for (auto& item : menus[kRoot])
+      if (item.command_id == kCmdDuplicate ||
+          item.command_id == kCmdCloseLeft || item.command_id == kCmdCloseRight)
+        item.flags |= KR_MENU_ITEM_MORE;
     if (KR_HAS_SLOT(&ui_, KrShellUI, show_tab_rename_editor) &&
         ui_.show_tab_rename_editor)
       menus[kRoot].insert(menus[kRoot].begin() + 3,

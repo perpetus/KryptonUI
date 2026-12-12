@@ -9,6 +9,9 @@
 #include "krypton/ui/shell/shell.hpp"
 
 namespace kr::abi {
+static_assert(std::to_underlying(DownloadCommand::kRemove) ==
+              KR_DOWNLOAD_REMOVE);
+
 namespace {
 template <typename Function>
 KrResult Call(std::string_view name, Function&& function) noexcept {

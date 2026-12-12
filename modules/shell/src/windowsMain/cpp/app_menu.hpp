@@ -63,7 +63,8 @@ class AppMenuPresenter {
   controls::Button Command(const MenuItem& item,
                            bool compact = false,
                            bool show_shortcut = true,
-                           const xaml::UIElement& tile_icon = nullptr);
+                           const xaml::UIElement& tile_icon = nullptr,
+                           bool icon_only = false);
   void Row(const MenuItem& item);
   [[nodiscard]] controls::PathIcon RoleIcon(const MenuItem& item);
   void UpdateCommandIcon(NativeButton& button, const MenuItem& item);
@@ -121,7 +122,7 @@ class AppMenuPresenter {
   struct TileImage {
     std::size_t menu, row;
     controls::Image image;
-    controls::TextBlock fallback;
+    controls::PathIcon fallback;
   };
   std::vector<TileImage> tile_images_;
   std::vector<ExtensionReorder::Tile> extension_tiles_;

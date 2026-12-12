@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "krypton/ui/design/icon_roles.generated.hpp"
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
 
@@ -10,29 +11,34 @@ namespace kr {
 namespace {
 constexpr std::array kSections{
     SettingsSectionItem{SettingsSection::kGeneral, UiText::kSettingsGeneral,
-                        L"\uE713"},
+                        design::icon_packs::IconRole::kSettings},
     SettingsSectionItem{SettingsSection::kWorkspaces,
-                        UiText::kSettingsWorkspaces, L"\uE716"},
+                        UiText::kSettingsWorkspaces,
+                        design::icon_packs::IconRole::kApps},
     SettingsSectionItem{SettingsSection::kAppearance,
-                        UiText::kSettingsAppearance, L"\uE790"},
+                        UiText::kSettingsAppearance,
+                        design::icon_packs::IconRole::kColor},
     SettingsSectionItem{SettingsSection::kBrowserIcon,
-                        UiText::kSettingsBrowserIcon, L"\uE91B"},
+                        UiText::kSettingsBrowserIcon,
+                        design::icon_packs::IconRole::kImage},
     SettingsSectionItem{SettingsSection::kPrivacy, UiText::kSettingsPrivacy,
-                        L"\uE72E"},
+                        design::icon_packs::IconRole::kPrivacy},
     SettingsSectionItem{SettingsSection::kSearch, UiText::kSettingsSearch,
-                        L"\uE721"},
+                        design::icon_packs::IconRole::kSearch},
     SettingsSectionItem{SettingsSection::kLinks, UiText::kSettingsLinks,
-                        L"\uE71B"},
+                        design::icon_packs::IconRole::kLink},
     SettingsSectionItem{SettingsSection::kDownloads, UiText::kSettingsDownloads,
-                        L"\uE896"},
+                        design::icon_packs::IconRole::kDownload},
     SettingsSectionItem{SettingsSection::kLanguages, UiText::kSettingsLanguages,
-                        L"\uE8C1"},
+                        design::icon_packs::IconRole::kLocalLanguage},
     SettingsSectionItem{SettingsSection::kKeyboardShortcuts,
-                        UiText::kSettingsKeyboardShortcuts, L"\uE765"},
+                        UiText::kSettingsKeyboardShortcuts,
+                        design::icon_packs::IconRole::kKeyboard},
     SettingsSectionItem{SettingsSection::kAccessibility,
-                        UiText::kSettingsAccessibility, L"\uE776"},
+                        UiText::kSettingsAccessibility,
+                        design::icon_packs::IconRole::kAccessibility},
     SettingsSectionItem{SettingsSection::kAbout, UiText::kSettingsAbout,
-                        L"\uE946"}};
+                        design::icon_packs::IconRole::kInfo}};
 constexpr std::array kLayouts{
     LayoutChoiceItem{LayoutChoice::kClassic, UiText::kLayoutClassic, true},
     LayoutChoiceItem{LayoutChoice::kCompact, UiText::kLayoutCompact, true},
@@ -306,6 +312,18 @@ SearchBarBehavior SelectedSearchBarBehavior(
 Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
                                        AppearanceEdit edit) noexcept {
   switch (edit.option) {
+    case AppearanceOption::kTwoToneIcons:
+      if (edit.value > 1)
+        return Fail(ErrorCode::kInvalidArgument,
+                    "Invalid icon colour preference");
+      prefs.flags.Set(AppearanceFlag::kMonochromeIcons, edit.value == 0);
+      break;
+    case AppearanceOption::kWindowsAccent:
+      if (edit.value > 1)
+        return Fail(ErrorCode::kInvalidArgument,
+                    "Invalid accent colour preference");
+      prefs.flags.Set(AppearanceFlag::kWindowsAccent, edit.value != 0);
+      break;
     case AppearanceOption::kShortcutSymbols:
       if (edit.value > 1)
         return Fail(ErrorCode::kInvalidArgument, "Invalid shortcut style");

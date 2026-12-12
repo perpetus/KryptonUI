@@ -42,7 +42,8 @@ typedef enum KrDownloadCommand {
    * possible, otherwise open the source page. Blocked: ask to unblock. */
   KR_DOWNLOAD_OPEN = 0,
   KR_DOWNLOAD_CANCEL = 1, /* also removes partial data */
-  KR_DOWNLOAD_SHOW_IN_FOLDER = 2
+  KR_DOWNLOAD_SHOW_IN_FOLDER = 2,
+  KR_DOWNLOAD_REMOVE = 3 /* removes a canceled or failed download from history and the list */
 } KrDownloadCommand;
 
 enum KrMediaFlags {

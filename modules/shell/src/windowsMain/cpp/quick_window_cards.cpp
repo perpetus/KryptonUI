@@ -8,6 +8,8 @@
 #include <cmath>
 #include <utility>
 
+#include "icon_view.hpp"
+
 namespace kr::win {
 namespace {
 constexpr auto& kQuick = kTokens.quick_window;
@@ -63,9 +65,10 @@ std::unique_ptr<QuickWindowCards::Card> QuickWindowCards::Create(
   controls::Grid::SetColumn(labels, id ? 1 : 0);
   content.Children().Append(labels);
 
-  card->dismiss = IconButton(context_.brushes, glyphs::kClose, L"", [this, id] {
-    context_.delegate.OnQuickWindowNoticeDismissed(id);
-  });
+  card->dismiss = PackButton(
+      context_.icons, context_.brushes, IconRole::kClose, L"",
+      [this, id] { context_.delegate.OnQuickWindowNoticeDismissed(id); },
+      kQuick.chevron_size);
   const auto button = card->dismiss->control;
   button.ClearValue(xaml::FrameworkElement::WidthProperty());
   button.ClearValue(xaml::FrameworkElement::HeightProperty());
@@ -77,17 +80,16 @@ std::unique_ptr<QuickWindowCards::Card> QuickWindowCards::Create(
   button.IsTabStop(false);
   button.AllowFocusOnInteraction(false);
   button.VerticalAlignment(xaml::VerticalAlignment::Top);
-  card->dismiss->glyph.FontSize(kQuick.chevron_size);
   controls::Grid::SetColumn(button, id ? 2 : 1);
   card->entered = button.PointerEntered(
       winrt::auto_revoke,
-      [this, glyph = card->dismiss->glyph, button](auto&&, auto&&) {
+      [this, glyph = card->dismiss->icon->Root(), button](auto&&, auto&&) {
         if (context_.pointer_over(button))
           glyph.Opacity(1);
       });
   card->exited = button.PointerExited(
       winrt::auto_revoke,
-      [this, glyph = card->dismiss->glyph, button](auto&&, auto&&) {
+      [this, glyph = card->dismiss->icon->Root(), button](auto&&, auto&&) {
         if (!context_.pointer_over(button))
           glyph.Opacity(
               context_.brushes.high_contrast() ? 1 : kQuick.dismiss_opacity);
@@ -183,7 +185,7 @@ void QuickWindowCards::Palette(Card& card,
   if (card.title.Foreground() != ink) {
     card.title.Foreground(ink);
     card.subtitle.Foreground(ink);
-    card.dismiss->glyph.Foreground(ink);
+    card.dismiss->icon->SetBrush(ink);
     if (card.icon)
       card.icon.Foreground(ink);
   }
@@ -201,8 +203,8 @@ void QuickWindowCards::Palette(Card& card,
       contrast || context_.pointer_over(card.dismiss->control)
           ? 1
           : kQuick.dismiss_opacity;
-  if (card.dismiss->glyph.Opacity() != dismiss_opacity)
-    card.dismiss->glyph.Opacity(dismiss_opacity);
+  if (card.dismiss->icon->Root().Opacity() != dismiss_opacity)
+    card.dismiss->icon->Root().Opacity(dismiss_opacity);
 }
 
 void QuickWindowCards::Hide(Card& card) {
@@ -404,8 +406,9 @@ void GlancePromptCard::Ensure() {
   content.Children().Append(actions);
   columns.Children().Append(content);
 
-  dismiss_ = IconButton(context_.brushes, glyphs::kClose, L"",
-                        [this] { Answer(true); });
+  dismiss_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kClose, L"",
+      [this] { Answer(true); }, kQuick.chevron_size);
   const auto& button = dismiss_->control;
   button.AllowFocusOnInteraction(false);
   button.ClearValue(xaml::FrameworkElement::WidthProperty());
@@ -416,7 +419,6 @@ void GlancePromptCard::Ensure() {
   button.Padding(UniformThickness(kQuick.dismiss_padding));
   button.CornerRadius(UniformCorners(kQuick.dismiss_radius));
   button.VerticalAlignment(xaml::VerticalAlignment::Top);
-  dismiss_->glyph.FontSize(kQuick.chevron_size);
   controls::Grid::SetColumn(button, 1);
   columns.Children().Append(button);
   frame_.Child(columns);
@@ -465,7 +467,7 @@ void GlancePromptCard::Render(const GlanceState* prompt,
   if (title_.Foreground() != ink) {
     title_.Foreground(ink);
     detail_.Foreground(ink);
-    dismiss_->glyph.Foreground(ink);
+    dismiss_->icon->SetBrush(ink);
   }
   const auto width = std::min(kQuick.intro_width, right - x);
   frame_.Measure({width, bottom - y});

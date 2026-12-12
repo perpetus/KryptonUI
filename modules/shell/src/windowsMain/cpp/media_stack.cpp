@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <limits>
 
+#include "icon_view.hpp"
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "library_visuals.hpp"
@@ -373,9 +374,14 @@ std::unique_ptr<NativeButton> MediaStack::Card::Button(
     IconRole role,
     MediaCommand command,
     const controls::Panel& parent) {
+  const bool animated = role == IconRole::kPlay || role == IconRole::kSpeaker ||
+                        role == IconRole::kCamera ||
+                        role == IconRole::kMicrophone;
   auto button = PackButton(
       context.icons, context.brushes, role, L"",
-      [this, command] { context.delegate.OnMediaCommand(id, command); });
+      [this, command] { context.delegate.OnMediaCommand(id, command); },
+      kTokens.spacing.icon_size,
+      animated ? IconArtwork::kFixedFluent : IconArtwork::kSelectedPack);
   button->control.Width(kMedia.button_size);
   button->control.Height(kMedia.button_size);
   button->control.Margin(UniformThickness(0));
@@ -537,12 +543,13 @@ MediaStack::MediaStack(ViewContext& context) : context_(context) {
   });
   spacer_.Height(0);
   spacer_.IsHitTestVisible(false);
-  toolbar_button_ = IconButton(
-      context_.brushes, L"\uE90B", NativeText(UiText::kLibraryMedia), [this] {
-        OpenDropdown(
-            toolbar_button_->control.FocusState() == xaml::FocusState::Keyboard,
-            true);
-      });
+  toolbar_button_ =
+      PackButton(context_.icons, context_.brushes, IconRole::kPlay,
+                 NativeText(UiText::kLibraryMedia), [this] {
+                   OpenDropdown(toolbar_button_->control.FocusState() ==
+                                    xaml::FocusState::Keyboard,
+                                true);
+                 });
   Show(toolbar_button_->control, false);
   close_timer_ = root_.DispatcherQueue().CreateTimer();
   close_timer_.Interval(Ms(kMedia.hover_close_delay_ms));

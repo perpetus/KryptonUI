@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
@@ -31,6 +32,7 @@ struct LibraryList::Row {
   controls::Grid item{nullptr};
   controls::Image image{nullptr};
   controls::TextBlock glyph{nullptr}, title{nullptr}, subtitle{nullptr};
+  controls::PathIcon fallback{nullptr};
   controls::Border tile{nullptr}, play{nullptr};
   controls::Image picture{nullptr};
   std::unique_ptr<DownloadEntry> download;
@@ -83,8 +85,11 @@ LibraryList::LibraryList(ViewContext& context, bool tiles, Bounds bounds)
           args.ItemContainer().as<controls::Primitives::SelectorItem>();
       const auto key = winrt::get_abi(container);
       if (args.InRecycleQueue()) {
-        if (const auto found = rows_.find(key); found != rows_.end())
+        if (const auto found = rows_.find(key); found != rows_.end()) {
           found->second->token = 0;
+          if (found->second->download)
+            found->second->download->Reset();
+        }
         return;
       }
       const auto root =
@@ -244,9 +249,11 @@ void LibraryList::Render(std::span<const LibraryRowVm> rows,
   }
 
   // Drop obsolete keys first, so one removal does not move every later row.
+  bool removed_download = false;
   for (std::size_t index = displayed_.size(); index-- > 0;) {
     const auto* record = FindRecord(displayed_[index]);
     if (!record || record->seen != generation_) {
+      removed_download |= record && record->kind == LibraryRowKind::kDownload;
       items_.RemoveAt(static_cast<std::uint32_t>(index));
       displayed_.erase(displayed_.begin() + index);
     }
@@ -300,12 +307,27 @@ void LibraryList::Render(std::span<const LibraryRowVm> rows,
   for (auto& [key, row] : rows_)
     if (row->token)
       UpdateRow(*row);
+  if (removed_download) {
+    download_hover_pending_ = true;
+    context_.hover_changed();
+  }
+}
+
+void LibraryList::RefreshDownloadHover() {
+  if (!std::exchange(download_hover_pending_, false))
+    return;
+  for (const auto& [key, row] : rows_)
+    if (row->download && row->token && row->download->id())
+      row->download->RefreshHover();
 }
 
 void LibraryList::UpdateRow(Row& row) {
   const auto* current = FindRecord(row.token);
-  if (!current)
+  if (!current) {
+    if (row.download)
+      row.download->Reset();
     return;
+  }
   const auto& record = *current;
   const bool heading = record.kind == LibraryRowKind::kHeading;
   const bool download = record.kind == LibraryRowKind::kDownload;
@@ -337,6 +359,8 @@ void LibraryList::UpdateRow(Row& row) {
     row.image.Width(kLibrary.row_icon_size);
     row.image.Height(kLibrary.row_icon_size);
     row.glyph = Glyph(L"", kLibrary.row_icon_size);
+    row.fallback =
+        context_.icons.Path(IconRole::kHistory, kLibrary.row_icon_size);
     controls::StackPanel text;
     text.VerticalAlignment(xaml::VerticalAlignment::Center);
     row.title = Label(L"", kLibrary.title_size - 1);
@@ -349,6 +373,7 @@ void LibraryList::UpdateRow(Row& row) {
     controls::Grid::SetColumn(text, 1);
     row.item.Children().Append(row.image);
     row.item.Children().Append(row.glyph);
+    row.item.Children().Append(row.fallback);
     row.item.Children().Append(text);
     row.root.Children().Append(row.item);
   }
@@ -381,8 +406,11 @@ void LibraryList::UpdateRow(Row& row) {
   }
   if (row.heading)
     Show(row.heading, heading);
-  if (row.download)
+  if (row.download) {
+    if (!download)
+      row.download->Reset();
     Show(row.download->Root(), download);
+  }
   if (row.item)
     Show(row.item, item);
   if (heading) {
@@ -418,15 +446,22 @@ void LibraryList::UpdateRow(Row& row) {
   row.title.FontWeight(space || record.active ? kSemiBold : kMedium);
   row.image.Source(picture);
   Show(row.image, static_cast<bool>(picture));
-  Show(row.glyph, !picture);
+  const bool custom = !record.glyph.empty();
+  Show(row.glyph, !picture && custom);
+  Show(row.fallback, !picture && !custom);
   if (!picture) {
-    const auto glyph = !record.glyph.empty() ? record.glyph
-                       : space ? winrt::hstring(library_glyphs::kSpaces)
-                               : winrt::hstring(LibrarySectionGlyph(section_));
-    if (row.glyph.Text() != glyph)
-      row.glyph.Text(glyph);
-    row.glyph.Foreground(record.color.a() ? context_.brushes.For(record.color)
-                                          : context_.brushes.icon);
+    const auto ink = record.color.a() ? context_.brushes.For(record.color)
+                                      : context_.brushes.icon;
+    if (custom) {
+      if (row.glyph.Text() != record.glyph)
+        row.glyph.Text(record.glyph);
+      row.glyph.Foreground(ink);
+    } else {
+      context_.icons.SetPathRole(
+          row.fallback, space ? IconRole::kApps : LibrarySectionIcon(section_),
+          kLibrary.row_icon_size);
+      row.fallback.Foreground(ink);
+    }
   }
   row.item.Opacity(record.kind == LibraryRowKind::kItem &&
                            (section_ == LibrarySection::kBoosts ||

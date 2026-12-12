@@ -21,6 +21,7 @@
 #include <span>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "krypton/ui/design/provider_icons.generated.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "menu_material.hpp"
@@ -35,33 +36,14 @@ using winrt::Windows::System::VirtualKey;
 constexpr auto& kAgent = kTokens.agent;
 
 // Segoe Fluent Icons code points.
-constexpr std::wstring_view kHistoryGlyph = L"";
-constexpr std::wstring_view kAddGlyph = L"";
-constexpr std::wstring_view kCloseGlyph = L"";
-constexpr std::wstring_view kSendGlyph = L"";
-constexpr std::wstring_view kStopGlyph = L"";
-constexpr std::wstring_view kResumeGlyph = L"";
-constexpr std::wstring_view kArchiveGlyph = L"";
-constexpr std::wstring_view kUnarchiveGlyph = L"";
-constexpr std::wstring_view kDeleteGlyph = L"";
-constexpr std::wstring_view kActionsGlyph = L"";
-constexpr std::wstring_view kResearchGlyph = L"";
-constexpr std::wstring_view kTabsGlyph = L"";
-constexpr std::wstring_view kDoneGlyph = L"";
-constexpr std::wstring_view kFailedGlyph = L"";
-constexpr std::wstring_view kDeniedGlyph = L"";
-constexpr std::wstring_view kNewChatGlyph = L"";
-constexpr std::wstring_view kChevronGlyph = L"";
-constexpr std::wstring_view kReadOnlyGlyph = L"";
-constexpr std::wstring_view kCheckGlyph = L"";
 
-constexpr std::wstring_view kOrganizeGlyph = L"\uE8B7";
 constexpr std::array kPermissions{
     AgentPermission::kActions, AgentPermission::kResearch,
     AgentPermission::kTabList, AgentPermission::kOrganize,
     AgentPermission::kHistory};
-constexpr std::array kPermissionGlyphs{
-    kActionsGlyph, kResearchGlyph, kTabsGlyph, kOrganizeGlyph, kHistoryGlyph};
+constexpr std::array kPermissionIcons{
+    IconRole::kOptions, IconRole::kGlobe, IconRole::kTabDesktopMultiple,
+    IconRole::kLayoutRows, IconRole::kHistory};
 
 TextBlock Text(double size, bool wrap = true) {
   auto label = Label(L"", size);
@@ -374,12 +356,12 @@ void AgentPanel::BuildHeader() {
   title_ = Text(kAgent.title_size, false);
   title_.FontWeight(kSemiBold);
   bar_.Children().Append(title_);
-  history_ = IconButton(context_.brushes, kHistoryGlyph, L"", [this] {
-    Act(AgentActionKind::kShowHistory, 0, history_open_ ? 0 : 1);
-  });
-  new_session_ = IconButton(context_.brushes, kAddGlyph, L"",
-                            [this] { Act(AgentActionKind::kNewSession); });
-  close_ = IconButton(context_.brushes, kCloseGlyph, L"",
+  history_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kHistory, L"",
+      [this] { Act(AgentActionKind::kShowHistory, 0, history_open_ ? 0 : 1); });
+  new_session_ = PackButton(context_.icons, context_.brushes, IconRole::kAdd,
+                            L"", [this] { Act(AgentActionKind::kNewSession); });
+  close_ = PackButton(context_.icons, context_.brushes, IconRole::kClose, L"",
                       [this] { Act(AgentActionKind::kClosePanel); });
   int column = 1;
   for (const auto* button :
@@ -692,7 +674,7 @@ void AgentPanel::BuildComposer() {
   auto access = StackPanel();
   access.Orientation(controls::Orientation::Horizontal);
   access.Spacing(6);
-  access_glyph_ = Glyph(kActionsGlyph, kAgent.icon_size - 2);
+  access_glyph_ = context_.icons.Path(IconRole::kOptions, kAgent.icon_size - 2);
   access_glyph_.VerticalAlignment(xaml::VerticalAlignment::Center);
   access_label_ = Label(L"", kAgent.detail_size + 1);
   access_label_.MaxWidth(kAgent.picker_width);
@@ -710,7 +692,8 @@ void AgentPanel::BuildComposer() {
   auto attachment = StackPanel();
   attachment.Orientation(controls::Orientation::Horizontal);
   attachment.Spacing(kAgent.row_gap / 2);
-  attachment.Children().Append(Glyph(kAddGlyph, kAgent.icon_size - 2));
+  attachment.Children().Append(
+      context_.icons.Path(IconRole::kAdd, kAgent.icon_size - 2));
   context_tab_label_ = Label(L"", kAgent.detail_size + 1);
   context_tab_label_.MaxWidth(kAgent.picker_width);
   attachment.Children().Append(context_tab_label_);
@@ -737,7 +720,8 @@ void AgentPanel::BuildComposer() {
   picker_label_ = Label(L"", kAgent.detail_size + 1);
   picker_label_.MaxWidth(kAgent.picker_width);
   picker_label_.VerticalAlignment(xaml::VerticalAlignment::Center);
-  auto chevron = Glyph(kChevronGlyph, kAgent.detail_size - 2);
+  auto chevron =
+      context_.icons.Path(IconRole::kChevronDown, kAgent.detail_size - 2);
   chevron.Foreground(brushes.muted);
   chevron.VerticalAlignment(xaml::VerticalAlignment::Center);
   picker.Children().Append(picker_mark_.host);
@@ -750,12 +734,13 @@ void AgentPanel::BuildComposer() {
         ShowPicker(picker_button_);
       });
 
-  microphone_ = IconButton(brushes, winrt::to_hstring(kTokens.dictation.glyph),
-                           L"", [this] { ToggleDictation(); });
+  microphone_ = PackButton(context_.icons, brushes, IconRole::kMicrophone, L"",
+                           [this] { ToggleDictation(); });
   microphone_->control.AllowFocusOnInteraction(false);
-  stop_ = IconButton(brushes, kStopGlyph, L"",
+  stop_ = PackButton(context_.icons, brushes, IconRole::kStopSquare, L"",
                      [this] { Act(AgentActionKind::kStop); });
-  send_ = IconButton(brushes, kSendGlyph, L"", [this] { Submit(); });
+  send_ = PackButton(context_.icons, brushes, IconRole::kSend, L"",
+                     [this] { Submit(); });
   for (const auto* button : {microphone_.get(), stop_.get(), send_.get()}) {
     button->control.Width(kAgent.button_size);
     button->control.Height(kAgent.button_size);
@@ -901,7 +886,7 @@ void AgentPanel::BuildPicker() {
   search.BorderBrush(selection_);
   search.BorderThickness({0, 0, 0, kAgent.border_width});
   search.Margin({0, 0, kAgent.row_gap, kAgent.row_gap / 2});
-  auto magnifier = Glyph(L"", kAgent.icon_size - 2);
+  auto magnifier = context_.icons.Path(IconRole::kSearch, kAgent.icon_size - 2);
   magnifier.Foreground(brushes.muted);
   magnifier.VerticalAlignment(xaml::VerticalAlignment::Center);
   search.Children().Append(magnifier);
@@ -990,7 +975,8 @@ void AgentPanel::BuildPicker() {
   track.Child(segments);
   for (std::size_t index = 0; index < permissions_.size(); ++index) {
     auto& toggle = permissions_[index] = controls::Primitives::ToggleButton();
-    toggle.Content(Glyph(kPermissionGlyphs[index], kAgent.icon_size - 2));
+    toggle.Content(
+        context_.icons.Path(kPermissionIcons[index], kAgent.icon_size - 2));
     toggle.Width(kAgent.button_size + 12);
     toggle.Height(kAgent.button_size - 6);
     toggle.MinWidth(0);
@@ -1055,8 +1041,10 @@ void AgentPanel::BuildHistory() {
   AddRow(history_column_, 0, xaml::GridUnitType::Auto);
   AddRow(history_column_, 0, xaml::GridUnitType::Auto);
   AddRow(history_column_, 1, xaml::GridUnitType::Star);
-  new_chat_ = RowButton(context_.brushes, Glyph(kNewChatGlyph), L"", L"",
-                        [this] { Act(AgentActionKind::kNewSession); });
+  new_chat_ =
+      RowButton(context_.brushes,
+                context_.icons.Path(IconRole::kChat, kTokens.spacing.icon_size),
+                L"", L"", [this] { Act(AgentActionKind::kNewSession); });
   new_chat_->label.Foreground(context_.brushes.text);
   history_column_.Children().Append(new_chat_->control);
   recents_label_ = Text(kAgent.detail_size, false);
@@ -1445,19 +1433,21 @@ void AgentPanel::ReconcileSessions(const AgentState& state, UiTextView text) {
           row.open.Click(winrt::auto_revoke, [this, id](auto&&, auto&&) {
             Act(AgentActionKind::kOpenSession, id.value);
           });
-      row.resume = IconButton(context_.brushes, kResumeGlyph, L"", [this, id] {
-        Act(AgentActionKind::kResumeSession, id.value);
-      });
-      row.archive = IconButton(
-          context_.brushes, archived ? kUnarchiveGlyph : kArchiveGlyph, L"",
+      row.resume = PackButton(
+          context_.icons, context_.brushes, IconRole::kPlay, L"",
+          [this, id] { Act(AgentActionKind::kResumeSession, id.value); });
+      row.archive = PackButton(
+          context_.icons, context_.brushes,
+          archived ? IconRole::kUnarchive : IconRole::kArchive, L"",
           [this, id, archived] {
             Act(AgentActionKind::kArchiveSession, id.value, archived ? 0 : 1);
           });
       auto* owner = &row;
-      row.remove =
-          IconButton(context_.brushes, kDeleteGlyph, L"", [this, id, owner] {
-            ConfirmDelete(0, id, owner->title.Text(), owner->remove->control);
-          });
+      row.remove = PackButton(context_.icons, context_.brushes,
+                              IconRole::kDelete, L"", [this, id, owner] {
+                                ConfirmDelete(0, id, owner->title.Text(),
+                                              owner->remove->control);
+                              });
       int column = 1;
       for (auto* button :
            {row.resume.get(), row.archive.get(), row.remove.get()}) {
@@ -1536,12 +1526,10 @@ void AgentPanel::RenderHistory(const AgentVm& vm, UiTextView text) {
       row.resume = controls::MenuFlyoutItem();
       row.archive = controls::MenuFlyoutItem();
       row.remove = controls::MenuFlyoutItem();
-      row.resume.Icon(controls::FontIcon());
-      row.resume.Icon().as<controls::FontIcon>().Glyph(kResumeGlyph);
-      row.archive.Icon(controls::FontIcon());
-      row.archive.Icon().as<controls::FontIcon>().Glyph(kArchiveGlyph);
-      row.remove.Icon(controls::FontIcon());
-      row.remove.Icon().as<controls::FontIcon>().Glyph(kDeleteGlyph);
+      row.resume.Icon(context_.icons.Path(IconRole::kPlay, kAgent.icon_size));
+      row.archive.Icon(
+          context_.icons.Path(IconRole::kArchive, kAgent.icon_size));
+      row.remove.Icon(context_.icons.Path(IconRole::kDelete, kAgent.icon_size));
       for (const auto& item : {row.resume, row.archive, row.remove})
         row.menu.Items().Append(item);
       row.resumed =
@@ -1691,9 +1679,11 @@ void AgentPanel::RenderComposer(const AgentVm& vm, UiTextView text) {
   const bool read_only = access.empty();
   const bool actions = bits.Has(AgentPermission::kActions);
   SetText(access_label_, read_only ? read_only_name_ : winrt::hstring(access));
-  SetText(access_glyph_, winrt::hstring(read_only ? kReadOnlyGlyph
-                                        : actions ? kActionsGlyph
-                                                  : kResearchGlyph));
+  context_.icons.SetPathRole(access_glyph_,
+                             read_only ? IconRole::kLock
+                             : actions ? IconRole::kOptions
+                                       : IconRole::kGlobe,
+                             kAgent.icon_size - 2);
   // Docked, the chip keeps only its icon.
   Show(access_label_, vm.page);
   access_.IsEnabled(!vm.live);
@@ -2020,7 +2010,7 @@ void AgentPanel::RenderPickerModels() {
     content.Children().Append(title);
     const bool selected = provider->id == provider_ && model.id == model_;
     if (selected) {
-      auto check = Glyph(kCheckGlyph, kAgent.detail_size);
+      auto check = context_.icons.Path(IconRole::kCheck, kAgent.detail_size);
       check.Foreground(brushes.muted);
       check.VerticalAlignment(xaml::VerticalAlignment::Center);
       Grid::SetColumn(check, 2);
@@ -2120,7 +2110,7 @@ void AgentPanel::ReconcileRequests(const AgentState& state, UiTextView text) {
       card.title = Text(kAgent.body_size);
       card.title.FontWeight(kSemiBold);
       if (request.kind == AgentRequestKind::kSignIn) {
-        auto lock = Glyph(L"\uE72E", kAgent.icon_size);
+        auto lock = context_.icons.Path(IconRole::kLock, kAgent.icon_size);
         lock.Foreground(context_.brushes.muted);
         xaml::Automation::AutomationProperties::SetAccessibilityView(
             lock, xaml::Automation::Peers::AccessibilityView::Raw);
@@ -2293,7 +2283,7 @@ void AgentPanel::ReconcileActivity(const AgentState& state) {
       row.row.ColumnSpacing(kAgent.row_gap);
       AddColumn(row.row, 0, xaml::GridUnitType::Auto);
       AddColumn(row.row, 1, xaml::GridUnitType::Star);
-      row.glyph = Glyph(L"", kAgent.detail_size);
+      row.glyph = context_.icons.Path(IconRole::kCheck, kAgent.detail_size);
       row.ring = controls::ProgressRing();
       row.ring.Width(kAgent.detail_size);
       row.ring.Height(kAgent.detail_size);
@@ -2310,11 +2300,13 @@ void AgentPanel::ReconcileActivity(const AgentState& state) {
       row.ring.IsActive(running);
     Show(row.ring, running);
     Show(row.glyph, !running);
-    SetText(row.glyph,
-            winrt::hstring(item.state == AgentActivityState::kDone ? kDoneGlyph
-                           : item.state == AgentActivityState::kFailed
-                               ? kFailedGlyph
-                               : kDeniedGlyph));
+    if (!running)
+      context_.icons.SetPathRole(
+          row.glyph,
+          item.state == AgentActivityState::kDone     ? IconRole::kCheck
+          : item.state == AgentActivityState::kFailed ? IconRole::kWarning
+                                                      : IconRole::kClose,
+          kAgent.detail_size);
     SetText(row.text, item.description.empty()
                           ? std::string_view(item.tool)
                           : std::string_view(item.description));

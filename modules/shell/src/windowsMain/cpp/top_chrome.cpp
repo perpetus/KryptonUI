@@ -31,6 +31,7 @@ TopChrome::TopChrome(ViewContext& context,
   new_tab_ = PackButton(context_.icons, context_.brushes, IconRole::kAdd,
                         NativeText(UiText::kNewTab),
                         [this] { context_.delegate.OnNewTab(); });
+  new_tab_->control.AllowFocusOnInteraction(false);
   controls::Grid::SetColumn(new_tab_->control, 1);
   new_tab_->control.VerticalAlignment(xaml::VerticalAlignment::Center);
   new_tab_->control.RenderTransform(new_tab_position_);

@@ -1,6 +1,7 @@
 #include "icon_view.hpp"
 
 #include <winrt/Microsoft.UI.Composition.h>
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Windows.Foundation.Numerics.h>
@@ -9,7 +10,10 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <utility>
 
+#include "icon_outline.hpp"
+#include "krypton/ui/design/icon_packs.generated.hpp"
 #include "native_motion.hpp"
 #include "native_theme.hpp"
 
@@ -29,6 +33,13 @@ xaml::Shapes::Path Parse(std::wstring_view data) {
       data);
   return xaml::Markup::XamlReader::Load(markup).as<xaml::Shapes::Path>();
 }
+
+void Show(const xaml::UIElement& element, bool visible) {
+  const auto value =
+      visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
+  if (element.Visibility() != value)
+    element.Visibility(value);
+}
 }  // namespace
 
 static_assert(packs::kPackCount == kIconPackCount);
@@ -41,37 +52,247 @@ bool IconSet::Animates() const noexcept {
   return motion_.Enabled(brushes_.high_contrast());
 }
 
-media::Geometry MakeFluentIconGeometry(IconRole role, double size) {
-  const auto& source = Lookup(IconPack::kFluent, role);
-  const auto path = Parse(source.data);
+controls::PathIcon IconSet::Path(IconRole role,
+                                 double size,
+                                 bool mirror,
+                                 IconSurface surface) {
+  controls::PathIcon icon;
+  SetPathRole(icon, role, size, mirror, surface);
+  return icon;
+}
+
+void IconSet::SetPathRole(const controls::PathIcon& icon,
+                          IconRole role,
+                          double size,
+                          bool mirror,
+                          IconSurface surface) {
+  const auto identity = winrt::get_abi(icon);
+  const auto found = path_indices_.find(identity);
+  if (found != path_indices_.end()) {
+    auto& path = paths_[found->second];
+    if (path.icon.get() == icon && path.role == role && path.size == size &&
+        path.mirror == mirror && path.surface == surface)
+      return;
+  }
+  icon.Width(size);
+  icon.Height(size);
+  icon.IsHitTestVisible(false);
+  if (mirror)
+    icon.ClearValue(xaml::FrameworkElement::FlowDirectionProperty());
+  else
+    icon.FlowDirection(xaml::FlowDirection::LeftToRight);
+  NativePath path{
+      winrt::make_weak(icon), identity, role, size, mirror, surface};
+  if (found != path_indices_.end()) {
+    auto& previous = paths_[found->second];
+    if (previous.icon.get() == icon) {
+      path.enabled = previous.enabled;
+      path.accent = previous.accent;
+      path.accent_shape = previous.accent_shape;
+    }
+    PaintPath(icon, path);
+    previous = std::move(path);
+    return;
+  }
+  PaintPath(icon, path);
+  paths_.push_back(std::move(path));
+  try {
+    path_indices_.emplace(identity, paths_.size() - 1);
+  } catch (...) {
+    paths_.pop_back();
+    throw;
+  }
+  if (++paths_added_ >= 32 && !refresh_queued_)
+    PrunePaths();
+}
+
+void IconSet::PrunePaths() {
+  std::erase_if(paths_, [this](const NativePath& path) {
+    if (path.icon.get())
+      return false;
+    path_indices_.erase(path.identity);
+    return true;
+  });
+  for (std::size_t i = 0; i < paths_.size(); ++i)
+    path_indices_.find(paths_[i].identity)->second = i;
+  paths_added_ = 0;
+}
+
+void IconSet::SetPathEnabled(const controls::PathIcon& icon, bool enabled) {
+  const auto found = path_indices_.find(winrt::get_abi(icon));
+  if (found == path_indices_.end())
+    return;
+  auto& path = paths_[found->second];
+  if (path.enabled == enabled)
+    return;
+  path.enabled = enabled;
+  if (path.accent)
+    path.accent.IsVisible(enabled && path.accent_current);
+}
+
+void IconSet::PaintPath(const controls::PathIcon& icon, NativePath& entry) {
+  const auto role = entry.role;
+  const auto* source = &Lookup(pack_, role);
+  if (entry.painted == source) {
+    PaintNativeAccent(icon, entry, false);
+    return;
+  }
+  std::wstring_view data = source->data;
+  if (source->stroke > 0) {
+    auto& outline = outlines_[static_cast<std::size_t>(pack_)]
+                             [static_cast<std::size_t>(role)];
+    if (outline.empty()) {
+      try {
+        outline = WidenIconOutline(data, source->fill,
+                                   static_cast<float>(source->stroke));
+      } catch (...) {
+        // An unsupported outline falls back once for this role and pack.
+        outline = L"-";
+      }
+    }
+    if (outline == L"-") {
+      source = &Lookup(IconPack::kFluent, role);
+      data = source->data;
+    } else {
+      data = outline;
+    }
+  }
+  const auto path = Parse(data);
   const auto geometry = path.Data();
-  // Clear the temporary Path's association before the PathIcon adopts it.
   path.Data(nullptr);
-  media::ScaleTransform transform;
-  const auto scale = size / std::max(source.width, source.height);
-  transform.ScaleX(scale);
-  transform.ScaleY(scale);
-  geometry.Transform(transform);
-  return geometry;
+  const auto scale =
+      static_cast<float>(entry.size / std::max(source->width, source->height));
+  // WinUI's GetPrintGeometry returns a null geometry for an identity transform.
+  if (scale != 1.0f) {
+    media::ScaleTransform transform;
+    transform.ScaleX(scale);
+    transform.ScaleY(scale);
+    geometry.Transform(transform);
+  }
+  icon.Data(geometry);
+  entry.painted = source;
+  PaintNativeAccent(icon, entry, true);
+}
+
+void IconSet::PaintNativeAccent(const controls::PathIcon& icon,
+                                NativePath& entry,
+                                bool changed) {
+  if (changed && entry.accent) {
+    entry.accent.IsVisible(false);
+    entry.accent_current = false;
+  }
+  if (!two_tone_ || entry.painted->accent.empty()) {
+    return;
+  }
+  if (!changed && entry.accent_current)
+    return;
+  try {
+    const auto& source = *entry.painted;
+    auto& cached = accent_paths_[static_cast<std::size_t>(pack_)]
+                                [static_cast<std::size_t>(entry.role)];
+    if (!cached) {
+      cached.emplace(nullptr);
+      *cached = MakeIconCompositionPath(
+          source.accent, static_cast<float>(source.accent_stroke));
+    }
+    if (!*cached)
+      return;
+    const auto compositor =
+        xaml::Hosting::ElementCompositionPreview::GetElementVisual(icon)
+            .Compositor();
+    auto geometry = compositor.CreatePathGeometry(*cached);
+    if (!entry.accent) {
+      entry.accent = compositor.CreateShapeVisual();
+      entry.accent_shape = compositor.CreateSpriteShape();
+      entry.accent.Shapes().Append(entry.accent_shape);
+      xaml::Hosting::ElementCompositionPreview::SetElementChildVisual(
+          icon, entry.accent);
+    }
+    entry.accent_shape.Geometry(geometry);
+    entry.accent_shape.FillBrush(AccentBrush(entry.surface, compositor));
+    const auto scale =
+        static_cast<float>(entry.size / std::max(source.width, source.height));
+    entry.accent_shape.Scale({scale, scale});
+    const auto size = static_cast<float>(entry.size);
+    entry.accent.Size({size, size});
+    entry.accent_current = true;
+    entry.accent.IsVisible(entry.enabled);
+  } catch (const winrt::hresult_error&) {
+    entry.accent_current = false;
+    if (entry.accent)
+      entry.accent.IsVisible(false);
+  }
 }
 
 void IconSet::SetPack(IconPack pack, bool animate) {
-  if (static_cast<std::size_t>(pack) >= packs::kPackCount)
+  if (static_cast<std::size_t>(pack) >= packs::kPackCount || pack == pack_)
     return;
-  const bool changed = pack != pack_;
   pack_ = pack;
-  animate = animate && Animates();
-  if (!changed && animate)
+  animate_ = animate && Animates();
+  next_icon_ = next_path_ = 0;
+  QueueRefresh();
+}
+
+void IconSet::QueueRefresh() {
+  if (refresh_queued_)
     return;
-  for (auto* icon : icons_)
-    icon->Apply(animate);
+  const auto queue =
+      winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+  if (!queue)
+    return;
+  refresh_queued_ = queue.TryEnqueue(
+      winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
+      [this, alive = std::weak_ptr<int>(lifetime_)] {
+        if (!alive.expired()) {
+          refresh_queued_ = false;
+          Refresh();
+        }
+      });
+}
+
+void IconSet::Refresh() {
+  // A pack can affect a large realized list. Keep the work out of Render
+  // and yield to input between small dispatcher batches.
+  constexpr std::size_t kBatchSize = 4;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(1);
+  std::size_t remaining = kBatchSize;
+  const auto has_budget = [&] {
+    return remaining && (remaining == kBatchSize ||
+                         std::chrono::steady_clock::now() < deadline);
+  };
+  while (has_budget() && next_icon_ < icons_.size()) {
+    auto* icon = icons_[next_icon_++];
+    --remaining;
+    try {
+      icon->Apply(animate_);
+    } catch (...) {
+      // The visual can be leaving its root during an appearance change.
+    }
+  }
+  while (has_budget() && next_path_ < paths_.size()) {
+    const auto index = next_path_++;
+    if (const auto icon = paths_[index].icon.get()) {
+      --remaining;
+      try {
+        PaintPath(icon, paths_[index]);
+      } catch (...) {
+      }
+    }
+  }
+  if (next_icon_ < icons_.size() || next_path_ < paths_.size()) {
+    QueueRefresh();
+  } else {
+    PrunePaths();
+  }
 }
 
 IconView::IconView(IconSet& set,
                    IconRole role,
                    double size,
-                   const media::Brush& brush) try
-    : set_(set), role_(role), size_(size), brush_(brush) {
+                   const media::Brush& brush,
+                   IconArtwork artwork) try
+    : set_(set), role_(role), size_(size), brush_(brush), artwork_(artwork) {
   std::string_view stage = "root properties";
   try {
     root_.Width(size);
@@ -85,7 +306,8 @@ IconView::IconView(IconSet& set,
     root_.Children().Append(layers_[0].box);
     stage = "paint layer";
     Apply(false);
-    set_.icons_.push_back(this);
+    if (artwork_ == IconArtwork::kSelectedPack)
+      set_.icons_.push_back(this);
   } catch (const winrt::hresult_error& error) {
     throw winrt::hresult_error(
         error.code(), winrt::to_hstring(std::format(
@@ -101,7 +323,12 @@ IconView::IconView(IconSet& set,
 }
 
 IconView::~IconView() {
-  std::erase(set_.icons_, this);
+  const auto found = std::ranges::find(set_.icons_, this);
+  if (found != set_.icons_.end()) {
+    if (static_cast<std::size_t>(found - set_.icons_.begin()) < set_.next_icon_)
+      --set_.next_icon_;
+    set_.icons_.erase(found);
+  }
 }
 
 IconView::Layer IconView::MakeLayer() const {
@@ -128,6 +355,13 @@ void IconView::Paint(Layer& layer, const packs::PackIcon& icon) {
     layer.canvas.Children().Clear();
     layer.canvas.Children().Append(path);
     layer.path = path;
+    layer.fill = nullptr;
+    layer.accent = nullptr;
+    layer.accent_failed = false;
+    if (!icon.fill.empty()) {
+      layer.fill = Parse(icon.fill);
+      layer.canvas.Children().Append(layer.fill);
+    }
     layer.icon = &icon;
     if (icon.stroke > 0) {
       layer.path.StrokeThickness(icon.stroke);
@@ -137,6 +371,7 @@ void IconView::Paint(Layer& layer, const packs::PackIcon& icon) {
     }
     stage = "paint native path";
     PaintBrush(layer);
+    PaintAccent(layer);
   } catch (const winrt::hresult_error& error) {
     throw winrt::hresult_error(
         error.code(), winrt::to_hstring(std::format(
@@ -150,6 +385,61 @@ void IconView::PaintBrush(Layer& layer) const {
   } else {
     layer.path.Fill(brush_);
   }
+  if (layer.fill)
+    layer.fill.Fill(brush_);
+}
+
+void IconView::PaintAccent(Layer& layer) try {
+  if (artwork_ == IconArtwork::kFixedFluent || !set_.two_tone_ ||
+      layer.icon->accent.empty() || layer.accent_failed) {
+    return;
+  }
+  if (!layer.accent) {
+    const auto& source = *layer.icon;
+    auto accent = Parse(source.accent);
+    accent.IsHitTestVisible(false);
+    if (source.accent_stroke > 0) {
+      accent.StrokeThickness(source.accent_stroke);
+      accent.StrokeStartLineCap(media::PenLineCap::Round);
+      accent.StrokeEndLineCap(media::PenLineCap::Round);
+      accent.StrokeLineJoin(media::PenLineJoin::Round);
+    }
+    layer.canvas.Children().Append(accent);
+    layer.accent = accent;
+  }
+  const auto brush = set_.AccentBrush(accent_surface_);
+  if (layer.icon->accent_stroke > 0)
+    layer.accent.Stroke(brush);
+  else
+    layer.accent.Fill(brush);
+  Show(layer.accent, enabled_);
+} catch (const winrt::hresult_error&) {
+  layer.accent_failed = true;
+}
+
+void IconView::SetAccentSurface(IconSurface surface) {
+  if (surface == accent_surface_)
+    return;
+  accent_surface_ = surface;
+  for (auto& layer : layers_) {
+    if (layer.icon)
+      PaintAccent(layer);
+  }
+}
+
+void IconView::ObserveEnabled(const controls::Control& control) {
+  enabled_ = control.IsEnabled();
+  for (auto& layer : layers_)
+    if (layer.accent)
+      Show(layer.accent, enabled_);
+  enabled_changed_ = control.IsEnabledChanged(
+      winrt::auto_revoke,
+      [this](auto&&, const xaml::DependencyPropertyChangedEventArgs& args) {
+        enabled_ = winrt::unbox_value<bool>(args.NewValue());
+        for (auto& layer : layers_)
+          if (layer.accent)
+            Show(layer.accent, enabled_);
+      });
 }
 
 void IconView::SetRole(IconRole role) {
@@ -188,12 +478,16 @@ void IconView::Apply(bool animate) {
   // Initial shapes have nothing visible to crossfade. Keep construction off
   // the compositor and retain the second layer only after an actual swap.
   animate = animate && root_.IsLoaded();
-  const auto& icon = Lookup(set_.pack(), role_);
+  const auto& icon = Lookup(
+      artwork_ == IconArtwork::kFixedFluent ? IconPack::kFluent : set_.pack(),
+      role_);
   auto& front = layers_[front_];
   if (!animate && layers_[1].box)
     Settle();
-  if (front.icon == &icon)
+  if (front.icon == &icon) {
+    PaintAccent(front);
     return;
+  }
   if (!animate || !front.icon) {
     Paint(front, icon);
     return;
@@ -247,11 +541,14 @@ std::unique_ptr<NativeButton> PackButton(IconSet& icons,
                                          const Brushes& brushes,
                                          IconRole role,
                                          std::wstring_view name,
-                                         Task action) {
+                                         Task action,
+                                         double size,
+                                         IconArtwork artwork) {
   auto result = IconButton(brushes, L"", name, std::move(action));
-  result->icon.reset(
-      new IconView(icons, role, kTokens.spacing.icon_size, brushes.icon));
+  result->icon.reset(new IconView(icons, role, size, brushes.icon, artwork));
   result->control.Content(result->icon->Root());
+  if (artwork == IconArtwork::kSelectedPack)
+    result->icon->ObserveEnabled(result->control);
   return result;
 }
 }  // namespace kr::win

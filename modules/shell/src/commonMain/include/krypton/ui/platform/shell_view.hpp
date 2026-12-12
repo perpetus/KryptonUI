@@ -199,6 +199,7 @@ class ShellViewDelegate {
   virtual void OnMenuCommand(std::uint32_t request_id,
                              std::int32_t command_id) = 0;
   virtual void OnMenuClosed(std::uint32_t request_id) = 0;
+  virtual void OnPageMenuNavigation(std::uint32_t, NavCommand) {}
 
   // Command bar (address field + suggestions).
   virtual void OnCommandBarRequested() = 0;
@@ -245,6 +246,8 @@ class ShellViewDelegate {
   virtual void OnSidebarRevealChanged(bool revealed) = 0;
   virtual void OnToolbarRevealChanged(bool revealed) = 0;
   virtual void OnWindowTransparencyChanged(bool) {}
+  // The platform's accent colour changed; zero alpha when it is unknown.
+  virtual void OnSystemAccentChanged(Color) {}
   virtual void OnNativeTitleBarChanged(
       const NativeTitleBarMetrics& metrics) = 0;
   // One of the sidebar's toggle buttons was pressed.
@@ -294,6 +297,9 @@ class ShellView {
                         const ImageStore& images,
                         MenuKind kind) = 0;
   virtual void DismissMenu(std::uint32_t request_id) = 0;
+  [[nodiscard]] virtual bool FullContextMenuRequested() const noexcept {
+    return false;
+  }
   enum class TabRenameTrace {
     kArmed,
     kRequested,
@@ -319,6 +325,10 @@ class ShellView {
     return false;
   }
   virtual void FocusNative(Anchor target) = 0;
+  [[nodiscard]] virtual std::optional<std::uint64_t>
+  AutomaticAddressFocusGeneration(bool /*check_eligibility*/ = true) const {
+    return std::nullopt;
+  }
   virtual void ShowNotification(std::string_view text) = 0;
 
   // Run `task` on the UI thread at the next turn of the event loop.

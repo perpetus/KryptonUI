@@ -64,7 +64,11 @@ enum class AppearanceFlag : std::uint32_t {
   kAgentChatAvailable = 1u << 10,
   kHideAddressGlow = 1u << 11,
   kBrowserIconAvailable = 1u << 12,
-  kShortcutSymbols = 1u << 13
+  kShortcutSymbols = 1u << 13,
+  // UI preferences stored in the existing opaque appearance flags word.
+  kMonochromeIcons = 1u << 14,
+  // Two-tone icons and switches use the Windows accent colour.
+  kWindowsAccent = 1u << 15
 };
 template <>
 inline constexpr bool kIsFlagEnum<AppearanceFlag> = true;
@@ -126,7 +130,9 @@ enum class AppearanceOption {
   kShowShadows,
   kWindowMaterial,
   kBrowserIcon,
-  kShortcutSymbols
+  kShortcutSymbols,
+  kTwoToneIcons,
+  kWindowsAccent
 };
 [[nodiscard]] constexpr bool IsNativeWindowMaterial(
     WindowMaterialKind material) noexcept {

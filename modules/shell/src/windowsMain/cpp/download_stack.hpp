@@ -49,7 +49,7 @@ class DownloadStack {
   void Open() noexcept;
   void Close() noexcept;
   void ScheduleClose();
-  void Animate(bool open, std::size_t already_visible = 0);
+  void Animate(bool open, unsigned entry_mask = ~0u);
   void UpdateClip() noexcept;
   void EnsureEntries();
   void StyleDropdown();

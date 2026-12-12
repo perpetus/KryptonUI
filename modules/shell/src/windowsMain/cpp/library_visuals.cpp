@@ -43,22 +43,22 @@ bool IsWithin(const IInspectable& source, const xaml::UIElement& ancestor) {
   return false;
 }
 
-std::wstring_view LibrarySectionGlyph(LibrarySection section) noexcept {
+IconRole LibrarySectionIcon(LibrarySection section) noexcept {
   switch (section) {
     case LibrarySection::kRouting:
-      return library_glyphs::kRouting;
+      return IconRole::kLink;
     case LibrarySection::kMedia:
-      return library_glyphs::kMedia;
+      return IconRole::kImage;
     case LibrarySection::kDownloads:
-      return library_glyphs::kDownloads;
+      return IconRole::kDownload;
     case LibrarySection::kBoosts:
-      return library_glyphs::kBoosts;
+      return IconRole::kColor;
     case LibrarySection::kSpaces:
-      return library_glyphs::kSpaces;
+      return IconRole::kApps;
     case LibrarySection::kHistory:
       break;
   }
-  return library_glyphs::kHistory;
+  return IconRole::kHistory;
 }
 
 SwitchIcon MakeSwitchIcon(const design::icons::Icon& first,
@@ -126,7 +126,7 @@ DownloadBadge::DownloadBadge(ViewContext& context) : context_(context) {
   placeholder_.Height(picture_size);
   placeholder_.CornerRadius(picture_.CornerRadius());
   placeholder_.Background(context_.brushes.pill);
-  auto glyph = Glyph(library_glyphs::kFile, kTokens.type.size_large);
+  auto glyph = context_.icons.Path(IconRole::kFile, kTokens.type.size_large);
   glyph.Foreground(context_.brushes.icon);
   glyph.HorizontalAlignment(xaml::HorizontalAlignment::Center);
   placeholder_.Child(glyph);
@@ -277,13 +277,15 @@ DownloadEntry::DownloadEntry(
   root_.Children().Append(text_);
 
   action_ = PackButton(
-      context_.icons, context_.brushes, IconRole::kClose, L"", [this] {
-        if (can_cancel_)
-          context_.delegate.OnDownloadCommand(id_, DownloadCommand::kCancel);
-        else if (can_show_)
-          context_.delegate.OnDownloadCommand(id_,
-                                              DownloadCommand::kShowInFolder);
-      });
+      context_.icons, context_.brushes, IconRole::kClose, L"",
+      [this] {
+        const auto press = std::exchange(pressed_action_generation_, 0);
+        if (id_ && command_ && (!press || press == action_generation_) &&
+            action_->control.Visibility() == xaml::Visibility::Visible)
+          context_.delegate.OnDownloadCommand(id_, *command_);
+      },
+      kTokens.spacing.icon_size, IconArtwork::kFixedFluent);
+  action_->control.AllowFocusOnInteraction(false);
   action_->control.Width(kStack.action_size);
   action_->control.Height(kStack.action_size);
   action_->control.Margin({0, 0, kStack.action_margin_end, 0});
@@ -292,29 +294,29 @@ DownloadEntry::DownloadEntry(
   controls::Grid::SetColumn(action_->control, 2);
   root_.Children().Append(action_->control);
 
-  entered_ = root_.PointerEntered(winrt::auto_revoke, [this](auto&&, auto&&) {
-    hovered_ = true;
-    root_.Background(context_.brushes.hover);
-    Refresh();
-  });
-  exited_ = root_.PointerExited(winrt::auto_revoke, [this](auto&&, auto&&) {
-    hovered_ = false;
-    root_.Background(context_.brushes.transparent);
-    Refresh();
-  });
+  entered_ = root_.PointerEntered(winrt::auto_revoke,
+                                  [this](auto&&, auto&&) { RefreshHover(); });
+  exited_ = root_.PointerExited(winrt::auto_revoke,
+                                [this](auto&&, auto&&) { RefreshHover(); });
   canceled_ = xaml::Input::PointerEventHandler(
       [this](auto&&, auto&&) { CancelPress(); });
   // Implicit release after a completed click must leave Tapped eligible.
-  capture_lost_ = xaml::Input::PointerEventHandler([this](auto&&, auto&&) {
-    pressed_ = {};
-    if (context_.download_press == this)
-      context_.download_press = nullptr;
-    if (std::exchange(drag_pointer_, nullptr))
-      ++drag_generation_;
-  });
+  capture_lost_ = xaml::Input::PointerEventHandler(
+      [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
+        if (args.Pointer().PointerId() != pressed_pointer_)
+          return;
+        pressed_action_generation_ = 0;
+        pressed_ = {};
+        if (context_.download_press == this)
+          context_.download_press = nullptr;
+        if (std::exchange(drag_pointer_, nullptr))
+          ++drag_generation_;
+      });
   unloaded_ = root_.Unloaded(winrt::auto_revoke, [this](auto&&, auto&&) {
     CancelPress();
     CancelFileDrag();
+    hovered_ = false;
+    Refresh();
   });
   file_drag_starting_ = root_.DragStarting(
       winrt::auto_revoke,
@@ -339,9 +341,19 @@ DownloadEntry::DownloadEntry(
       });
   pressed_event_ = xaml::Input::PointerEventHandler(
       [this](auto&&, const xaml::Input::PointerRoutedEventArgs& args) {
+        if (IsWithin(args.OriginalSource(), action_->control)) {
+          if (id_ && command_ && action_->control.IsPressed()) {
+            if (auto* previous = context_.download_press;
+                previous && previous != this)
+              previous->CancelPress();
+            context_.download_press = this;
+            pressed_pointer_ = args.Pointer().PointerId();
+            pressed_action_generation_ = action_generation_;
+          }
+          return;
+        }
         CancelPress();
-        if (!id_ || !can_open_ ||
-            IsWithin(args.OriginalSource(), action_->control))
+        if (!id_ || !can_open_)
           return;
         const auto point = args.GetCurrentPoint(root_);
         using winrt::Microsoft::UI::Input::PointerDeviceType;
@@ -398,8 +410,10 @@ DownloadEntry::DownloadEntry(
             at.Y >= 0 && at.X < root_.ActualWidth() &&
             at.Y < root_.ActualHeight())
           released_ = pressed;
-        if (args.Pointer().PointerId() == pressed_pointer_)
+        if (args.Pointer().PointerId() == pressed_pointer_) {
+          pressed_action_generation_ = 0;
           CancelDrag();
+        }
       });
   // Stay on the row's routed input path even when a container handles
   // the event. The row only consumes movement after crossing the threshold.
@@ -452,12 +466,13 @@ DownloadEntry::~DownloadEntry() {
                       winrt::box_value(canceled_));
   root_.RemoveHandler(xaml::UIElement::PointerCaptureLostEvent(),
                       winrt::box_value(capture_lost_));
-  CancelDrag();
+  CancelPress();
 }
 
 void DownloadEntry::SetText(UiTextView text) {
   cancel_text_ = NativeText(UiText::kDownloadCancel, text);
   show_text_ = NativeText(UiText::kDownloadShow, text);
+  remove_text_ = NativeText(UiText::kDownloadRemove, text);
   Refresh();
 }
 
@@ -466,7 +481,6 @@ void DownloadEntry::SetCompact(bool compact) {
   badge_.SetCompact(compact);
   text_.Visibility(compact ? xaml::Visibility::Collapsed
                            : xaml::Visibility::Visible);
-  controls::Grid::SetColumnSpan(badge_.Root(), compact ? 3 : 1);
   Refresh();
 }
 
@@ -484,16 +498,25 @@ void DownloadEntry::SetActionSpaceReserved(bool reserved) {
 void DownloadEntry::Update(const DownloadVm& download,
                            const LibraryPaletteVm& palette,
                            const media::ImageSource& picture) {
-  if (id_ != download.id || drag_path_ != download.drag_path) {
+  std::optional<DownloadCommand> command;
+  if (download.can_cancel)
+    command = DownloadCommand::kCancel;
+  else if (download.can_show)
+    command = DownloadCommand::kShowInFolder;
+  else if (download.can_remove)
+    command = DownloadCommand::kRemove;
+  const bool rebound = id_ != download.id;
+  if (rebound || command_ != command || drag_path_ != download.drag_path) {
     CancelPress();
     CancelFileDrag();
     drag_path_ = download.drag_path;
   }
+  if (rebound)
+    hovered_ = false;
   id_ = download.id;
+  command_ = command;
   drag_picture_ = picture.try_as<media::Imaging::WriteableBitmap>();
   can_open_ = download.can_open;
-  can_cancel_ = download.can_cancel;
-  can_show_ = download.can_show;
   badge_.Update(download, palette, picture);
   const auto title = winrt::to_hstring(download.file_name);
   if (title_.Text() != title) {
@@ -508,9 +531,38 @@ void DownloadEntry::Update(const DownloadVm& download,
 }
 
 void DownloadEntry::CancelPress() {
+  ++action_generation_;
+  if (pressed_action_generation_) {
+    // ButtonBase fires Click during release, before the event reaches the row.
+    // Dropping capture clears its native press before reusing the action slot.
+    action_->control.ReleasePointerCaptures();
+    pressed_action_generation_ = 0;
+  }
   pressed_ = {};
   released_ = {};
   CancelDrag();
+}
+
+void DownloadEntry::Reset() {
+  if (!id_)
+    return;
+  id_ = {};
+  CancelPress();
+  CancelFileDrag();
+  command_.reset();
+  can_open_ = false;
+  hovered_ = false;
+  drag_path_.clear();
+  drag_picture_ = nullptr;
+  Refresh();
+}
+
+void DownloadEntry::RefreshHover() {
+  const bool hovered = id_ && context_.pointer_over(root_);
+  if (hovered_ == hovered)
+    return;
+  hovered_ = hovered;
+  Refresh();
 }
 
 void DownloadEntry::CancelDrag() {
@@ -712,14 +764,26 @@ void DownloadEntry::DragMoved(const xaml::Input::PointerRoutedEventArgs& args) {
 }
 
 void DownloadEntry::Refresh() {
-  // The one action cancels a download on its way in and shows a file that is
-  // here, and only while the entry is hovered.
-  const bool visible = hovered_ && !compact_ && (can_cancel_ || can_show_);
+  const auto& background =
+      hovered_ ? context_.brushes.hover : context_.brushes.transparent;
+  if (root_.Background() != background)
+    root_.Background(background);
+  const bool visible = hovered_ && command_ &&
+                       (!compact_ || command_ == DownloadCommand::kRemove);
+  const int badge_span = compact_ ? (visible ? 2 : 3) : 1;
+  if (controls::Grid::GetColumnSpan(badge_.Root()) != badge_span)
+    controls::Grid::SetColumnSpan(badge_.Root(), badge_span);
   const auto value =
       visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
   if (action_->control.Visibility() != value)
     action_->control.Visibility(value);
-  action_->icon->SetRole(can_cancel_ ? IconRole::kClose : IconRole::kFolder);
-  SetButtonText(*action_, can_cancel_ ? cancel_text_ : show_text_);
+  if (!command_)
+    return;
+  const bool show = command_ == DownloadCommand::kShowInFolder;
+  action_->icon->SetRole(show ? IconRole::kFolder : IconRole::kClose);
+  SetButtonText(*action_, show ? show_text_
+                          : command_ == DownloadCommand::kRemove
+                              ? remove_text_
+                              : cancel_text_);
 }
 }  // namespace kr::win

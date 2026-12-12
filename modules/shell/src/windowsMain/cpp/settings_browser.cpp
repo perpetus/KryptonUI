@@ -7,6 +7,7 @@
 #include <limits>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "workspace_icon_picker.hpp"
 
@@ -946,9 +947,16 @@ void BrowserSettingsPanel::Workspaces(const ShellViewModel::SettingsVm& vm) {
           controls::CommandBarDefaultLabelPosition::Right);
       row.commands.HorizontalAlignment(xaml::HorizontalAlignment::Left);
       row.commands.IsOpen(false);
-      row.activate.Icon(controls::SymbolIcon(controls::Symbol::Forward));
-      row.edit.Icon(controls::SymbolIcon(controls::Symbol::Edit));
-      row.remove.Icon(controls::SymbolIcon(controls::Symbol::Delete));
+      const auto size = kTokens.settings.navigation_icon_size;
+      // Explicit ink: an inherited PathIcon brush goes stale on theme switch.
+      const auto command_icon = [&](IconRole role, bool mirror = false) {
+        auto icon = context_.icons.Path(role, size, mirror);
+        icon.Foreground(style_.text);
+        return icon;
+      };
+      row.activate.Icon(command_icon(IconRole::kForward, true));
+      row.edit.Icon(command_icon(IconRole::kEdit));
+      row.remove.Icon(command_icon(IconRole::kDelete));
       row.commands.PrimaryCommands().Append(row.activate);
       row.commands.PrimaryCommands().Append(row.edit);
       row.commands.SecondaryCommands().Append(row.remove);
@@ -983,6 +991,12 @@ void BrowserSettingsPanel::Workspaces(const ShellViewModel::SettingsVm& vm) {
                           : winrt::hstring{});
     row.activate.Label(Text(UiText::kSettingsSwitchWorkspace));
     row.activate.IsEnabled(!active);
+    if (const auto icon = row.activate.Icon().try_as<controls::PathIcon>()) {
+      const auto& ink = active ? context_.brushes.menu_disabled : style_.text;
+      if (icon.Foreground() != ink)
+        icon.Foreground(ink);
+      context_.icons.SetPathEnabled(icon, !active);
+    }
     row.activate.Visibility(vm.state.workspace_switchable
                                 ? xaml::Visibility::Visible
                                 : xaml::Visibility::Collapsed);

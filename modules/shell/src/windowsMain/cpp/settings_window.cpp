@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "native_input.hpp"
 
@@ -105,7 +106,13 @@ void SettingsWindow::Build() {
   search_ = controls::AutoSuggestBox();
   BindInterfaceFont(search_, InterfaceFontDefault::kSettings);
   search_.Margin(UniformThickness(kTokens.settings.search_margin));
-  search_.QueryIcon(controls::SymbolIcon(controls::Symbol::Find));
+  // A PathIcon copies an inherited Foreground into its shape and keeps the
+  // previous theme's brush after a theme switch, so Settings icons take the
+  // style brushes, which are recoloured in place.
+  auto query_icon = context_.icons.Path(IconRole::kSearch,
+                                        kTokens.settings.navigation_icon_size);
+  query_icon.Foreground(style_.secondary);
+  search_.QueryIcon(query_icon);
   navigation_.PaneFooter(search_);
   resized_ = root_.SizeChanged(winrt::auto_revoke,
                                [this](auto&&, auto&&) { Backdrop(); });
@@ -177,12 +184,10 @@ void SettingsWindow::Build() {
     controls::NavigationViewItem item;
     item.MinHeight(kTokens.settings.navigation_item_height);
     item.FontSize(kTokens.settings.body_size);
-    item.Icon(controls::FontIcon());
-    auto glyph = item.Icon().as<controls::FontIcon>();
-    glyph.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-    glyph.Glyph(winrt::hstring(section.glyph));
-    glyph.FontSize(kTokens.settings.navigation_icon_size);
+    auto icon = context_.icons.Path(section.icon,
+                                    kTokens.settings.navigation_icon_size);
+    icon.Foreground(style_.text);
+    item.Icon(icon);
     double_tapped_.push_back(item.DoubleTapped(
         winrt::auto_revoke,
         [this, weak](auto&&,
@@ -206,6 +211,8 @@ void SettingsWindow::Build() {
             privacy_->CloseStaleConfirmation();
           return;
         }
+        if (shortcuts_)
+          shortcuts_->Cancel();
         if (DialogOpen())
           return;
         // Opening and programmatic focus handoffs can also deactivate WinUI.
@@ -429,16 +436,25 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
             : controls::NavigationViewPaneDisplayMode::Auto);
     navigation_.IsPaneOpen(open);
   }
-  accent_.Color(context_.brushes.high_contrast()
-                    ? context_.brushes.active.Color()
-                    : NativeColor(vm.theme.accent));
+  // Switches and accent resources follow the control accent: the theme's,
+  // or Windows' when the user chose it.
+  const Color accent = vm.theme.control_accent.a()
+                           ? vm.theme.control_accent
+                           : Color{kTokens.settings.toggle_cyan};
+  const bool contrast = context_.brushes.high_contrast();
+  const auto accent_fill =
+      contrast ? context_.brushes.active.Color() : NativeColor(accent);
+  const auto accent_ink =
+      contrast ? context_.brushes.text.Color()
+               : NativeColor(Color{SettingsAccentUsesDarkText(accent)
+                                       ? kTokens.settings.accent_dark_text
+                                       : kTokens.settings.accent_light_text});
+  if (accent_.Color() != accent_fill)
+    accent_.Color(accent_fill);
   Backdrop();
-  accent_text_.Color(
-      context_.brushes.high_contrast()
-          ? context_.brushes.text.Color()
-          : NativeColor(Color{SettingsAccentUsesDarkText(vm.theme.accent)
-                                  ? kTokens.settings.accent_dark_text
-                                  : kTokens.settings.accent_light_text}));
+  if (accent_text_.Color() != accent_ink)
+    accent_text_.Color(accent_ink);
+  style_.ApplyAccent(accent_fill, accent_ink);
   const auto theme =
       vm.theme.dark ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light;
   if (root_.RequestedTheme() != theme)

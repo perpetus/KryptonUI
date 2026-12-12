@@ -458,6 +458,7 @@ Result<MenuTree> ToMenuTree(const KrMenu* data,
               ActionId{KR_HAS_FIELD(&item, KrMenuItem, reorderable_extension)
                            ? item.reorderable_extension
                            : 0},
+          .more = (item.flags & KR_MENU_ITEM_MORE) != 0,
       });
     }
   }
@@ -850,7 +851,9 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 KR_APPEARANCE_AGENT_CHAT_AVAILABLE |
                 KR_APPEARANCE_HIDE_ADDRESS_GLOW |
                 KR_APPEARANCE_BROWSER_ICON_AVAILABLE |
-                KR_APPEARANCE_SHORTCUT_SYMBOLS)),
+                KR_APPEARANCE_SHORTCUT_SYMBOLS |
+                std::to_underlying(AppearanceFlag::kMonochromeIcons) |
+                std::to_underlying(AppearanceFlag::kWindowsAccent))),
            .icon_pack = static_cast<IconPack>(icon_pack),
            .glass_mode = static_cast<GlassMode>(glass_mode),
            .window_material = static_cast<WindowMaterialKind>(window_material),

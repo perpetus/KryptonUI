@@ -29,6 +29,7 @@ class LibraryPanel {
   LibraryPanel& operator=(const LibraryPanel&) = delete;
 
   void Render(const ShellViewModel& vm, xaml::ElementTheme theme);
+  void RefreshDownloadHover();
   void Close() noexcept;
   void Raise() noexcept;
   [[nodiscard]] bool IsOpen() const noexcept { return open_; }

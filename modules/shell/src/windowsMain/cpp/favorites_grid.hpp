@@ -55,8 +55,8 @@ class FavoritesGrid {
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
 
   // Sidebar drags. The tab list owns the pointer; the grid says what is under
-  // it and opens a gap where the dragged item would land, with the surrounding tiles
-  // moving aside.
+  // it and opens a gap where the dragged item would land, with the surrounding
+  // tiles moving aside.
   [[nodiscard]] TabId TileOf(const IInspectable& element) const;
   [[nodiscard]] xaml::FrameworkElement TileElement(TabId id) const;
   [[nodiscard]] xaml::FrameworkElement IconOf(TabId id) const;
@@ -83,6 +83,7 @@ class FavoritesGrid {
     bool dimmed = false;
     bool reflowed = false;
     controls::Image image{nullptr};
+    controls::PathIcon fallback{nullptr};
     // Created on the tile's first drag. Drags move and hide tiles through it.
     winrt::Microsoft::UI::Composition::Visual visual{nullptr};
     winrt::Windows::Foundation::Numerics::float2 shift{};

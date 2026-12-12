@@ -26,6 +26,7 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/folder_layout.hpp"
 #include "live_folder_editor.hpp"
+#include "native_input.hpp"
 #include "tab_preview_surface.hpp"
 
 namespace kr::win {
@@ -120,6 +121,7 @@ void TabList::EnsureInlineTabRenameEditor() {
   if (inline_rename_)
     return;
   inline_rename_ = TextBox();
+  inline_rename_.AllowFocusOnInteraction(true);
   inline_rename_.MinWidth(0);
   inline_rename_.MinHeight(0);
   inline_rename_.Padding(UniformThickness(kTokens.tab_rename.inline_padding));
@@ -454,6 +456,7 @@ void TabList::SetNewTabButton(const xaml::FrameworkElement& button) {
   new_tab_item_.MinHeight(0);
   new_tab_item_.Height(spacing.tab_height);
   new_tab_item_.IsTabStop(false);
+  new_tab_item_.AllowFocusOnInteraction(false);
   new_tab_item_.Content(button);
   new_tab_context_ = button.RightTapped(
       winrt::auto_revoke,
@@ -506,9 +509,10 @@ void TabList::ShowClear(TabRow& row, bool today_header) {
     clear->label = Label(clear_text_, tokens.font_size);
     clear->label.FontWeight(kMedium);
     clear->label.Foreground(context_.brushes.text);
-    auto icon = SourceIcon(context_.brushes.text, design::icons::kDartDown);
-    icon.Width(tokens.icon_size);
-    icon.Height(tokens.icon_size);
+    // The icon set scales its geometry to the requested size. Shrinking the
+    // element afterwards would crop that geometry at the row's trailing edge.
+    auto icon = context_.icons.Path(IconRole::kArrowDown, tokens.icon_size);
+    icon.Foreground(context_.brushes.text);
     clear->icon = icon;
     clear->content = StackPanel();
     clear->content.Orientation(Orientation::Horizontal);
@@ -1198,13 +1202,13 @@ void TabList::BuildTabs() {
           <Grid>
           <Grid x:Name="RowContent">
             <Border x:Name="RowDivider" Grid.ColumnSpan="7" />
-            <TextBlock x:Name="RowGlyph" />
+            <Border x:Name="RowGlyphHost" />
             <Image x:Name="RowImage" />
-            <Button x:Name="RowAudio" Grid.Column="1"><TextBlock /></Button>
+            <Button x:Name="RowAudio" Grid.Column="1" />
             <TextBlock x:Name="RowTitle" Grid.Column="3" />
-            <TextBlock x:Name="RowStatus" Grid.Column="4" />
-            <TextBlock x:Name="RowAgentWorking" Grid.Column="5" Visibility="Collapsed" />
-            <Button x:Name="RowClose" Grid.Column="6"><TextBlock /></Button>
+            <Border x:Name="RowStatusHost" Grid.Column="4" />
+            <Border x:Name="RowAgentWorkingHost" Grid.Column="5" />
+            <Button x:Name="RowClose" Grid.Column="6" />
           </Grid>
           </Grid>
         </Border>
@@ -1374,6 +1378,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   auto result = std::make_unique<TabRow>();
   auto& row = *result;
   row.container = container;
+  container.AllowFocusOnInteraction(false);
   row.background = background;
   row.hit_target = hit_target;
   row.hit_target.Background(context_.brushes.transparent);
@@ -1392,15 +1397,20 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
                                kTokens.spacing.separator_inset, 0});
   row.divider.VerticalAlignment(xaml::VerticalAlignment::Center);
   row.divider.Background(context_.brushes.separator);
-  row.glyph = background.FindName(L"RowGlyph").as<TextBlock>();
+  row.glyph = context_.icons.Path(IconRole::kGlobe, kTokens.spacing.icon_size);
+  background.FindName(L"RowGlyphHost").as<Border>().Child(row.glyph);
   row.image = background.FindName(L"RowImage").as<controls::Image>();
   row.title = background.FindName(L"RowTitle").as<TextBlock>();
-  row.status = background.FindName(L"RowStatus").as<TextBlock>();
-  row.agent_working = background.FindName(L"RowAgentWorking").as<TextBlock>();
+  row.status = context_.icons.Path(IconRole::kInfo, kTokens.spacing.icon_size);
+  background.FindName(L"RowStatusHost").as<Border>().Child(row.status);
+  row.agent_working =
+      context_.icons.Path(IconRole::kChat, kTokens.spacing.icon_size);
+  background.FindName(L"RowAgentWorkingHost")
+      .as<Border>()
+      .Child(row.agent_working);
+  row.agent_working.Visibility(Visibility::Collapsed);
   row.close.control = background.FindName(L"RowClose").as<Button>();
-  row.close.glyph = row.close.control.Content().as<TextBlock>();
   row.audio.control = background.FindName(L"RowAudio").as<Button>();
-  row.audio.glyph = row.audio.control.Content().as<TextBlock>();
   container.Padding(UniformThickness(0));
   container.Margin(VerticalRowMargin());
   // The native item minimum is wider than the collapsed rail's content area.
@@ -1420,28 +1430,20 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   AddColumn(row.grid, 0, xaml::GridUnitType::Auto);
   AddColumn(row.grid, kTokens.spacing.close_button_size,
             xaml::GridUnitType::Pixel);
-  for (auto label : {row.glyph, row.status, row.agent_working, row.close.glyph,
-                     row.audio.glyph}) {
-    label.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-    label.FontSize(kTokens.spacing.icon_size);
-    label.VerticalAlignment(xaml::VerticalAlignment::Center);
-    label.Foreground(context_.brushes.muted);
+  for (const auto& icon : {row.glyph, row.status, row.agent_working}) {
+    icon.VerticalAlignment(xaml::VerticalAlignment::Center);
+    icon.Foreground(context_.brushes.muted);
   }
-  row.agent_working.Text(winrt::hstring(glyphs::kChat));
   Accessible(row.agent_working, agent_working_text_);
   SetToolTip(row.agent_working, agent_working_text_);
-  row.agent_working.IsTextScaleFactorEnabled(false);
-  row.glyph.Text(L"\uE774");
-  row.close.glyph.Text(winrt::hstring(glyphs::kClose));
   // Close and audio icons follow the chrome's icon pack.
   row.close.icon.reset(new IconView(context_.icons, IconRole::kClose,
                                     kTokens.icon_packs.tab_close_size,
                                     context_.brushes.muted));
   row.close.control.Content(row.close.icon->Root());
-  row.audio.icon.reset(new IconView(context_.icons, IconRole::kSpeaker,
-                                    kTokens.spacing.icon_size,
-                                    context_.brushes.muted));
+  row.audio.icon.reset(new IconView(
+      context_.icons, IconRole::kSpeaker, kTokens.spacing.icon_size,
+      context_.brushes.muted, IconArtwork::kFixedFluent));
   row.audio.control.Content(row.audio.icon->Root());
   row.image.Width(kTokens.spacing.icon_size);
   row.image.Height(kTokens.spacing.icon_size);
@@ -1451,7 +1453,6 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
   row.close.control.Width(kTokens.spacing.close_button_size);
   row.close.control.Height(kTokens.spacing.close_button_size);
-  row.close.glyph.FontSize(kTokens.spacing.close_glyph_size);
   row.close.control.MinWidth(0);
   row.close.control.MinHeight(0);
   row.close.control.Padding(UniformThickness(0));
@@ -1467,7 +1468,6 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.audio.control.Height(kTokens.spacing.close_button_size);
   row.audio.control.MinWidth(0);
   row.audio.control.MinHeight(0);
-  row.audio.glyph.IsTextScaleFactorEnabled(false);
   row.audio.control.Padding(UniformThickness(0));
   row.audio.control.BorderThickness(UniformThickness(0));
   row.audio.control.Background(context_.brushes.transparent);
@@ -1496,6 +1496,26 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
           context_.request_menu(MenuKind::kTab, native->id.value,
                                 context_.bounds(native->background));
           args.Handled(true);
+        }
+      });
+  row.keyboard_context = container.ContextRequested(
+      winrt::auto_revoke,
+      [this, native = &row](
+          auto&&, const xaml::Input::ContextRequestedEventArgs& args) {
+        foundation::Point pointer;
+        if (GetKeyState(VK_SHIFT) >= 0 || TabRenameOwnsInput() ||
+            GetCapture() || !context_.input.Owns(GetForegroundWindow()) ||
+            args.TryGetPosition(nullptr, pointer))
+          return;
+        if (native->folder) {
+          args.Handled(true);
+          ShowFolderMenu(*native);
+        } else if (native->id) {
+          const auto anchor = context_.bounds(native->background);
+          if (anchor.empty())
+            return;
+          args.Handled(true);
+          context_.request_menu(MenuKind::kTab, native->id.value, anchor);
         }
       });
   // A left mouse press activates the tab, before any drag; the click that
@@ -1636,8 +1656,6 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
     row.folder_icon->Root().Visibility(Visibility::Collapsed);
   row.depth = record.depth;
   row.slot = record.slot;
-  if (row.status.FontSize() != kTokens.spacing.icon_size)
-    row.status.FontSize(kTokens.spacing.icon_size);
   if (row.status.Margin() != Thickness{})
     row.status.Margin(Thickness{});
   if (!record.group)
@@ -1696,11 +1714,10 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
     row.audio_text = audio_text;
     SetButtonText(row.audio, audio_text);
   }
-  const std::wstring_view status = data.crashed     ? L"\uE7BA"
-                                   : data.attention ? L"\uE734"
-                                                    : L"";
-  if (row.status.Text() != status)
-    row.status.Text(winrt::hstring(status));
+  if (data.crashed || data.attention)
+    context_.icons.SetPathRole(
+        row.status, data.crashed ? IconRole::kWarning : IconRole::kPin,
+        kTokens.spacing.icon_size);
   row.close.control.Opacity(data.active || row.hovered ? 1 : 0);
   SizeHorizontalRow(row);
   ApplyRowContent(row);
@@ -1801,8 +1818,9 @@ void TabList::ApplyRowContent(TabRow& row) {
   UpdatePinnedReset(row, !content.centered && !row.folder &&
                              data.away_from_pin &&
                              context_.delegate.CanResetPinnedTabs());
-  row.status.Visibility(content.centered ? Visibility::Collapsed
-                                         : Visibility::Visible);
+  row.status.Visibility(!content.centered && (data.crashed || data.attention)
+                            ? Visibility::Visible
+                            : Visibility::Collapsed);
   const auto agent_visibility = data.agent_working && !row.folder
                                     ? Visibility::Visible
                                     : Visibility::Collapsed;

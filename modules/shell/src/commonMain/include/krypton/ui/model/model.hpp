@@ -298,6 +298,7 @@ enum class MenuItemType : std::uint32_t {
   kGrid = 8,
   kSection = 9,
   kFooter = 10,
+  kMore,
 };
 
 namespace design::icon_packs {
@@ -327,6 +328,7 @@ struct MenuItem {
   Color badge_color;
   ActionId reorderable_extension;
   std::optional<MenuIcon> role_icon;
+  bool more = false;
 
   [[nodiscard]] bool IsVisible() const noexcept {
     return !metadata || metadata->flags.Has(MenuMetadataFlag::kVisible);
@@ -337,6 +339,11 @@ struct MenuItem {
 struct MenuTree {
   std::vector<std::vector<MenuItem>> menus;
   bool panel = false;
+  bool full_context_menu = false;
+  bool page_context = false;
+  bool page_navigation_safe = false;
+  bool page_can_go_back = false;
+  bool page_can_go_forward = false;
 };
 
 // --------------------------------------------------------------- intents --

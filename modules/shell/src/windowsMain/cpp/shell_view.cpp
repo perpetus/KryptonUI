@@ -149,6 +149,7 @@ struct RootEvents {
   xaml::UIElement::PointerExited_revoker exited;
   xaml::FrameworkElement::Loaded_revoker loaded;
   xaml::UIElement::RightTapped_revoker context;
+  xaml::UIElement::ContextRequested_revoker keyboard_context;
   hosting::DesktopWindowXamlSource::GotFocus_revoker native_focus;
   hosting::DesktopWindowXamlSource::TakeFocusRequested_revoker depart;
   winrt::Microsoft::UI::Input::InputPointerSource pointer{nullptr};
@@ -167,6 +168,7 @@ struct RootEvents {
     exited.revoke();
     loaded.revoke();
     context.revoke();
+    keyboard_context.revoke();
     native_focus.revoke();
     depart.revoke();
     // CoreInput's source does not provide the weak references required by
@@ -271,7 +273,8 @@ class WinUIShellView final : public ShellView {
               return download_drag_source_ &&
                      WithinRoot(download_drag_source_, ancestor);
             },
-            [this](std::string_view family) { typography_.Retry(family); }},
+            [this](std::string_view family) { typography_.Retry(family); },
+            [this] { return input_interaction_; }},
         header_(CreateNativeComponent<ChromeHeader>("Chrome header",
                                                     context_,
                                                     anchors_dirty_)),
@@ -378,15 +381,15 @@ class WinUIShellView final : public ShellView {
             },
             [](void* self, HWND target, HWND previous) {
               auto& view = *static_cast<WinUIShellView*>(self);
-              ++view.input_interaction_;
-              view.tabs_.CancelArmedRename();
-              // The host may forward our own focus return to one of its
-              // child windows; that is still the return, not a new
-              // interaction.
-              if (!view.menu_.OwnsInput() && !view.closing_menu_ &&
-                  !view.menu_source_closing_ &&
-                  !(view.returning_focus_ && view.HostFocus(target)))
-                view.delegate_.OnTabRenameInteractionChanged();
+              const bool own_focus_return =
+                  view.returning_focus_ && view.HostFocus(target);
+              if (!own_focus_return) {
+                ++view.input_interaction_;
+                view.tabs_.CancelArmedRename();
+                if (!view.menu_.OwnsInput() && !view.closing_menu_ &&
+                    !view.menu_source_closing_)
+                  view.delegate_.OnTabRenameInteractionChanged();
+              }
               view.command_bar_.NativeFocusChanged(target, previous);
               if (view.HostFocus(target))
                 view.QueueInlineRenamePageDismissal();
@@ -507,6 +510,7 @@ class WinUIShellView final : public ShellView {
       const bool menu_style_changed =
           shadows_changed || !rendered_ || brushes_.dark() != vm.theme.dark;
       brushes_.Apply(vm.theme);
+      icons_.SetThemeAccent(vm.theme);
       if (shadows_changed) {
         for (const auto& target : NativeInputTarget::Roots())
           if (target.element && input_.Owns(target.window))
@@ -578,6 +582,10 @@ class WinUIShellView final : public ShellView {
           layout_.native_titlebar != vm.layout.native_titlebar;
       const auto previous_sidebar_client_band = FloatingSidebarClientBand();
       const auto previous_top_control_rows = TopControlRows();
+      const bool toggle_side_changed =
+          layout_.sidebar_on_right != vm.layout.sidebar_on_right;
+      const bool navigation_slot_changed = layout_.toolbar_sidebar_slot_width !=
+                                           vm.layout.toolbar_sidebar_slot_width;
       layout_ = vm.layout;
       UpdateJoinedCaptionOwner(presented_ && layout_.joined_captions);
       if (caption_metrics_changed)
@@ -599,6 +607,8 @@ class WinUIShellView final : public ShellView {
       const bool sync_captions =
           caption_bar_ || (layout_.horizontal_compact() && top_visible);
       if (FloatingSidebarClientBand() != previous_sidebar_client_band ||
+          (layout_.vertical_top_toolbar() &&
+           (toggle_side_changed || navigation_slot_changed)) ||
           TopControlRows() != previous_top_control_rows) {
         if (placement_anchors_pending_)
           PublishCaptionInput(caption_input_blocked_);
@@ -778,7 +788,9 @@ class WinUIShellView final : public ShellView {
       if (permission_prompt_)
         permission_prompt_->Render(vm);
     }
-    if ((vm.command_bar.open || vm.theme_editor.open) && menu_.IsOpen())
+    if (((vm.command_bar.open && !vm.command_bar.automatic_focus) ||
+         vm.theme_editor.open) &&
+        menu_.IsOpen())
       menu_.Close();
     if (vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kWindow) ||
         vm.changed.Has(Dirty::kTheme) || vm.changed.Has(Dirty::kText))
@@ -1396,6 +1408,10 @@ class WinUIShellView final : public ShellView {
     return windows::PreTranslateMessage(&native);
   }
 
+  bool FullContextMenuRequested() const noexcept override {
+    return GetKeyState(VK_SHIFT) < 0;
+  }
+
   void ShowMenu(std::uint32_t request,
                 const MenuTree& tree,
                 Rect anchor,
@@ -1967,7 +1983,9 @@ class WinUIShellView final : public ShellView {
     if (!events.pointer)
       return;
     events.pressed = events.pointer.PointerPressed([this](auto&&, auto&&) {
-      // The pre-dispatch message hook already processed the press.
+      // Lifted islands deliver this press directly, outside the host message
+      // hook. XAML may already have armed a row's rename gesture.
+      ++input_interaction_;
       pointer_down_ = true;
     });
     events.released =
@@ -1997,6 +2015,8 @@ class WinUIShellView final : public ShellView {
           pointer_down_ = false;
           horizontal_toolbar_press_ = false;
           tabs_.CancelPointerInteraction();
+          if (auto* row = context_.download_press)
+            row->CancelPress();
           QueueHoverRefresh();
           QueueFocusReturn();
         });
@@ -2098,6 +2118,7 @@ class WinUIShellView final : public ShellView {
       seamless_palette_ = next;
       header_.ApplyPagePalette(seamless_palette_);
     }
+    icons_.SetToolbarAccent(color, next ? &*next : nullptr);
 
     const auto previous = std::exchange(seamless_color_, color);
     if (!seamless_visual_)
@@ -2260,6 +2281,24 @@ class WinUIShellView final : public ShellView {
               MenuKind::kSidebar, 0,
               {point.X + region.x, point.Y + region.y, 0, 0});
           args.Handled(true);
+        });
+    events.keyboard_context = root.ContextRequested(
+        winrt::auto_revoke,
+        [this, toolbar](auto&&,
+                        const xaml::Input::ContextRequestedEventArgs& args) {
+          foundation::Point pointer;
+          if (toolbar || !FullContextMenuRequested() ||
+              !CanHandleDeferredMenuInput() || menu_.OwnsInput() ||
+              HasOpenFlyouts() || AcceptsText(args.OriginalSource()) ||
+              args.TryGetPosition(nullptr, pointer))
+            return;
+          const auto target =
+              args.OriginalSource().try_as<xaml::FrameworkElement>();
+          const auto anchor = target ? Bounds(target) : Rect{};
+          if (anchor.empty())
+            return;
+          args.Handled(true);
+          context_.request_menu(MenuKind::kSidebar, 0, anchor);
         });
   }
 
@@ -2689,6 +2728,18 @@ class WinUIShellView final : public ShellView {
            GetKeyState(VK_XBUTTON1) >= 0 && GetKeyState(VK_XBUTTON2) >= 0;
   }
 
+  std::optional<std::uint64_t> AutomaticAddressFocusGeneration(
+      bool check_eligibility) const override {
+    if (check_eligibility &&
+        (!CanHandleDeferredMenuInput() || modal_open_ ||
+         BrowserToolsOwnInput() || theme_editor_.IsOpen() ||
+         library_.OwnsInput() || menu_.OwnsInput() || shown_menu_request_ ||
+         menu_source_closing_ || tabs_.TabRenameOwnsInput() ||
+         HasOpenFlyouts()))
+      return std::nullopt;
+    return input_interaction_;
+  }
+
   bool WheelInsideMenu(POINT screen) {
     const auto roots = NativeInputTarget::Roots();
     const HWND hit = WindowFromPoint(screen);
@@ -2751,6 +2802,7 @@ class WinUIShellView final : public ShellView {
       if (menu_.OwnsInput() || (tab_switcher_ && tab_switcher_->OwnsInput()))
         tabs_.DismissHover();
       sidebar_.RefreshHoverPopups();
+      library_.RefreshDownloadHover();
       command_bar_.RefreshSuggestionHover();
       RefreshReveals();
     });
@@ -2771,6 +2823,36 @@ class WinUIShellView final : public ShellView {
       RefreshWindowTransparency();
     } catch (...) {
       delegate_.OnWindowTransparencyChanged(false);
+    }
+    // Colour changes arrive off the UI thread; the Store ignores repeats.
+    if (!effects_settings_) {
+      delegate_.OnSystemAccentChanged({});
+      return;
+    }
+    try {
+      const auto queue = root_.DispatcherQueue();
+      const std::weak_ptr<int> weak = lifetime_;
+      accent_changed_ = effects_settings_.ColorValuesChanged(
+          winrt::auto_revoke, [this, queue, weak](auto&&, auto&&) {
+            queue.TryEnqueue([this, weak] {
+              if (!weak.expired())
+                RefreshSystemAccent();
+            });
+          });
+      RefreshSystemAccent();
+    } catch (...) {
+      delegate_.OnSystemAccentChanged({});
+    }
+  }
+
+  void RefreshSystemAccent() noexcept {
+    try {
+      const auto color = effects_settings_.GetColorValue(
+          winrt::Windows::UI::ViewManagement::UIColorType::Accent);
+      delegate_.OnSystemAccentChanged(
+          Color::FromArgb(color.A, color.R, color.G, color.B));
+    } catch (...) {
+      delegate_.OnSystemAccentChanged({});
     }
   }
 
@@ -2923,8 +3005,8 @@ class WinUIShellView final : public ShellView {
       return Rect{left, top, std::min(a.right(), b.right()) - left,
                   std::min(a.bottom(), b.bottom()) - top};
     };
-    // The floating Only Sidebar header's whole control row stays in the
-    // passthrough list. AppWindow can reset its caption regions to the
+    // The floating Only Sidebar control row stays in passthrough.
+    // AppWindow can reset its caption regions to the
     // default title band, and only passthrough then keeps the buttons in
     // client input. NativeTitleBar removes the settled caption regions from
     // passthrough, so the grab bar keeps the measured gaps between controls.
@@ -2993,7 +3075,9 @@ class WinUIShellView final : public ShellView {
     std::array<Rect, 2> bands{};
     if (presented_ && !fullscreen_ && !layout_.quick && !onboarding_) {
       const std::array surfaces{
-          layout_.sidebar_visible ? layout_.sidebar : Rect{},
+          layout_.sidebar_visible && !layout_.vertical_top_toolbar()
+              ? layout_.sidebar
+              : Rect{},
           caption_bar_              ? layout_.caption_strip
           : layout_.toolbar_visible ? layout_.toolbar
                                     : Rect{}};
@@ -3202,8 +3286,17 @@ class WinUIShellView final : public ShellView {
       if (layout_.sidebar_on_right)
         sidebar_hover.x = client_.right() - width;
       sidebar_hover.width = width;
+      // The docked toolbar owns its entire top row, including the corner
+      // toggle and the blank caption area. A trigger above the toolbar seam
+      // would open the sidebar where its revealed hover area cannot hold it.
+      const float top_leeway =
+          layout_.vertical_top_toolbar() && layout_.toolbar_visible &&
+                  !layout_.toolbar_overlays
+              ? std::clamp(sidebar_hover.y - layout_.toolbar_island.bottom(),
+                           0.0f, reveal.edge_leeway)
+              : reveal.edge_leeway;
       sidebar_hover =
-          sidebar_hover.Inset(0, -reveal.edge_leeway, 0, -reveal.edge_leeway);
+          sidebar_hover.Inset(0, -top_leeway, 0, -reveal.edge_leeway);
     }
     const bool on_caption_edge = owns_pointer && caption_edge.Contains(point);
     // In Only Sidebar the top edge wins, even over an open floating sidebar:
@@ -3426,8 +3519,7 @@ class WinUIShellView final : public ShellView {
     }
     // Keep the extension above controls when the sidebar is on the right
     // or the toolbar order is mirrored.
-    const bool strip_only = &furthest != &close || (layout_.sidebar_on_right &&
-                                                    layout_.sidebar_visible);
+    const bool strip_only = &furthest != &close;
     const float height = strip_only
                              ? std::max(layout_.toolbar.y - client_.y, pixel)
                              : close.bottom() - client_.y;
@@ -4005,6 +4097,8 @@ class WinUIShellView final : public ShellView {
   winrt::Windows::UI::ViewManagement::UISettings effects_settings_{nullptr};
   winrt::Windows::UI::ViewManagement::UISettings::
       AdvancedEffectsEnabledChanged_revoker effects_changed_;
+  winrt::Windows::UI::ViewManagement::UISettings::ColorValuesChanged_revoker
+      accent_changed_;
   std::array<bool, 2> reveal_closing_{};
   xaml::FrameworkElement download_drag_source_{nullptr};
   std::move_only_function<void()> cancel_download_drag_;

@@ -143,8 +143,8 @@ Result<void> Shell::RemoveMediaSession(MediaId id) {
   return result;
 }
 
-// Krypton creates a card as playback starts but shows it only if the media still
-// plays a moment later, so notification pings never reveal one.
+// Krypton creates a card as playback starts but shows it only if the media
+// still plays a moment later, so notification pings never reveal one.
 void Shell::RevealMediaLater(MediaId id) {
   auto* entry = store_.EditLibrary().FindMedia(id);
   if (!entry || entry->revealed || entry->reveal_pending ||
@@ -221,11 +221,13 @@ void Shell::NotifyLibraryVisibility() {
 }
 
 void Shell::OnDownloadCommand(DownloadId id, DownloadCommand command) {
-  if (const auto* entry = store_.library().FindDownload(id);
-      entry && (command != DownloadCommand::kOpen ||
-                entry->state != DownloadState::kInProgress ||
-                entry->flags.Has(DownloadFlag::kBlocked)))
-    browser_.SendDownloadCommand(id, command);
+  const auto* entry = store_.library().FindDownload(id);
+  if (!entry || (command == DownloadCommand::kRemove && !entry->CanRemove()) ||
+      (command == DownloadCommand::kOpen &&
+       entry->state == DownloadState::kInProgress &&
+       !entry->flags.Has(DownloadFlag::kBlocked)))
+    return;
+  browser_.SendDownloadCommand(id, command);
 }
 
 void Shell::OnMediaCommand(MediaId id, MediaCommand command) {

@@ -4,7 +4,8 @@
 #include <array>
 #include <utility>
 
-#include "krypton/ui/design/icon_packs.generated.hpp"
+#include "krypton/ui/design/icon_roles.generated.hpp"
+#include "krypton/ui/presentation/menu_glyph_roles.hpp"
 
 namespace kr {
 namespace {
@@ -138,6 +139,7 @@ constexpr MenuIconEntry kHostIcons[] = {
      57336,
      {Role::kPerson},
      "kProfileMenuItem"},                      // kProfileMenuPlaceholder
+    {MenuKind::kApp, 34031, {Role::kExit}},    // IDC_EXIT
     {MenuKind::kApp, 57342, {Role::kZoomIn}},  // kZoomMenuPlaceholder
     {MenuKind::kApp, 57343, {Role::kEdit}},    // kEditMenuPlaceholder
     {MenuKind::kDownload,
@@ -248,32 +250,73 @@ constexpr MenuIconEntry kHostIcons[] = {
 }  // namespace
 
 void ResolveMenuIcons(MenuTree& tree, MenuKind kind, std::uint64_t target) {
-  if (kind == MenuKind::kAction && target != kTranslateAction)
-    return;
+  const bool match_metadata =
+      kind != MenuKind::kAction || target == kTranslateAction;
   for (auto& menu : tree.menus) {
     for (auto& item : menu) {
-      if (!item.metadata || item.type == MenuItemType::kSeparator)
+      if (item.type == MenuItemType::kSeparator)
         continue;
-      const auto& source = *item.metadata;
-      const auto found =
-          std::ranges::find_if(kHostIcons, [&](const auto& entry) {
-            return entry.kind == kind &&
-                   entry.source_command == source.source_command_id;
-          });
-      if (found != std::end(kHostIcons)) {
-        item.role_icon = found->icon;
-        continue;
+      if (match_metadata && item.metadata) {
+        const auto& source = *item.metadata;
+        const auto found =
+            std::ranges::find_if(kHostIcons, [&](const auto& entry) {
+              return entry.kind == kind &&
+                     entry.source_command == source.source_command_id;
+            });
+        if (found != std::end(kHostIcons)) {
+          item.role_icon = found->icon;
+        } else if (!source.element_identifier.empty()) {
+          const auto element =
+              std::ranges::find_if(kHostIcons, [&](const auto& entry) {
+                return entry.kind == kind &&
+                       entry.element == source.element_identifier;
+              });
+          if (element != std::end(kHostIcons))
+            item.role_icon = element->icon;
+        }
       }
-      if (source.element_identifier.empty())
-        continue;
-      const auto element =
-          std::ranges::find_if(kHostIcons, [&](const auto& entry) {
-            return entry.kind == kind &&
-                   entry.element == source.element_identifier;
-          });
-      if (element != std::end(kHostIcons))
-        item.role_icon = element->icon;
+      if (!item.role_icon)
+        item.role_icon = HostMenuGlyphRole(item.glyph);
     }
+  }
+}
+
+namespace {
+// The host's workspace menu numbers its switch rows from this id, in catalog
+// order. Spaces are published in the same order.
+constexpr std::int32_t kFirstWorkspaceCommand = 100;
+
+// Host labels double a literal ampersand.
+bool SameSpaceName(std::string_view label, std::string_view name) noexcept {
+  std::size_t at = 0;
+  for (std::size_t i = 0; i < label.size(); ++i, ++at) {
+    if (label[i] == '&' && i + 1 < label.size() && label[i + 1] == '&')
+      ++i;
+    if (at >= name.size() || label[i] != name[at])
+      return false;
+  }
+  return at == name.size();
+}
+}  // namespace
+
+void ResolveSpaceMenuIcons(MenuTree& tree, std::span<const Space> spaces) {
+  if (tree.menus.empty())
+    return;
+  for (auto& item : tree.menus.front()) {
+    if (item.type != MenuItemType::kRadio || !item.metadata)
+      continue;
+    const auto index =
+        static_cast<std::int64_t>(item.metadata->source_command_id) -
+        kFirstWorkspaceCommand;
+    if (index < 0 || index >= static_cast<std::int64_t>(spaces.size()))
+      continue;
+    const auto& space = spaces[static_cast<std::size_t>(index)];
+    if (!SameSpaceName(item.label, space.name))
+      continue;
+    // A Space without its own symbol or emoji shows the pack's home icon.
+    item.glyph = space.glyph;
+    item.role_icon = space.glyph.empty() ? std::optional{MenuIcon{Role::kHome}}
+                                         : std::nullopt;
   }
 }
 

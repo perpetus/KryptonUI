@@ -15,7 +15,6 @@ namespace kr::win {
 class ChromeHeader {
  public:
   explicit ChromeHeader(ViewContext& context, bool& anchors_dirty);
-  void SetSingleToolbar(bool single);
   void SetLayout(const ShellLayout& layout);
   void ApplyPagePalette(const std::optional<SeamlessToolbarPalette>& palette);
   [[nodiscard]] std::array<Rect, 3> CaptionBounds() const;
@@ -61,6 +60,10 @@ class ChromeHeader {
   }
 
  private:
+  void SetSingleToolbar(bool single);
+  void PlaceNavigation(bool neutral_ink);
+  void ReconcileHeaderActions(const ShellViewModel& vm);
+  bool PlaceToolbarExtensions(float toolbar_width);
   bool PlaceAddress();
   void EnsureQuickBar();
   void RenderQuickBar(const ShellViewModel& vm);
@@ -110,12 +113,14 @@ class ChromeHeader {
       end_sized_, quick_actions_sized_;
   bool& anchors_dirty_;
   std::vector<ExtensionReorder::Tile> extension_tiles_;
+  std::vector<controls::Button> toolbar_extensions_;
   std::unique_ptr<ExtensionReorder> extension_reorder_;
   std::vector<ActionId> page_action_order_;
+  std::vector<ActionId> toolbar_action_order_;
   std::vector<ActionKind> page_action_kinds_;
   std::vector<std::uint8_t> page_action_visibility_;
   controls::Grid sidebar_top_, address_row_, actions_row_, toolbar_root_,
-      address_host_, address_content_, progress_layer_;
+      toolbar_navigation_, address_host_, address_content_, progress_layer_;
   AddressProgress progress_;
   media::RotateTransform app_menu_rotation_;
   controls::Grid library_slot_, media_slot_;
@@ -154,7 +159,13 @@ class ChromeHeader {
   std::uint64_t button_generation_ = 0;
   const ImageStore* images_ = nullptr;
   bool single_ = false;
+  bool navigation_in_sidebar_ = false;
+  bool neutral_navigation_ = false;
   bool toggle_in_toolbar_ = false;
+  bool neutral_corner_toggle_ = false;
+  bool neutral_captions_ = false;
+  bool extensions_in_toolbar_ = false;
+  float toolbar_sidebar_slot_width_ = 0;
   bool joined_captions_ = false;
   std::optional<std::size_t> caption_hover_;
   bool caption_pressed_ = false;
@@ -167,6 +178,7 @@ class ChromeHeader {
   bool show_site_security_ = true;
   std::string address_value_;
   winrt::hstring reload_text_, stop_text_, maximize_text_, restore_text_;
+  winrt::hstring compact_toggle_text_, sidebar_toggle_text_;
   winrt::hstring address_placeholder_;
   controls::Button::Click_revoker address_click_;
   xaml::FrameworkElement::SizeChanged_revoker address_sized_;

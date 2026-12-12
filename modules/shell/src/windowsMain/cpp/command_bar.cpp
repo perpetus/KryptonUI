@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/layout/search_box_layout.hpp"
 #include "krypton/ui/model/address_key.hpp"
@@ -67,6 +68,7 @@ void CommandBar::Close() noexcept {
   const bool was_open = std::exchange(requested_open_, false);
   popup_open_requested_ = false;
   focus_pending_ = false;
+  automatic_focus_.reset();
   if (!command_popup_) {
     island_.Hide();
     return;
@@ -97,6 +99,17 @@ void CommandBar::Dismiss() {
 }
 
 void CommandBar::NativeFocusChanged(HWND next, HWND previous) {
+  // The light-dismiss popup may take focus, then transfer it to its input
+  // site. Allow one hop inside the island during the same opening.
+  if (automatic_focus_ && popup_open_requested_ && focus_pending_ &&
+      island_.Owns(next) &&
+      context_.input_generation() == *automatic_focus_ + 1) {
+    const bool inside = island_.Owns(previous);
+    if (!inside || !automatic_focus_hopped_) {
+      automatic_focus_ = context_.input_generation();
+      automatic_focus_hopped_ |= inside;
+    }
+  }
   if (requested_open_ && island_.Owns(previous) && !island_.Owns(next))
     QueueFocusLossCheck();
 }
@@ -278,7 +291,8 @@ void CommandBar::EnsureCommandBar() {
   AddColumn(input_row_, 0, xaml::GridUnitType::Auto);
   AddColumn(input_row_, 1, xaml::GridUnitType::Star);
   AddColumn(input_row_, 0, xaml::GridUnitType::Auto);
-  const auto search = Glyph(glyphs::kSearch);
+  const auto search =
+      context_.icons.Path(IconRole::kSearch, kTokens.spacing.icon_size);
   search.Foreground(context_.brushes.search_text);
   search.Margin({0, 0, kTokens.overlay.icon_gap, 0});
   input_row_.Children().Append(search);
@@ -314,9 +328,8 @@ void CommandBar::EnsureCommandBar() {
   Accessible(command_input_, placeholder_);
   Grid::SetColumn(command_input_, 1);
   input_row_.Children().Append(command_input_);
-  microphone_ = IconButton(
-      context_.brushes, winrt::to_hstring(kTokens.dictation.glyph), L"",
-      [this] {
+  microphone_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kMicrophone, L"", [this] {
         if (!requested_open_ || !microphone_action_ || composing_)
           return;
         if (edit_pending_) {
@@ -549,11 +562,16 @@ void CommandBar::OpenWhenLoaded() noexcept {
   if (!requested_open_ || focus_blocked_ || !command_popup_)
     return;
   try {
+    if (CancelStaleAutomaticFocus() ||
+        (automatic_focus_ && !floating_ && address_anchor_.empty()))
+      return;
     if (!island_.IsReady())
       return;
     Reposition();
     island_.Raise();
     if (!popup_open_requested_) {
+      if (CancelStaleAutomaticFocus())
+        return;
       popup_open_requested_ = true;
       try {
         command_popup_.IsOpen(true);
@@ -574,8 +592,15 @@ void CommandBar::FocusInput() noexcept {
       !command_popup_.IsOpen() || !command_input_.IsLoaded())
     return;
   try {
-    if (!command_input_.Focus(xaml::FocusState::Programmatic))
+    if (CancelStaleAutomaticFocus())
       return;
+    const bool already_focused =
+        automatic_focus_ && island_.Owns(GetFocus()) &&
+        command_input_.FocusState() != xaml::FocusState::Unfocused;
+    if (!already_focused &&
+        !command_input_.Focus(xaml::FocusState::Programmatic))
+      return;
+    automatic_focus_.reset();
     // Focus() also succeeds when this same input already owns focus. A new
     // address session still needs its actual focus reported in that case.
     context_.delegate.OnAddressFocusChanged(true);
@@ -591,11 +616,22 @@ void CommandBar::FocusInput() noexcept {
   }
 }
 
+bool CommandBar::CancelStaleAutomaticFocus() {
+  if (!automatic_focus_ ||
+      (*automatic_focus_ == context_.input_generation() && !composing_ &&
+       !GetCapture() && context_.input.Owns(GetForegroundWindow())))
+    return false;
+  Dismiss();
+  return true;
+}
+
 void CommandBar::SetAddressAnchor(Rect anchor) noexcept {
   if (address_anchor_ == anchor)
     return;
   address_anchor_ = anchor;
   Reposition();
+  if (automatic_focus_)
+    OpenWhenLoaded();
 }
 
 void CommandBar::Reposition() noexcept {
@@ -737,8 +773,12 @@ void CommandBar::RenderCommandBar(const CommandBarVm& vm,
     edit_pending_ = false;
     focus_pending_ = true;
     focus_loss_queued_ = false;
+    automatic_focus_ = vm.automatic_focus;
+    automatic_focus_hopped_ = false;
   }
   requested_open_ = true;
+  if (CancelStaleAutomaticFocus())
+    return;
   client_ = client;
   address_only_ = vm.address_only;
   if (show_glow_ && !vm.show_glow) {

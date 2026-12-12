@@ -356,15 +356,11 @@ ShellLayout ComputeLayout(const WindowState& window,
           ? native_height
           : std::min(tokens.spacing.toolbar_height, client.height);
   const float reserved_width = sidebar_reserved ? width : 0;
-  const float toolbar_x =
-      client.x + (layout.sidebar_on_right ? 0 : reserved_width);
-  const float toolbar_width = client.width - reserved_width;
-
   if (has_toolbar) {
     layout.toolbar_visible = !compact_toolbar || toolbar_revealed;
     layout.toolbar_overlays = compact_toolbar && toolbar_revealed;
     layout.toolbar = {
-        toolbar_x, client.y, toolbar_width,
+        client.x, client.y, client.width,
         layout.toolbar_visible
             ? toolbar_height
             : std::min({reveal_width, client.width, client.height})};
@@ -419,9 +415,9 @@ ShellLayout ComputeLayout(const WindowState& window,
         (!layout.caption_overlay || layout.caption_visible) &&
         (layout.sidebar_on_right ? native_titlebar.right_inset > 0
                                  : native_titlebar.left_inset > 0);
-    layout.sidebar = sidebar_at_edge(
-        width,
-        shares_caption_edge && !layout.single_frameless ? native_height : 0.0f);
+    const float caption_offset =
+        shares_caption_edge && !layout.single_frameless ? native_height : 0.0f;
+    layout.sidebar = sidebar_at_edge(width, caption_offset);
     layout.sidebar_visible = true;
   } else if (sidebar_revealable) {
     layout.sidebar_visible = sidebar_visibility.value_or(sidebar_revealed);
@@ -444,7 +440,22 @@ ShellLayout ComputeLayout(const WindowState& window,
         top_offset);
   }
 
+  if (has_toolbar && layout.toolbar_visible && sidebar_reserved) {
+    const float top = std::max(layout.sidebar.y, layout.toolbar.bottom());
+    layout.sidebar.height = std::max(0.0f, layout.sidebar.bottom() - top);
+    layout.sidebar.y = top;
+  }
   PlaceCompactSurfaces(layout, client, prefs.flags, tokens, show_shadows);
+  if (has_toolbar && !layout.sidebar_on_right &&
+      (sidebar_reserved || layout.sidebar_icon_only)) {
+    const float slot_end = sidebar_reserved ? layout.card.x : client.x + width;
+    layout.toolbar_sidebar_slot_width =
+        std::max(0.0f, slot_end - layout.toolbar.x);
+  } else if (has_toolbar && layout.sidebar_on_right &&
+             !layout.sidebar_icon_only) {
+    layout.toolbar_sidebar_slot_width =
+        std::max(0.0f, layout.card.x - layout.toolbar.x);
+  }
   // A docked sidebar keeps its own top edge. A floating one yields it: the top
   // strip closes the sidebar and shows the caption buttons in its place.
   if (single && layout.sidebar_visible && !layout.sidebar_overlays &&
@@ -490,7 +501,7 @@ ShellLayout ComputeLayout(const WindowState& window,
                  layout.caption_strip.height};
   if (!page_strip.empty())
     layout.drag_regions[layout.drag_region_count++] = page_strip;
-  if (layout.sidebar_visible) {
+  if (single && layout.sidebar_visible) {
     const Rect strip{layout.sidebar.x, layout.sidebar.y, layout.sidebar.width,
                      native_titlebar.enabled
                          ? std::min(native_height, layout.sidebar.height)
@@ -505,7 +516,9 @@ ShellLayout ComputeLayout(const WindowState& window,
   return layout;
 }
 
-void JoinToolbarToPage(ShellLayout& layout, float frame_margin) noexcept {
+void JoinToolbarToPage(ShellLayout& layout,
+                       Rect client,
+                       float frame_margin) noexcept {
   if (!layout.toolbar_visible || layout.toolbar_overlays ||
       layout.toolbar.empty() || layout.card.empty())
     return;
@@ -516,12 +529,19 @@ void JoinToolbarToPage(ShellLayout& layout, float frame_margin) noexcept {
   const bool vertical = layout.tabs == TabLayout::kVertical;
   const bool classic = layout.tabs == TabLayout::kClassic;
   const Rect old_toolbar = layout.toolbar;
-  const Rect row = vertical ? layout.toolbar : layout.navigation;
+  Rect row = vertical ? layout.toolbar : layout.navigation;
+  if (vertical) {
+    // The joined row draws its own captions. It can use the native title
+    // band's width while the color fill still lines up with the page.
+    row.x = client.x + frame_margin;
+    row.width = std::max(0.0f, client.width - 2 * frame_margin);
+  }
   const float band_top = classic ? row.y : row.y + frame_margin;
   const float join = std::ceil(band_top + row.height);
   if (join >= layout.card.bottom())
     return;
-  layout.toolbar_controls = {band_left, band_top, band_right - band_left,
+  layout.toolbar_controls = {vertical ? row.x : band_left, band_top,
+                             vertical ? row.width : band_right - band_left,
                              row.height};
   if (!vertical) {
     const float left = std::max(band_left, row.x);
@@ -550,10 +570,26 @@ void JoinToolbarToPage(ShellLayout& layout, float frame_margin) noexcept {
   layout.seamless_band = {band_left, band_top, band_right - band_left,
                           join - band_top};
   if (vertical) {
+    if (layout.toolbar_sidebar_slot_width > 0) {
+      const float slot_end =
+          !layout.sidebar_icon_only
+              ? band_left
+              : old_toolbar.x + layout.toolbar_sidebar_slot_width;
+      layout.toolbar_sidebar_slot_width = std::max(0.0f, slot_end - row.x);
+    }
     keep(layout.toolbar_controls);
     if (frame_margin > 0)
-      keep({band_left, old_toolbar.y, band_right - band_left, frame_margin});
-    layout.toolbar = layout.seamless_band;
+      keep({row.x, old_toolbar.y, row.width, frame_margin});
+    layout.toolbar = {row.x, band_top, row.width, join - band_top};
+    // The top island has one continuous hit surface. Keep the sidebar
+    // beneath the integral seam even when its shadow extends above it.
+    for (auto* bounds :
+         {&layout.sidebar, &layout.sidebar_island, &layout.sidebar_hover}) {
+      if (!bounds->empty() && bounds->y < join) {
+        bounds->height = std::max(0.0f, bounds->bottom() - join);
+        bounds->y = join;
+      }
+    }
   } else {
     layout.toolbar.height = join - old_toolbar.y;
     keep(layout.toolbar);

@@ -12,6 +12,7 @@
 #include <optional>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/browser_tools.hpp"
@@ -207,7 +208,8 @@ controls::PathIcon AppMenuPresenter::RoleIcon(const MenuItem& item) {
   if (!item.role_icon)
     return nullptr;
   try {
-    auto icon = MakeMenuPathIcon(*item.role_icon);
+    auto icon = MakeMenuPathIcon(context_.icons, *item.role_icon);
+    context_.icons.SetPathEnabled(icon, item.enabled);
     icon.Foreground(item.enabled ? context_.brushes.text
                                  : context_.brushes.menu_disabled);
     return icon;
@@ -224,6 +226,7 @@ void AppMenuPresenter::UpdateCommandIcon(NativeButton& button,
     return;
   entry->id = item.icon;
   if (entry->fallback) {
+    context_.icons.SetPathEnabled(entry->fallback, item.enabled);
     const auto& ink =
         item.enabled ? context_.brushes.text : context_.brushes.menu_disabled;
     if (entry->fallback.Foreground() != ink)
@@ -234,7 +237,8 @@ void AppMenuPresenter::UpdateCommandIcon(NativeButton& button,
 Button AppMenuPresenter::Command(const MenuItem& item,
                                  bool compact,
                                  bool show_shortcut,
-                                 const xaml::UIElement& tile_icon) {
+                                 const xaml::UIElement& tile_icon,
+                                 bool icon_only) {
   auto native = IconButton(
       context_.brushes, L"",
       winrt::to_hstring(item.metadata && !item.metadata->accessible_name.empty()
@@ -372,7 +376,9 @@ Button AppMenuPresenter::Command(const MenuItem& item,
     // Compact content is parented directly to the button. A XAML element
     // cannot also belong to the ordinary row's child collection.
     xaml::UIElement value = icon ? icon : make_label();
-    if (item.role_icon && icon && !item.label.empty()) {
+    // Tiles and the compact footer action show only their icon; the name
+    // stays in the button's tooltip and accessible name.
+    if (!icon_only && item.role_icon && icon && !item.label.empty()) {
       StackPanel labelled;
       labelled.Orientation(Orientation::Horizontal);
       labelled.Spacing(t.icon_gap);
@@ -552,12 +558,9 @@ void AppMenuPresenter::Row(const MenuItem& item) {
     }
     const auto grid = button.Content().as<Grid>();
     button.Tag(winrt::box_value(item.submenu));
-    auto chevron =
-        Glyph(translation_ ? L"\uE70D"
-              : content_.FlowDirection() == xaml::FlowDirection::RightToLeft
-                  ? glyphs::kBack
-                  : glyphs::kForward,
-              kTokens.app_menu.icon_size);
+    auto chevron = context_.icons.Path(
+        translation_ ? IconRole::kChevronDown : IconRole::kChevronRight,
+        kTokens.app_menu.icon_size, !translation_);
     chevron.Foreground(context_.brushes.muted);
     Grid::SetColumn(chevron, 3);
     grid.Children().Append(chevron);
@@ -591,12 +594,10 @@ void AppMenuPresenter::Controls(const MenuItem& item) {
     AddColumn(heading, t.icon_size, xaml::GridUnitType::Pixel);
     AddColumn(heading, 1, xaml::GridUnitType::Star);
     const auto mapped = RoleIcon(item);
-    const auto icon = mapped
-                          ? xaml::UIElement(mapped)
-                          : xaml::UIElement(Glyph(
-                                winrt::to_hstring(t.zoom_glyph), t.icon_size));
+    const auto icon =
+        mapped ? mapped : context_.icons.Path(IconRole::kZoomIn, t.icon_size);
     if (!mapped)
-      icon.as<TextBlock>().Foreground(context_.brushes.text);
+      icon.Foreground(context_.brushes.text);
     xaml::Automation::AutomationProperties::SetAccessibilityView(
         icon, xaml::Automation::Peers::AccessibilityView::Raw);
     heading.Children().Append(icon);
@@ -649,8 +650,9 @@ void AppMenuPresenter::Controls(const MenuItem& item) {
         continue;
       AddColumn(navigation, kTokens.site_data_menu.tile_width,
                 xaml::GridUnitType::Pixel);
-      const auto button = Command(child, /*compact=*/true,
-                                  /*show_shortcut=*/false);
+      const auto button =
+          Command(child, /*compact=*/true, /*show_shortcut=*/false,
+                  /*tile_icon=*/nullptr, /*icon_only=*/true);
       button.Height(kTokens.site_data_menu.tile_height);
       button.Padding(UniformThickness(0));
       if (auto glyph = button.Content().try_as<TextBlock>())
@@ -761,7 +763,7 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
       controls::Image image;
       image.Width(t.icon_size);
       image.Height(t.icon_size);
-      auto fallback = Glyph(L"\uEA86", t.icon_size);
+      auto fallback = context_.icons.Path(IconRole::kPlugPuzzle, t.icon_size);
       fallback.Foreground(context_.brushes.text);
       fallback.HorizontalAlignment(xaml::HorizontalAlignment::Center);
       fallback.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -773,7 +775,8 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
       tile_icon = visual;
     }
     const auto button = Command(child, /*compact=*/true,
-                                /*show_shortcut=*/false, tile_icon);
+                                /*show_shortcut=*/false, tile_icon,
+                                /*icon_only=*/true);
     button.Padding(UniformThickness(0));
     button.Height(t.tile_height);
     button.CornerRadius(UniformCorners(t.radius));
@@ -982,7 +985,10 @@ void AppMenuPresenter::Footer(const MenuItem& item) {
     AddColumn(
         row, column == 0 ? 1 : 0,
         column == 0 ? xaml::GridUnitType::Star : xaml::GridUnitType::Auto);
-    const auto button = Command(child, column != 0);
+    const bool trailing = column != 0;
+    const auto button =
+        Command(child, trailing, /*show_shortcut=*/true, /*tile_icon=*/nullptr,
+                /*icon_only=*/trailing);
     button.Height(t.tile_height);
     button.Padding({t.gap, 0, t.gap, 0});
     button.Margin(UniformThickness(0));
@@ -1024,7 +1030,7 @@ void AppMenuPresenter::Build(std::size_t index) {
     active_title_.VerticalAlignment(xaml::VerticalAlignment::Center);
     header.Children().Append(active_title_);
     site_close_ =
-        IconButton(context_.brushes, glyphs::kClose,
+        PackButton(context_.icons, context_.brushes, IconRole::kClose,
                    winrt::to_hstring(kCloseSiteInfoLabel), [this] { Close(); });
     Grid::SetColumn(site_close_->control, 1);
     header.Children().Append(site_close_->control);

@@ -111,7 +111,8 @@ class AgentPanel {
   };
   struct ActivityRow {
     controls::Grid row{nullptr};
-    controls::TextBlock glyph{nullptr}, text{nullptr};
+    controls::PathIcon glyph{nullptr};
+    controls::TextBlock text{nullptr};
     controls::ProgressRing ring{nullptr};
   };
   struct SessionRow {
@@ -266,8 +267,8 @@ class AgentPanel {
   bool context_tab_supported_ = false;
   winrt::hstring context_tab_name_, context_tab_remove_, context_tab_empty_;
   controls::Primitives::FlyoutBase::Opening_revoker context_tab_opening_;
-  controls::TextBlock access_glyph_{nullptr}, access_label_{nullptr},
-      picker_label_{nullptr};
+  controls::PathIcon access_glyph_{nullptr};
+  controls::TextBlock access_label_{nullptr}, picker_label_{nullptr};
   MarkHost picker_mark_, status_mark_;
   ContentFade status_pulse_;
   std::unique_ptr<NativeButton> microphone_, send_, stop_;

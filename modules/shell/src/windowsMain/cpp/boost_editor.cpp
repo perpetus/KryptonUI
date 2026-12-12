@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/boost.hpp"
 #include "native_input.hpp"
@@ -58,7 +59,7 @@ BoostEditor::~BoostEditor() {
   Close();
 }
 controls::Button BoostEditor::Action(std::wstring_view label,
-                                     const design::icons::Icon* icon,
+                                     std::optional<IconRole> icon,
                                      std::move_only_function<void()> action) {
   const auto& t = kTokens.boost_editor;
   auto native = IconButton(context_.brushes, L"", label, std::move(action));
@@ -78,9 +79,8 @@ controls::Button BoostEditor::Action(std::wstring_view label,
   text.VerticalAlignment(xaml::VerticalAlignment::Center);
   content.Children().Append(text);
   if (icon) {
-    auto visual = SourceIcon(context_.brushes.text, *icon);
-    visual.Width(t.icon_size);
-    visual.Height(t.icon_size);
+    auto visual = context_.icons.Path(*icon, t.icon_size);
+    visual.Foreground(context_.brushes.text);
     visual.VerticalAlignment(xaml::VerticalAlignment::Center);
     controls::Grid::SetColumn(visual, 1);
     if (label.empty()) {
@@ -117,7 +117,7 @@ void BoostEditor::Build() {
   AddColumn(header, 0, xaml::GridUnitType::Auto);
   AddColumn(header, 1, xaml::GridUnitType::Star);
   AddColumn(header, 0, xaml::GridUnitType::Auto);
-  auto copy = Action(L"", &design::icons::kBoostDice, [this] {
+  auto copy = Action(L"", IconRole::kShuffle, [this] {
     const auto ticks = static_cast<std::uint64_t>(
         std::chrono::steady_clock::now().time_since_epoch().count());
     RandomizeBoost(draft_, static_cast<std::uint32_t>(ticks ^ (ticks >> 32)));
@@ -129,7 +129,7 @@ void BoostEditor::Build() {
   copy.Width(t.header_button_size);
   header.Children().Append(copy);
   title_button_ = Action(winrt::to_hstring(boost_text::kMyBoost),
-                         &design::icons::kBoostChevron, [this] { Details(); });
+                         IconRole::kChevronDown, [this] { Details(); });
   title_button_.Padding(UniformThickness(t.font_panel_padding));
   title_button_.IsHitTestVisible(false);
   title_ = title_button_.Content()
@@ -144,8 +144,8 @@ void BoostEditor::Build() {
   title_.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
   controls::Grid::SetColumn(title_button_, 1);
   header.Children().Append(title_button_);
-  close_ = Action(L"", &design::icons::kBoostClose,
-                  [this] { (void)Send(BoostEdit::kCommit); });
+  close_ =
+      Action(L"", IconRole::kClose, [this] { (void)Send(BoostEdit::kCommit); });
   Accessible(close_, winrt::to_hstring(boost_text::kCloseBoostEditor));
   close_.Padding(UniformThickness(0));
   close_.Width(t.header_button_size);
@@ -202,7 +202,7 @@ void BoostEditor::Build() {
   controls::Canvas::SetLeft(orbit, center);
   controls::Canvas::SetTop(orbit, center);
   palette_canvas_.Children().Append(orbit);
-  accent_ = Action(L"", &design::icons::kBoostMagic, [this] {
+  accent_ = Action(L"", IconRole::kSparkles, [this] {
     draft_.auto_theme = !draft_.auto_theme;
     draft_.appearance = 0;
     draft_.color_enabled = true;
@@ -218,8 +218,8 @@ void BoostEditor::Build() {
   controls::Canvas::SetLeft(
       star, (t.palette_size - 2 * t.palette_padding - t.foreground_knob) / 2);
   palette_canvas_.Children().Append(star);
-  background_ = Action(L"", nullptr, [this] { Colors(true); });
-  foreground_ = Action(L"", nullptr, [this] { Colors(false); });
+  background_ = Action(L"", std::nullopt, [this] { Colors(true); });
+  foreground_ = Action(L"", std::nullopt, [this] { Colors(false); });
   Accessible(background_, winrt::to_hstring(boost_text::kPageBackgroundColor));
   Accessible(foreground_, winrt::to_hstring(boost_text::kTextColor));
   for (auto button : {background_, foreground_}) {
@@ -248,13 +248,12 @@ void BoostEditor::Build() {
   modes.ColumnSpacing(t.gap / 2);
   for (int i = 0; i < 3; ++i)
     AddColumn(modes, 1, xaml::GridUnitType::Star);
-  appearance_ = Action(L"", &design::icons::kBoostAppearance, [this] {
+  appearance_ = Action(L"", IconRole::kColor, [this] {
     draft_.invert_colors = !draft_.invert_colors;
     (void)Send(BoostEdit::kPreview);
   });
-  adjust_ =
-      Action(L"", &design::icons::kBoostControls, [this] { ColorSettings(); });
-  enabled_ = Action(L"", &design::icons::kBoostDisable, [this] {
+  adjust_ = Action(L"", IconRole::kOptions, [this] { ColorSettings(); });
+  enabled_ = Action(L"", IconRole::kPower, [this] {
     // Switches the whole Boost: fonts, sizes, Zap, Focus and code included.
     // Turning it back on also restores colors switched off by older builds.
     draft_.enabled = !draft_.enabled;
@@ -280,7 +279,7 @@ void BoostEditor::Build() {
     if (i % static_cast<std::size_t>(t.font_columns) == 0)
       AddRow(fonts_, t.font_cell_height, xaml::GridUnitType::Pixel);
     auto button =
-        Action(winrt::to_hstring(boost_text::kAa), nullptr, [this, i] {
+        Action(winrt::to_hstring(boost_text::kAa), std::nullopt, [this, i] {
           draft_.font = static_cast<std::uint32_t>(i);
           (void)Send(BoostEdit::kPreview);
         });
@@ -314,10 +313,10 @@ void BoostEditor::Build() {
   typography.ColumnSpacing(t.gap / 2);
   AddColumn(typography, 1, xaml::GridUnitType::Star);
   AddColumn(typography, 1, xaml::GridUnitType::Star);
-  size_ = Action(winrt::to_hstring(boost_text::kSize),
-                 &design::icons::kBoostSize, [this] { Size(); });
-  case_ = Action(winrt::to_hstring(boost_text::kCase),
-                 &design::icons::kBoostCase, [this] { Case(); });
+  size_ = Action(winrt::to_hstring(boost_text::kSize), IconRole::kTextSize,
+                 [this] { Size(); });
+  case_ = Action(winrt::to_hstring(boost_text::kCase), IconRole::kTextCase,
+                 [this] { Case(); });
   size_.Padding(UniformThickness(t.font_panel_padding));
   case_.Padding(UniformThickness(t.font_panel_padding));
   controls::Grid::SetColumn(case_, 1);
@@ -325,13 +324,13 @@ void BoostEditor::Build() {
   typography.Children().Append(case_);
   body.Children().Append(typography);
   body.Children().Append(Action(winrt::to_hstring(boost_text::kZap),
-                                &design::icons::kBoostZap,
+                                IconRole::kFlash,
                                 [this] { (void)Send(BoostEdit::kZap); }));
   body.Children().Append(Action(winrt::to_hstring(boost_text::kFocus),
-                                &design::icons::kBoostFocus,
+                                IconRole::kTarget,
                                 [this] { (void)Send(BoostEdit::kFocus); }));
-  code_ = Action(winrt::to_hstring(boost_text::kCode),
-                 &design::icons::kBoostCode, [this] { Code(); });
+  code_ = Action(winrt::to_hstring(boost_text::kCode), IconRole::kCode,
+                 [this] { Code(); });
   body.Children().Append(code_);
   controls::ScrollViewer scroll;
   scroll.HorizontalScrollBarVisibility(controls::ScrollBarVisibility::Disabled);
@@ -341,9 +340,8 @@ void BoostEditor::Build() {
   root_.Children().Append(scroll);
   footer_ = controls::Border();
   footer_.Padding(UniformThickness(t.padding));
-  auto share =
-      Action(winrt::to_hstring(boost_text::kShare), &design::icons::kBoostShare,
-             [this] { (void)Send(BoostEdit::kShare); });
+  auto share = Action(winrt::to_hstring(boost_text::kShare), IconRole::kShare,
+                      [this] { (void)Send(BoostEdit::kShare); });
   footer_.Child(share);
   controls::Grid::SetRow(footer_, 2);
   root_.Children().Append(footer_);
@@ -684,7 +682,7 @@ void BoostEditor::Colors(int role) {
   controls::StackPanel content;
   content.Children().Append(color_);
   content.Children().Append(Action(winrt::to_hstring(boost_text::kUseSiteColor),
-                                   nullptr, [this, role] {
+                                   std::nullopt, [this, role] {
                                      if (role == 1)
                                        draft_.background = {};
                                      else if (role == 2)
@@ -773,7 +771,7 @@ void BoostEditor::Details() {
   error.Visibility(xaml::Visibility::Collapsed);
   content.Children().Append(error);
   content.Children().Append(
-      Action(winrt::to_hstring(boost_text::kSave), nullptr, [this, error] {
+      Action(winrt::to_hstring(boost_text::kSave), std::nullopt, [this, error] {
         const auto name = winrt::to_string(name_.Text());
         const auto pattern = winrt::to_string(pattern_.Text());
         if (name.empty() || pattern.empty()) {
@@ -789,7 +787,7 @@ void BoostEditor::Details() {
           error.Visibility(xaml::Visibility::Visible);
       }));
   content.Children().Append(Action(winrt::to_hstring(boost_text::kDeleteBoost),
-                                   &design::icons::kBoostDelete,
+                                   IconRole::kDelete,
                                    [this] { (void)Send(BoostEdit::kRemove); }));
   ShowFlyout(title_button_, content);
 }
@@ -840,7 +838,7 @@ void BoostEditor::Case() {
                           winrt::to_hstring(boost_text::kLowercase),
                           winrt::to_hstring(boost_text::kTitleCase)};
   for (std::size_t i = 0; i < labels.size(); ++i)
-    content.Children().Append(Action(labels[i], nullptr, [this, i] {
+    content.Children().Append(Action(labels[i], std::nullopt, [this, i] {
       draft_.letter_case = static_cast<std::uint32_t>(i);
       (void)Send(BoostEdit::kPreview);
       flyout_.Hide();
@@ -854,7 +852,7 @@ void BoostEditor::Appearance() {
                           winrt::to_hstring(boost_text::kLight),
                           winrt::to_hstring(boost_text::kDark)};
   for (std::size_t i = 0; i < labels.size(); ++i)
-    content.Children().Append(Action(labels[i], nullptr, [this, i] {
+    content.Children().Append(Action(labels[i], std::nullopt, [this, i] {
       draft_.appearance = static_cast<std::uint32_t>(i);
       (void)Send(BoostEdit::kPreview);
       flyout_.Hide();

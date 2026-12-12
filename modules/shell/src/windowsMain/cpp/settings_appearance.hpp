@@ -114,6 +114,10 @@ class AppearanceSettings {
   controls::ToggleSwitch::Toggled_revoker gray_sleeping_changed_;
   controls::ToggleSwitch show_shadows_;
   controls::ToggleSwitch::Toggled_revoker shadows_changed_;
+  controls::ToggleSwitch two_tone_icons_;
+  controls::ToggleSwitch::Toggled_revoker two_tone_changed_;
+  controls::ToggleSwitch windows_accent_;
+  controls::ToggleSwitch::Toggled_revoker windows_accent_changed_;
   std::array<controls::ComboBoxItem, 3> new_tab_choices_{nullptr, nullptr,
                                                          nullptr};
   controls::Primitives::Selector::SelectionChanged_revoker search_bar_changed_,

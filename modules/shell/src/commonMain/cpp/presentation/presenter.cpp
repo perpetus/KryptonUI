@@ -6,6 +6,7 @@
 #include <format>
 #include <iterator>
 
+#include "krypton/ui/core/contrast.hpp"
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
 #include "krypton/ui/presentation/chrome_layout.hpp"
@@ -17,21 +18,6 @@
 #include "krypton/ui/presentation/theme_editor.hpp"
 
 namespace kr {
-namespace {
-float RelativeLuminance(Color color) noexcept {
-  const auto linear = [](std::uint8_t channel) {
-    const float srgb = channel / 255.f;
-    return srgb <= 0.04045f ? srgb / 12.92f
-                            : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
-  };
-  return 0.2126f * linear(color.r()) + 0.7152f * linear(color.g()) +
-         0.0722f * linear(color.b());
-}
-
-float Contrast(float first, float second) noexcept {
-  return (std::max(first, second) + 0.05f) / (std::min(first, second) + 0.05f);
-}
-}  // namespace
 
 SeamlessToolbarPalette PageToolbarPalette(Color page) noexcept {
   const auto& t = design::kTokens.seamless_toolbar;
@@ -201,6 +187,16 @@ const ShellViewModel& Presenter::Present(const Store& store,
   if (new_source ||
       changed.HasAny(Dirty::kCommandBar | Dirty::kTheme | Dirty::kActions))
     PresentCommandBar(store);
+  const auto& address = store.ui().command_bar;
+  if (address.open && address.automatic_focus) {
+    const bool visible = layout.toolbar_layout == ToolbarLayout::kSingle
+                             ? layout.sidebar_visible
+                             : layout.toolbar_visible;
+    vm_.command_bar.floating =
+        address.launcher || !visible ||
+        (address.typed && SelectedSearchBarBehavior(store.appearance_prefs()) !=
+                              SearchBarBehavior::kNormal);
+  }
   PresentTabPreview(store);
   if (new_source || changed.HasAny(Dirty::kTabSwitcher | Dirty::kTabs |
                                    Dirty::kTheme | Dirty::kSettings)) {
@@ -534,9 +530,12 @@ void Presenter::PresentActions(const Store& store) {
     }
     return;
   }
+  const auto flags = store.layout_prefs().flags;
+  const bool vertical = TabLayoutOf(flags) == TabLayout::kVertical;
+  const bool extensions_in_toolbar =
+      vertical && BrowserLayoutOf(flags) != ToolbarLayout::kSingle;
   const bool consolidate =
-      TabLayoutOf(store.layout_prefs().flags) == TabLayout::kVertical &&
-      std::ranges::any_of(store.actions(), [](const auto& action) {
+      vertical && std::ranges::any_of(store.actions(), [](const auto& action) {
         return action.kind == ActionKind::kSiteTools &&
                action.flags.Has(ActionFlag::kVisible);
       });
@@ -544,13 +543,14 @@ void Presenter::PresentActions(const Store& store) {
     if (!action.flags.Has(ActionFlag::kVisible) ||
         action.kind == ActionKind::kDictation)
       continue;
-    const bool in_address_pill = action.kind == ActionKind::kSiteTools ||
-                                 action.kind == ActionKind::kPage ||
-                                 action.kind == ActionKind::kSiteSetting ||
-                                 action.kind == ActionKind::kExtension ||
-                                 action.kind == ActionKind::kCopyLink ||
-                                 action.kind == ActionKind::kTranslate ||
-                                 action.kind == ActionKind::kZoomReset;
+    const bool in_address_pill =
+        action.kind == ActionKind::kSiteTools ||
+        action.kind == ActionKind::kPage ||
+        action.kind == ActionKind::kSiteSetting ||
+        (action.kind == ActionKind::kExtension && !extensions_in_toolbar) ||
+        action.kind == ActionKind::kCopyLink ||
+        action.kind == ActionKind::kTranslate ||
+        action.kind == ActionKind::kZoomReset;
     if (consolidate && in_address_pill &&
         action.kind != ActionKind::kSiteTools &&
         action.kind != ActionKind::kExtension &&
@@ -612,6 +612,7 @@ void Presenter::PresentCommandBar(const Store& store) {
   vm_.command_bar = {
       .open = bar.open,
       .floating = bar.launcher,
+      .automatic_focus = bar.automatic_focus,
       .menu_backdrop = store.appearance_prefs().flags.Has(
           AppearanceFlag::kSearchBarMenuBackdrop),
       .show_glow =
@@ -766,6 +767,9 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
   }
   if (customized && workspace->point_count)
     tint = workspace->points[0].color;
+  const bool windows_accent =
+      store.appearance_prefs().flags.Has(AppearanceFlag::kWindowsAccent) &&
+      store.ui().system_accent.a() != 0;
 
   return {
       .glass_mode = store.appearance_prefs().glass_mode,
@@ -778,6 +782,8 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
       .high_contrast = theme.high_contrast,
       .show_shadows =
           !store.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows),
+      .two_tone_icons =
+          !store.appearance_prefs().flags.Has(AppearanceFlag::kMonochromeIcons),
       .transparent_chrome =
           GlassTransparentChrome(store.appearance_prefs().glass_mode) &&
           !theme.high_contrast,
@@ -793,6 +799,7 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
                                 : Mix(base, tint, palette.gradient_mix_bottom),
       .accent = tint,
       .system_accent = theme.accent,
+      .control_accent = windows_accent ? store.ui().system_accent : tint,
   };
 }
 

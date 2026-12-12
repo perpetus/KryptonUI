@@ -59,8 +59,38 @@ def radix_paths(source, name):
             f'viewBox="0 0 15 15" fill="none">{body}</svg>\n')
 
 
-def fetch(packs_dir, download_dir):
+def load_manifest(packs_dir):
     manifest = json.loads((packs_dir / "manifest.json").read_text("utf-8"))
+    roles = {}
+    for area in sorted((packs_dir / "roles").glob("*.json")):
+        entries = json.loads(area.read_text("utf-8"))
+        if roles.keys() & entries.keys():
+            raise ValueError(f"{area}: duplicate role")
+        roles.update(entries)
+    manifest["roles"] = roles or manifest.get("roles", {})
+    accents = {}
+    for area in sorted((packs_dir / "accents").glob("*.json")):
+        entries = json.loads(area.read_text("utf-8"))
+        if accents.keys() & entries.keys():
+            raise ValueError(f"{area}: duplicate accent role")
+        for role, packs in entries.items():
+            if role not in manifest["roles"] or not (
+                packs.keys() <= manifest["roles"][role].keys()
+            ):
+                raise ValueError(f"{area}: accents require a mapped asset for {role}")
+        accents.update(entries)
+    manifest["accents"] = accents
+    return manifest
+
+
+def write_if_different(path, text):
+    content = text.encode("utf-8")
+    if not path.exists() or path.read_bytes() != content:
+        path.write_bytes(content)
+
+
+def fetch(packs_dir, download_dir):
+    manifest = load_manifest(packs_dir)
     for pack in manifest["packs"]:
         work = download_dir / pack["id"]
         work.mkdir(parents=True, exist_ok=True)
@@ -71,8 +101,6 @@ def fetch(packs_dir, download_dir):
         verify(data, pack["integrity"])
         out = packs_dir / pack["id"]
         out.mkdir(parents=True, exist_ok=True)
-        for old in out.glob("*.svg"):
-            old.unlink()
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
             def read(member):
                 try:
@@ -86,8 +114,9 @@ def fetch(packs_dir, download_dir):
                 with urllib.request.urlopen(pack["license_url"],
                                             timeout=60) as response:
                     license_text = response.read().decode("utf-8")
-            (out / "LICENSE").write_text(license_text, "utf-8")
+            write_if_different(out / "LICENSE", license_text)
             radix = read(pack["path"]) if pack["id"] == "radix" else None
+            seen = set()
             for role, names in manifest["roles"].items():
                 name = names.get(pack["id"])
                 if not name:
@@ -96,7 +125,12 @@ def fetch(packs_dir, download_dir):
                        read(pack["path"].format(name=name)))
                 if svg is None:
                     raise ValueError(f"{pack['id']}: no icon {name}")
-                (out / f"{role}.svg").write_text(svg, "utf-8")
+                target = out / f"{role}.svg"
+                write_if_different(target, svg)
+                seen.add(target)
+            for old in out.glob("*.svg"):
+                if old not in seen:
+                    old.unlink()
         print(f"{pack['id']}: {pack['package']}@{pack['version']}")
 
 
@@ -222,7 +256,7 @@ def shape(element):
     raise ValueError(f"unsupported element {kind}")
 
 
-def compile_svg(path):
+def compile_layers(path):
     root = ET.fromstring(path.read_text("utf-8"))
     view = root.get("viewBox")
     width, height = ((float(v) for v in view.split()[2:]) if view else
@@ -230,7 +264,7 @@ def compile_svg(path):
     stroked = root.get("stroke") not in (None, "none")
     stroke = float(root.get("stroke-width", "1")) if stroked else 0.0
     evenodd = False
-    parts = []
+    parts, fills = [], []
     for element in root.iter():
         if element is root:
             continue
@@ -243,56 +277,107 @@ def compile_svg(path):
             raise ValueError(f"{path}: transformed {kind}")
         if element.get("stroke") == "none" and element.get("fill") == "none":
             continue  # Tabler's invisible bounding box
+        data = shape(element)
         if stroked and element.get("fill") not in (None, "none"):
-            raise ValueError(f"{path}: filled shape in an outline icon")
+            fills.append(data)
+        if stroked and element.get("stroke") == "none":
+            continue
         evenodd |= element.get("fill-rule") == "evenodd"
-        parts.append(shape(element))
+        parts.append(data)
     if not parts:
         raise ValueError(f"{path}: empty icon")
     data = f"F{0 if evenodd else 1} " + " ".join(parts)
+    return data, width, height, stroke, "F1 " + " ".join(fills) if fills else ""
+
+
+def compile_svg(path):
+    data, width, height, stroke, _ = compile_layers(path)
     return data, width, height, stroke
 
 
+def compile_accent(path, selectors, stroke):
+    if not selectors:
+        return "", 0
+    root = ET.fromstring(path.read_text("utf-8"))
+    nodes = [
+        node for node in root.iter()
+        if node.tag.rsplit("}", 1)[-1] in
+        ("path", "circle", "ellipse", "rect", "line", "polyline", "polygon")
+        and not (node.get("stroke") == "none" and node.get("fill") == "none")
+    ]
+    parts, modes = [], set()
+    unique = set()
+    for index, subpath in selectors:
+        if (index, subpath) in unique or index < 0 or subpath < 0:
+            raise ValueError(f"{path}: invalid accent selector {index}/{subpath}")
+        unique.add((index, subpath))
+        node = nodes[index]
+        figures = re.findall(r"\bM\s[^M]+", shape(node))
+        parts.append(figures[subpath].strip())
+        modes.add((
+            bool(stroke and node.get("stroke") != "none"),
+            node.get("fill-rule") == "evenodd",
+        ))
+    if len(modes) != 1 or len(parts) == sum(
+        len(re.findall(r"\bM\s", shape(node))) for node in nodes
+    ):
+        raise ValueError(f"{path}: accent must be a separate part of the icon")
+    outlined, evenodd = modes.pop()
+    return f"F{0 if evenodd else 1} " + " ".join(parts), stroke if outlined else 0
+
+
 def generate(packs_dir, output):
-    manifest = json.loads((packs_dir / "manifest.json").read_text("utf-8"))
+    manifest = load_manifest(packs_dir)
     roles = list(manifest["roles"])
     rows = []
     for pack in manifest["packs"]:
         cells = []
         for role in roles:
             svg = packs_dir / pack["id"] / f"{role}.svg"
-            if not svg.exists():  # every gap falls back to the default pack
+            if pack["id"] not in manifest["roles"][role]:
                 svg = packs_dir / manifest["packs"][0]["id"] / f"{role}.svg"
-            data, width, height, stroke = compile_svg(svg)
-            if ')"' in data:
+            data, width, height, stroke, fill = compile_layers(svg)
+            accent, accent_stroke = compile_accent(
+                svg, manifest["accents"].get(role, {}).get(pack["id"]), stroke
+            )
+            if any(')"' in shape for shape in (data, fill, accent)):
                 raise ValueError("delimiter collision")
-            cells.append(f'      {{LR"({data})", {fmt(width)}, {fmt(height)}, '
-                         f"{fmt(stroke)}}}")
-        rows.append("    {{\n" + ",\n".join(cells) + "\n    }}")
+            cells.append(f'    {{LR"({data})", {fmt(width)}, {fmt(height)}, '
+                         f'{fmt(stroke)}, LR"({fill})", LR"({accent})", '
+                         f'{fmt(accent_stroke)}}}')
+        rows.append("  {{\n" + ",\n".join(cells) + "\n  }}")
+
     identifiers = ["k" + "".join(p.title() for p in role.split("_"))
                    for role in roles]
     names = ", ".join(f'"{pack["name"]}"' for pack in manifest["packs"])
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        "// Generated from design/icons/packs; do not edit. Each pack keeps its\n"
-        "// license beside its icons.\n"
+    write_if_different(
+        output.with_name("icon_roles.generated.hpp"),
         "#pragma once\n#include <array>\n#include <cstddef>\n"
         "#include <cstdint>\n#include <string_view>\n"
         "namespace kr::design::icon_packs {\n"
-        "// stroke > 0: an outline drawn with round caps and joins at that\n"
-        "// width, in the icon's own units; otherwise a fill.\n"
-        "struct PackIcon {\n  std::wstring_view data;\n  double width, height,"
-        " stroke;\n};\n"
         "enum class IconRole : std::uint8_t {\n  "
         + ",\n  ".join(identifiers) + ",\n  kCount\n};\n"
         f"inline constexpr std::size_t kPackCount = {len(rows)};\n"
         f"inline constexpr std::size_t kRoleCount = {len(roles)};\n"
         "inline constexpr std::array<std::string_view, kPackCount> kPackNames{"
         f"{names}}};\n"
+        "}  // namespace kr::design::icon_packs\n")
+    write_if_different(
+        output,
+        "// Generated from design/icons/packs; do not edit.\n"
+        "#pragma once\n#include \"icon_roles.generated.hpp\"\n"
+        "namespace kr::design::icon_packs {\n"
+        "// Stroked icons can also have filled details in the same color.\n"
+        "struct PackIcon {\n"
+        "  std::wstring_view data;\n  double width, height, stroke;\n"
+        "  std::wstring_view fill;\n"
+        "  std::wstring_view accent;\n"
+        "  double accent_stroke;\n"
+        "};\n"
         "inline constexpr std::array<std::array<PackIcon, kRoleCount>, "
         "kPackCount> kIcons{{\n" + ",\n".join(rows) + "\n}};\n"
-        "}  // namespace kr::design::icon_packs\n",
-        encoding="utf-8")
+        "}  // namespace kr::design::icon_packs\n")
 
 
 def main():

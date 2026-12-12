@@ -3,6 +3,7 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include <memory>
+#include <optional>
 
 #include "menu_material.hpp"
 #include "suggestion_list.hpp"
@@ -46,6 +47,7 @@ class CommandBar {
   void Reposition() noexcept;
   void OpenWhenLoaded() noexcept;
   void FocusInput() noexcept;
+  [[nodiscard]] bool CancelStaleAutomaticFocus();
   void QueueFocusLossCheck();
   [[nodiscard]] bool HasPopupFocus() const;
   void HideIsland() noexcept;
@@ -85,6 +87,8 @@ class CommandBar {
   bool requested_open_ = false;
   bool popup_open_requested_ = false;
   bool focus_pending_ = false;
+  std::optional<std::uint64_t> automatic_focus_;
+  bool automatic_focus_hopped_ = false;
   bool focus_loss_queued_ = false;
   bool focus_blocked_ = false;
   bool composing_ = false;

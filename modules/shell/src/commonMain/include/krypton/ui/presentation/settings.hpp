@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -8,6 +9,10 @@
 #include "krypton/ui/core/result.hpp"
 #include "krypton/ui/model/settings.hpp"
 #include "krypton/ui/model/ui_text.hpp"
+
+namespace kr::design::icon_packs {
+enum class IconRole : std::uint8_t;
+}
 
 namespace kr {
 [[nodiscard]] bool SettingsAccentUsesDarkText(Color accent) noexcept;
@@ -43,7 +48,7 @@ struct SettingsEntry {
 struct SettingsSectionItem {
   SettingsSection section;
   UiText label;
-  std::wstring_view glyph;
+  design::icon_packs::IconRole icon;
 };
 struct LayoutChoiceItem {
   LayoutChoice choice;

@@ -349,6 +349,8 @@ class Shell final : public ShellViewDelegate {
                        Rect anchor) override;
   void OnMenuCommand(std::uint32_t request_id,
                      std::int32_t command_id) override;
+  void OnPageMenuNavigation(std::uint32_t request_id,
+                            NavCommand command) override;
   void OnMenuClosed(std::uint32_t request_id) override;
   void OnCommandBarRequested() override;
   void OnAddressPointerRequested() override;
@@ -371,6 +373,7 @@ class Shell final : public ShellViewDelegate {
   void OnSidebarRevealChanged(bool revealed) override;
   void OnToolbarRevealChanged(bool revealed) override;
   void OnWindowTransparencyChanged(bool enabled) override;
+  void OnSystemAccentChanged(Color color) override;
   void OnNativeTitleBarChanged(const NativeTitleBarMetrics& metrics) override;
   void OnSidebarToggled(SidebarToggle toggle) override;
   void OnSidebarResized(float width) override;
@@ -395,6 +398,7 @@ class Shell final : public ShellViewDelegate {
   void ReportAgentSurface(const ShellLayout& layout);
   void Submit(std::optional<std::size_t> suggestion, Disposition disposition);
   void NotifyAddressState();
+  void QueueNewTabAddressFocus();
   void CancelAddressQuery();
   void CloseAddress();
   // Tells the host which library section is on screen, if any.
@@ -468,6 +472,8 @@ class Shell final : public ShellViewDelegate {
     Rect bounds;
     MenuKind kind;
     std::uint64_t target;
+    bool full_context_menu;
+    TabId page_navigation_tab;
   };
   std::unordered_map<std::uint32_t, MenuAnchor> menu_anchors_;
   std::unordered_map<TabId, std::uint64_t> gesture_tab_renames_;
@@ -495,6 +501,7 @@ class Shell final : public ShellViewDelegate {
   // is gone.
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   std::uint64_t native_focus_serial_ = 0;
+  std::uint64_t address_tab_generation_ = 0;
   std::optional<LibrarySection> library_visible_;
   // Measured native Agent panel surfaces and the transcript bounds last sent.
   float agent_header_ = 0, agent_footer_ = 0;

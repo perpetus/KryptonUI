@@ -213,6 +213,13 @@ void Store::SetWindowTransparency(bool enabled) {
   }
 }
 
+void Store::SetSystemAccent(Color color) {
+  if (ui_.system_accent != color) {
+    ui_.system_accent = color;
+    MarkDirty(Dirty::kTheme);
+  }
+}
+
 void Store::SetWindow(const WindowState& window) {
   window_ = window;
   MarkDirty(Dirty::kWindow);
@@ -226,6 +233,16 @@ bool Store::SetLayoutPrefs(const LayoutPrefs& prefs) {
   if (SingleFrameless(previous_flags) && SingleFrameless(prefs.flags))
     previous_flags.Set(LayoutFlag::kCompactHideToolbar,
                        prefs.flags.Has(LayoutFlag::kCompactHideToolbar));
+  constexpr auto sidebar_mode =
+      LayoutFlag::kSidebarCollapsed | LayoutFlag::kSidebarAutohide |
+      LayoutFlag::kToolbarSingle | LayoutFlag::kToolbarCollapsed |
+      LayoutFlag::kSidebarIconOnly | LayoutFlag::kCompactMode |
+      LayoutFlag::kCompactHideSidebar | LayoutFlag::kCompactHideToolbar |
+      LayoutFlag::kCompactTargetsExplicit | LayoutFlag::kFramelessMode |
+      LayoutFlag::kTabsClassic | LayoutFlag::kTabsCompact |
+      LayoutFlag::kTabsDynamic;
+  if ((prefs_.flags & sidebar_mode) != (prefs.flags & sidebar_mode))
+    SetSidebarVisibility(std::nullopt);
   const bool reset_reveals = previous_flags != prefs.flags;
   if (reset_reveals) {
     ui_.sidebar_revealed = false;
@@ -252,11 +269,14 @@ void Store::DropImage(ImageId id) {
   MarkDirty(Dirty::kImages);
 }
 
-void Store::OpenCommandBar(std::string text, bool select_all) {
+void Store::OpenCommandBar(std::string text,
+                           bool select_all,
+                           std::optional<std::uint64_t> automatic_focus) {
   CommandBarState& bar = ui_.command_bar;
   bar.open = true;
   bar.pointer_open = false;
   bar.typed = false;
+  bar.automatic_focus = automatic_focus;
   bar.text = std::move(text);
   bar.select_all = select_all;
   const auto length = AddressTextLength(bar.text).value_or(0);
@@ -296,6 +316,7 @@ void Store::CloseCommandBar() {
   if (!bar.open)
     return;
   bar.open = false;
+  bar.automatic_focus.reset();
   bar.request_id = 0;
   bar.generation = 0;
   bar.suggestions.clear();
@@ -405,7 +426,7 @@ void Store::SetSidebarRevealed(bool revealed) {
   MarkDirty(Dirty::kLayout);
 }
 
-void Store::SetSidebarVisibility(bool visible) {
+void Store::SetSidebarVisibility(std::optional<bool> visible) {
   if (ui_.sidebar_visibility == visible)
     return;
   ui_.sidebar_visibility = visible;

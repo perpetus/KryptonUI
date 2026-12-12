@@ -377,7 +377,8 @@ void LibraryPanel::Place(const ShellViewModel& vm) {
   const float width =
       std::min(kLibrary.min_width, std::max(1.0f, client.width));
   // Keep clear of the native caption buttons when they share the side.
-  const float top = layout.sidebar_on_right && layout.native_titlebar.enabled
+  const float top = layout.sidebar_on_right && layout.native_titlebar.enabled &&
+                            (!layout.caption_overlay || layout.caption_visible)
                         ? layout.native_titlebar.height
                         : 0.0f;
   const Rect bounds{layout.sidebar_on_right ? client.right() - width : client.x,
@@ -464,6 +465,11 @@ void LibraryPanel::RenderRail(const ShellViewModel& vm) {
     Show(tab.label, labels);
   }
   SetButtonText(*back_, NativeText(UiText::kLibraryClose, vm.text));
+}
+
+void LibraryPanel::RefreshDownloadHover() {
+  if (open_ && rows_ && shown_section_ == LibrarySection::kDownloads)
+    rows_->RefreshDownloadHover();
 }
 
 void LibraryPanel::RenderSection(const ShellViewModel& vm) {

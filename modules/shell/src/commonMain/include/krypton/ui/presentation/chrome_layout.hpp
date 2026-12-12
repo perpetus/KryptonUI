@@ -19,6 +19,29 @@ struct SeamlessToolbarPalette {
 
 [[nodiscard]] SeamlessToolbarPalette PageToolbarPalette(Color page) noexcept;
 
+// Keep room for the address field before filling the extension row.
+[[nodiscard]] inline float ToolbarAddressReserve(
+    const design::Tokens& tokens = design::kTokens) noexcept {
+  const auto& spacing = tokens.spacing;
+  return 2 *
+         (spacing.button_size + spacing.field_padding + spacing.urlbar_margin);
+}
+
+[[nodiscard]] inline std::size_t ToolbarExtensionCapacity(
+    float toolbar_width,
+    float fixed_controls,
+    std::size_t action_count,
+    const design::Tokens& tokens = design::kTokens) noexcept {
+  const auto& spacing = tokens.spacing;
+  const float extent = spacing.button_size + 2 * spacing.button_margin;
+  if (!std::isfinite(toolbar_width) || !std::isfinite(fixed_controls) ||
+      extent <= 0)
+    return 0;
+  return static_cast<std::size_t>(std::clamp(
+      (toolbar_width - fixed_controls - ToolbarAddressReserve(tokens)) / extent,
+      0.0f, static_cast<float>(action_count)));
+}
+
 // Reserve a native button target for the input and one for site information.
 // The remaining actions overflow into the host's unified site-data menu.
 [[nodiscard]] inline std::size_t AddressActionCapacity(

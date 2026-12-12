@@ -8,24 +8,19 @@
 #include "icon_view.hpp"
 
 namespace kr::win {
-controls::PathIcon MakeMenuPathIcon(MenuIcon role) {
-  const auto size = kTokens.app_menu.icon_size;
-  controls::PathIcon icon;
-  icon.Width(size);
-  icon.Height(size);
-  icon.IsHitTestVisible(false);
-  if (!role.mirror)
-    icon.FlowDirection(xaml::FlowDirection::LeftToRight);
-  icon.Data(MakeFluentIconGeometry(role.role, size));
-  return icon;
+controls::PathIcon MakeMenuPathIcon(IconSet& icons, MenuIcon role) {
+  return icons.Path(role.role, kTokens.context_menu.icon_size, role.mirror,
+                    IconSurface::kMenu);
 }
 
 void SetMenuItemResources(const controls::Control& control) {
-  const auto& t = kTokens.app_menu;
+  const auto& t = kTokens.context_menu;
   control.Padding({t.row_padding_inline, t.row_padding_block,
                    t.row_padding_inline, t.row_padding_block});
+  control.Margin(UniformThickness(t.row_margin));
+  control.MinHeight(t.row_min_height);
   BindInterfaceFont(control);
-  control.FontSize(kTokens.type.size);
+  control.FontSize(t.font_size);
 }
 
 xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
@@ -113,7 +108,7 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
     source +=
         LR"(
       <TextBlock x:Name="KeyboardAcceleratorTextBlock" Grid.Column="2"
-        Text="{TemplateBinding KeyboardAcceleratorTextOverride}" Margin="$ICON_GAP"
+        Text="{TemplateBinding KeyboardAcceleratorTextOverride}" Margin="$SHORTCUT_GAP"
         Foreground="{ThemeResource MenuFlyoutItemKeyboardAcceleratorTextForeground}"
         FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE" FlowDirection="LeftToRight"
         VerticalAlignment="Center" Visibility="Collapsed"
@@ -122,7 +117,7 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
     source +=
         LR"(
       <TextBlock x:Name="KeyboardAcceleratorTextBlock" Grid.Column="2"
-        Text="{TemplateBinding Tag}" Margin="$ICON_GAP"
+        Text="{TemplateBinding Tag}" Margin="$SHORTCUT_GAP"
         Foreground="{ThemeResource MenuFlyoutItemKeyboardAcceleratorTextForeground}"
         FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE" FlowDirection="LeftToRight"
         VerticalAlignment="Center"
@@ -131,8 +126,8 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
   source +=
       LR"(
       <FontIcon x:Name="CheckGlyph" Grid.Column="3" FontFamily="{ThemeResource SymbolThemeFontFamily}"
-        FontSize="$ICON_SIZE" Foreground="{TemplateBinding Foreground}"
-        VerticalAlignment="Center" Margin="$ICON_GAP"
+        FontSize="$MARK_SIZE" Foreground="{TemplateBinding Foreground}"
+        VerticalAlignment="Center" Margin="$MARK_GAP"
         AutomationProperties.AccessibilityView="Raw" )";
   if (submenu) {
     source += LR"(Glyph="&#xE974;" MirroredWhenRightToLeft="True"/>)";
@@ -154,11 +149,21 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
          offset += value.size())
       source.replace(offset, key.size(), value);
   };
-  replace(L"$ICON_SIZE", std::to_wstring(kTokens.app_menu.icon_size));
-  replace(L"$ICON_GAP", std::to_wstring(kTokens.app_menu.icon_gap) + L",0,0,0");
+  const auto& t = kTokens.context_menu;
+  const auto margin = [](double leading, double trailing = 0) {
+    return std::to_wstring(leading) + L",0," + std::to_wstring(trailing) +
+           L",0";
+  };
+  replace(L"$ICON_SIZE", std::to_wstring(t.icon_size));
+  replace(L"$ICON_GAP", margin(t.icon_gap));
+  replace(L"$MARK_SIZE",
+          std::to_wstring(submenu ? t.submenu_arrow_size : t.icon_size));
+  replace(L"$MARK_GAP", margin(submenu ? t.submenu_arrow_gap : t.icon_gap));
+  replace(L"$SHORTCUT_GAP",
+          margin(t.shortcut_leading_gap, t.shortcut_trailing_gap));
   replace(L"$SHORTCUT_FAMILY",
           winrt::to_hstring(kTokens.app_menu.shortcut_family));
-  replace(L"$SHORTCUT_SIZE", std::to_wstring(kTokens.app_menu.shortcut_size));
+  replace(L"$SHORTCUT_SIZE", std::to_wstring(t.font_size));
   if (submenu) {
     constexpr std::wstring_view original = L"CheckGlyph";
     constexpr std::wstring_view native = L"SubItemChevron";

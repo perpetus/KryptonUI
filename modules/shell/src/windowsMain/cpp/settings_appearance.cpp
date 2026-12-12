@@ -9,7 +9,7 @@
 #include <cmath>
 #include <limits>
 
-#include "krypton/ui/design/icon_packs.generated.hpp"
+#include "krypton/ui/design/icon_roles.generated.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
 
 namespace kr::win {
@@ -147,7 +147,28 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
         winrt::to_hstring(design::icon_packs::kPackNames[index])));
     icon_pack_.Items().Append(icon_packs_[index]);
   }
-  groups_[kTheme].Children().Append(Row(UiText::kSettingsIcons, icon_pack_));
+  groups_[kTheme].Children().Append(Row(UiText::kSettingsIcons, icon_pack_,
+                                        UiText::kSettingsIconsDescription));
+  groups_[kTheme].Children().Append(
+      Row(UiText::kSettingsTwoToneIcons, two_tone_icons_,
+          UiText::kSettingsTwoToneIconsDescription));
+  two_tone_changed_ =
+      two_tone_icons_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kTwoToneIcons,
+               two_tone_icons_.IsOn() ? 1u : 0u});
+      });
+  groups_[kTheme].Children().Append(
+      Row(UiText::kSettingsWindowsAccent, windows_accent_,
+          UiText::kSettingsWindowsAccentDescription));
+  windows_accent_changed_ =
+      windows_accent_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kWindowsAccent,
+               windows_accent_.IsOn() ? 1u : 0u});
+      });
   icon_pack_changed_ =
       icon_pack_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && icon_pack_.SelectedIndex() >= 0)
@@ -678,6 +699,18 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   if (icon_pack_.SelectedIndex() != static_cast<int>(vm.appearance.icon_pack))
     icon_pack_.SelectedIndex(static_cast<int>(vm.appearance.icon_pack));
   Accessible(icon_pack_, NativeText(UiText::kSettingsIcons, text));
+  two_tone_icons_.IsEnabled(vm.state.appearance_editable);
+  const bool two_tone =
+      !vm.appearance.flags.Has(AppearanceFlag::kMonochromeIcons);
+  if (two_tone_icons_.IsOn() != two_tone)
+    two_tone_icons_.IsOn(two_tone);
+  Accessible(two_tone_icons_, NativeText(UiText::kSettingsTwoToneIcons, text));
+  windows_accent_.IsEnabled(vm.state.appearance_editable);
+  const bool windows_accent =
+      vm.appearance.flags.Has(AppearanceFlag::kWindowsAccent);
+  if (windows_accent_.IsOn() != windows_accent)
+    windows_accent_.IsOn(windows_accent);
+  Accessible(windows_accent_, NativeText(UiText::kSettingsWindowsAccent, text));
   if (scheme_.SelectedIndex() != static_cast<int>(vm.appearance.scheme))
     scheme_.SelectedIndex(static_cast<int>(vm.appearance.scheme));
   if (material_.SelectedIndex() !=

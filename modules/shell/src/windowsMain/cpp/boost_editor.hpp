@@ -33,7 +33,7 @@ class BoostEditor {
   // enable = false keeps draft_.enabled, for the Boost's own on/off switch.
   bool Send(BoostEdit kind, bool enable = true);
   controls::Button Action(std::wstring_view label,
-                          const design::icons::Icon* icon,
+                          std::optional<design::icon_packs::IconRole> icon,
                           std::move_only_function<void()> action);
   void Colors(int role);
   void ColorSettings();

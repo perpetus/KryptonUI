@@ -6,6 +6,7 @@
 #include <chrono>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "tab_preview_surface.hpp"
 
 namespace kr::win {
@@ -220,7 +221,9 @@ void TabHoverCard::Build() {
   thumbnail_.Stretch(media::Stretch::UniformToFill);
   Accessible(thumbnail_, page_preview_);
   // Without a preview the card shows a globe, as the tab strip does.
-  auto placeholder = SourceIcon(brushes.text, design::icons::kGlobe);
+  auto placeholder =
+      context_.icons.Path(IconRole::kGlobe, tokens.placeholder_icon_size);
+  placeholder.Foreground(brushes.text);
   placeholder.Width(tokens.placeholder_icon_size);
   placeholder.Height(tokens.placeholder_icon_size);
   placeholder.HorizontalAlignment(xaml::HorizontalAlignment::Center);

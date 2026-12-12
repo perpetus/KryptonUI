@@ -25,7 +25,8 @@ EssentialAudioBadge::EssentialAudioBadge(
     : icon_(context.icons,
             IconRole::kSpeaker,
             kTokens.essential_audio_badge.glyph_size,
-            context.brushes.text) {
+            context.brushes.text,
+            IconArtwork::kFixedFluent) {
   const auto& tokens = kTokens.essential_audio_badge;
   auto& button = button_.control;
   button = Button();
@@ -343,8 +344,8 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     if (std::exchange(tile.dimmed, dimmed) != dimmed) {
       if (tile.image)
         tile.image.Opacity(opacity);
-      if (tile.button->glyph)
-        tile.button->glyph.Opacity(opacity);
+      if (tile.fallback)
+        tile.fallback.Opacity(opacity);
     }
     const auto bitmap = context_.images.Get(tab.favicon, vm.images);
     if (bitmap) {
@@ -362,13 +363,15 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     } else {
       if (tile.image && tile.image.Source())
         tile.image.Source(nullptr);
-      if (!tile.button->glyph) {
-        tile.button->glyph = Glyph(glyphs::kGlobe);
+      if (!tile.fallback) {
+        tile.fallback =
+            context_.icons.Path(IconRole::kGlobe, kTokens.spacing.icon_size);
+        tile.fallback.Foreground(context_.brushes.icon);
         if (dimmed)
-          tile.button->glyph.Opacity(opacity);
+          tile.fallback.Opacity(opacity);
       }
-      if (tile.button->control.Content() != tile.button->glyph)
-        tile.button->control.Content(tile.button->glyph);
+      if (tile.button->control.Content() != tile.fallback)
+        tile.button->control.Content(tile.fallback);
     }
     const bool show_audio = tab.audible || tab.muted;
     if (show_audio && !tile.audio) {
@@ -449,7 +452,7 @@ xaml::FrameworkElement FavoritesGrid::IconOf(TabId id) const {
   if (tile->second.image &&
       tile->second.button->control.Content() == tile->second.image)
     return tile->second.image;
-  return tile->second.button->glyph;
+  return tile->second.fallback;
 }
 
 Point FavoritesGrid::CellSize() const {

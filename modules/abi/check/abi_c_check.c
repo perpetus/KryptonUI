@@ -15,6 +15,8 @@ _Static_assert(offsetof(KrShellUI, upsert_folder) >
                "folder updates append to the UI table");
 _Static_assert(KR_DOWNLOAD_STARTED == 1u << 4,
                "download-start remains append-only");
+_Static_assert(KR_MENU_ITEM_MORE == 1u << 3,
+               "full-menu flag is append-only");
 _Static_assert(KR_SUGGESTION_SELECTED == 1u << 2,
                "selection flag remains append-only");
 _Static_assert(KR_ACTION_TRANSLATE == 7, "translation action is append-only");

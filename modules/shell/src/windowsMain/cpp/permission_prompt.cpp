@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "browser_tools_icons.hpp"
+#include "icon_view.hpp"
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "native_input.hpp"
@@ -48,7 +49,7 @@ void PermissionPromptView::Build() {
   heading.Children().Append(origin_);
   heading.Children().Append(title_);
   header.Children().Append(heading);
-  close_ = IconButton(context_.brushes, glyphs::kClose,
+  close_ = PackButton(context_.icons, context_.brushes, IconRole::kClose,
                       winrt::to_hstring(kClosePermissionPromptLabel),
                       [this] { Decide(PermissionDecision::kDismiss); });
   Grid::SetColumn(close_->control, 1);
@@ -238,7 +239,8 @@ void PermissionPromptView::Render(const ShellViewModel& vm) {
       AddColumn(row, kTokens.browser_tools.permission_icon_width,
                 xaml::GridUnitType::Pixel);
       AddColumn(row, 1, xaml::GridUnitType::Star);
-      auto icon = Glyph(L"", kTokens.browser_tools.prompt_icon_size);
+      auto icon = context_.icons.Path(IconRole::kSettings,
+                                      kTokens.browser_tools.prompt_icon_size);
       auto label = Label(L"", kTokens.type.size);
       label.TextWrapping(xaml::TextWrapping::Wrap);
       Grid::SetColumn(label, 1);
@@ -254,8 +256,9 @@ void PermissionPromptView::Render(const ShellViewModel& vm) {
       request_rows_[i].Visibility(visible ? xaml::Visibility::Visible
                                           : xaml::Visibility::Collapsed);
       if (visible) {
-        request_icons_[i].Text(
-            winrt::hstring(PermissionIcon(prompt->requests[i].kind)));
+        context_.icons.SetPathRole(request_icons_[i],
+                                   PermissionIconRole(prompt->requests[i].kind),
+                                   kTokens.browser_tools.prompt_icon_size);
         request_labels_[i].Text(winrt::to_hstring(prompt->requests[i].label));
       }
     }

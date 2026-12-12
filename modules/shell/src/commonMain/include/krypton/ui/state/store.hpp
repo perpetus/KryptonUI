@@ -67,6 +67,7 @@ struct CommandBarState {
   bool open = false;
   bool pointer_open = false, typed = false;
   bool launcher = false;
+  std::optional<std::uint64_t> automatic_focus;
   std::string text;
   bool select_all = false;
   AddressSelection selection;
@@ -111,6 +112,8 @@ struct SplitChooserState {
 
 struct UiState {
   bool window_transparency = false;
+  // The platform's accent colour; zero alpha when it is unknown.
+  Color system_accent{};
   SplitChooserState split_chooser;
   BoostEditorState boost_editor;
   WorkspaceEditorState workspace_editor;
@@ -229,6 +232,7 @@ class Store {
                                        std::string_view text);
   void SetTextDirection(bool right_to_left);
   void SetWindowTransparency(bool enabled);
+  void SetSystemAccent(Color color);
   void SetNativeTitleBar(const NativeTitleBarMetrics& metrics);
 
   bool PutImage(ImageId id,
@@ -239,7 +243,9 @@ class Store {
   void DropImage(ImageId id);
 
   // UI-local state.
-  void OpenCommandBar(std::string text, bool select_all);
+  void OpenCommandBar(std::string text,
+                      bool select_all,
+                      std::optional<std::uint64_t> automatic_focus = {});
   void OpenWorkspaceEditor(Space value, bool can_remove, TabId icon_tab = {});
   void CloseWorkspaceEditor();
   void CloseCommandBar();
@@ -260,7 +266,7 @@ class Store {
   void MoveCommandSelection(int delta);
   void SetCommandSelection(std::size_t index);
   void SetSidebarRevealed(bool revealed);
-  void SetSidebarVisibility(bool visible);
+  void SetSidebarVisibility(std::optional<bool> visible);
   void SetToolbarRevealed(bool revealed);
   void OpenTabSwitcher(std::vector<TabId> tabs, std::size_t selected);
   void MoveTabSwitcher(int delta);

@@ -124,6 +124,7 @@ struct SuggestionVm {
 struct CommandBarVm {
   bool open = false;
   bool floating = true;
+  std::optional<std::uint64_t> automatic_focus;
   bool menu_backdrop = false;
   bool show_glow = true;
   bool address_only = false;
@@ -181,6 +182,7 @@ struct ThemeVm {
   bool dark = false;
   bool high_contrast = false;
   bool show_shadows = true;
+  bool two_tone_icons = true;
   // Quality glass: the host frame and chrome islands paint nothing so the
   // platform's system backdrop shows through.
   bool transparent_chrome = false;
@@ -193,6 +195,9 @@ struct ThemeVm {
   Color gradient_end;
   Color accent;
   Color system_accent{};
+  // Two-tone icons and switches: the Windows accent when the user chose it
+  // and the platform knows it, otherwise `accent`.
+  Color control_accent;
 };
 
 // The docked Agent panel and its settings. `state` is the Store's record.

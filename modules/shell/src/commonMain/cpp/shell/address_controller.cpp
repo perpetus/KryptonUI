@@ -6,6 +6,40 @@
 #include "krypton/ui/shell/shell.hpp"
 
 namespace kr {
+void Shell::QueueNewTabAddressFocus() {
+  static constexpr auto fullscreen =
+      WindowFlag::kFullscreen | WindowFlag::kTabFullscreen;
+  if (store_.window().flags.HasAny(fullscreen))
+    return;
+  const auto input = view_->AutomaticAddressFocusGeneration(
+      /*check_eligibility=*/false);
+  if (!input)
+    return;
+  const auto selection = address_tab_generation_;
+  const auto open_serial = store_.ui().command_bar.open_serial;
+  const auto native = native_focus_serial_;
+  // The host requests address focus before it publishes the new selection.
+  // Let that one selection settle before opening an editor for the active tab.
+  view_->PostTask([this, weak = std::weak_ptr<int>(lifetime_), input, selection,
+                   open_serial, native] {
+    if (weak.expired() || address_tab_generation_ - selection > 1 ||
+        native != native_focus_serial_ || !store_.active_tab() ||
+        store_.ui().command_bar.open ||
+        store_.ui().command_bar.open_serial != open_serial ||
+        store_.ui().tab_switcher.open || OnboardingActive() ||
+        SelectedNewTabBehavior(store_.appearance_prefs()) !=
+            NewTabBehavior::kNewTabPage ||
+        store_.window().flags.HasAny(fullscreen) ||
+        view_->AutomaticAddressFocusGeneration() != input)
+      return;
+    OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
+    command_opens_new_tab_ = false;
+    store_.OpenCommandBar({}, false, input);
+    NotifyAddressState();
+    ScheduleRender();
+  });
+}
+
 bool Shell::OnAddressKey(AddressKey key, Flags<AddressModifier> modifiers) {
   if (dictation_request_ && key == AddressKey::kEscape &&
       !store_.ui().command_bar.selection.composing) {

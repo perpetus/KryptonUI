@@ -93,11 +93,13 @@ add_custom_target(kr_design_sprites DEPENDS "${KR_SPRITES_HEADER}")
 # Swappable chrome icon packs (design/icons/packs, compiled into the module).
 file(GLOB_RECURSE KR_ICON_PACK_SOURCES CONFIGURE_DEPENDS
      "${PROJECT_SOURCE_DIR}/design/icons/packs/*.svg"
-     "${PROJECT_SOURCE_DIR}/design/icons/packs/manifest.json")
+     "${PROJECT_SOURCE_DIR}/design/icons/packs/*.json")
 set(KR_ICON_PACKS_HEADER
     "${KR_GENERATED_INCLUDE}/krypton/ui/design/icon_packs.generated.hpp")
+set(KR_ICON_ROLES_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/icon_roles.generated.hpp")
 add_custom_command(
-  OUTPUT "${KR_ICON_PACKS_HEADER}"
+  OUTPUT "${KR_ICON_PACKS_HEADER}" "${KR_ICON_ROLES_HEADER}"
   COMMAND Python3::Interpreter -I "${PROJECT_SOURCE_DIR}/tools/gen_icon_packs.py"
           generate "${PROJECT_SOURCE_DIR}/design/icons/packs"
           "${KR_ICON_PACKS_HEADER}"
@@ -105,7 +107,8 @@ add_custom_command(
           ${KR_ICON_PACK_SOURCES}
   COMMENT "Generating chrome icon packs"
   VERBATIM)
-add_custom_target(kr_design_icon_packs DEPENDS "${KR_ICON_PACKS_HEADER}")
+add_custom_target(kr_design_icon_packs DEPENDS
+  "${KR_ICON_PACKS_HEADER}" "${KR_ICON_ROLES_HEADER}")
 
 if(KR_BUILD_TESTS)
   add_test(NAME icon_pack_generator

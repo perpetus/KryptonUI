@@ -67,7 +67,7 @@ struct SplitPaneChrome {
   controls::Grid content{nullptr};
   controls::Grid icon{nullptr};
   controls::Image image{nullptr};
-  controls::TextBlock glyph{nullptr};
+  controls::PathIcon glyph{nullptr};
   controls::TextBlock title{nullptr};
   std::unique_ptr<NativeButton> close;
   std::string title_text;
@@ -134,9 +134,9 @@ struct TabRow {
   StripSlot slot;
   controls::Grid grid{nullptr};
   controls::TextBlock title{nullptr};
-  controls::TextBlock glyph{nullptr};
-  controls::TextBlock status{nullptr};
-  controls::TextBlock agent_working{nullptr};
+  controls::PathIcon glyph{nullptr};
+  controls::PathIcon status{nullptr};
+  controls::PathIcon agent_working{nullptr};
   controls::Image image{nullptr};
   std::unique_ptr<TabHoverCard> preview;
   std::unique_ptr<SplitRowChrome> split;
@@ -158,6 +158,7 @@ struct TabRow {
   controls::Button pinned_reset{nullptr};
   controls::Button::Click_revoker pinned_reset_clicked;
   xaml::UIElement::RightTapped_revoker context;
+  xaml::UIElement::ContextRequested_revoker keyboard_context;
   xaml::UIElement::PointerPressed_revoker pressed;
   xaml::UIElement::PointerReleased_revoker released;
   xaml::UIElement::PointerCaptureLost_revoker capture_lost;

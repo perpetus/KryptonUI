@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "browser_tools_icons.hpp"
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 
 namespace kr::win {
@@ -341,10 +342,9 @@ void BrowserToolWindow::Realize(const ContainerContentChangingEventArgs& args) {
       row.image = name.Children().GetAt(0).as<controls::Image>();
       row.image.Width(kTokens.app_menu.icon_size);
       row.image.Height(kTokens.app_menu.icon_size);
-      row.icon = name.Children().GetAt(1).as<TextBlock>();
-      row.icon.FontFamily(
-          media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-      row.icon.FontSize(kTokens.app_menu.icon_size);
+      row.icon =
+          context_.icons.Path(IconRole::kTab, kTokens.app_menu.icon_size);
+      name.Children().SetAt(1, row.icon);
       row.icon.VerticalAlignment(xaml::VerticalAlignment::Center);
       for (std::size_t i = 0; i < row.cells.size(); ++i) {
         row.cells[i] = i == 0 ? name.Children().GetAt(2).as<TextBlock>()
@@ -361,10 +361,9 @@ void BrowserToolWindow::Realize(const ContainerContentChangingEventArgs& args) {
       AddColumn(grid, 1, xaml::GridUnitType::Star);
       AddColumn(grid, t.permission_choice_width, xaml::GridUnitType::Pixel);
       grid.ColumnSpacing(t.gap);
-      row.icon = grid.Children().GetAt(0).as<TextBlock>();
-      row.icon.FontFamily(
-          media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-      row.icon.FontSize(kTokens.browser_tools.prompt_icon_size);
+      row.icon = context_.icons.Path(IconRole::kTab,
+                                     kTokens.browser_tools.prompt_icon_size);
+      grid.Children().SetAt(0, row.icon);
       row.icon.VerticalAlignment(xaml::VerticalAlignment::Center);
       const auto labels = grid.Children().GetAt(1).as<StackPanel>();
       labels.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -431,7 +430,8 @@ void BrowserToolWindow::UpdateRow(Record& record) {
                                       : xaml::Visibility::Collapsed);
     row.icon.Visibility(record.image ? xaml::Visibility::Collapsed
                                      : xaml::Visibility::Visible);
-    Text(row.icon, record.glyph);
+    context_.icons.SetPathRole(row.icon, TaskIconRole(record.category),
+                               kTokens.app_menu.icon_size);
     row.icon.Foreground(context_.brushes.icon);
     for (std::size_t i = 0; i < row.cells.size(); ++i) {
       Text(row.cells[i], record.text[i]);
@@ -447,7 +447,8 @@ void BrowserToolWindow::UpdateRow(Record& record) {
       row.cells[i].Foreground(i ? context_.brushes.muted
                                 : context_.brushes.text);
     }
-    Text(row.icon, record.glyph);
+    context_.icons.SetPathRole(row.icon, PermissionIconRole(record.kind),
+                               kTokens.browser_tools.prompt_icon_size);
     row.icon.Foreground(context_.brushes.icon);
     const bool choices_changed =
         row.choice_count != record.choice_count ||
@@ -528,10 +529,7 @@ void BrowserToolWindow::Reconcile(const BrowserToolsVm& vm) {
       auto& record = append(task.id.value);
       record.image_id = task.icon;
 
-      if (record.category != task.category || record.glyph.empty()) {
-        record.category = task.category;
-        record.glyph = winrt::hstring(TaskIcon(task.category));
-      }
+      record.category = task.category;
       const std::array<std::string_view, 6> values{task.title,   task.memory,
                                                    task.cpu,     task.network,
                                                    task.process, task.profile};
@@ -547,10 +545,7 @@ void BrowserToolWindow::Reconcile(const BrowserToolsVm& vm) {
   } else {
     for (const auto& item : vm.permissions) {
       auto& record = append(item.id.value);
-      if (record.kind != item.kind || record.glyph.empty()) {
-        record.kind = item.kind;
-        record.glyph = winrt::hstring(PermissionIcon(item.kind));
-      }
+      record.kind = item.kind;
       const std::array<std::string_view, 3> values{item.label, item.origin,
                                                    item.description};
       for (std::size_t i = 0; i < values.size(); ++i)

@@ -34,7 +34,6 @@ class BrowserToolWindow {
     std::array<std::string, 6> utf8;
     media::ImageSource image{nullptr};
     ImageId image_id;
-    winrt::hstring glyph;
     TaskCategory category = TaskCategory::kTab;
     PermissionKind kind = PermissionKind::kOther;
     std::array<PermissionSetting, 5> choices{};
@@ -52,7 +51,7 @@ class BrowserToolWindow {
     std::array<controls::TextBlock, 5> cells{nullptr, nullptr, nullptr, nullptr,
                                              nullptr};
     controls::ComboBox choices{nullptr};
-    controls::TextBlock icon{nullptr};
+    controls::PathIcon icon{nullptr};
     controls::Image image{nullptr};
     bool updating = false;
     std::array<PermissionSetting, 5> choice_values{};

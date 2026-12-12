@@ -30,13 +30,15 @@ struct SettingsStyle {
                        : NativeColor(Color{palette.foreground}));
     set(secondary, contrast ? system.muted.Color()
                             : NativeColor(Color{palette.secondary}));
-    set(toggle_fill, contrast
-                         ? system.active.Color()
-                         : NativeColor(Color{kTokens.settings.toggle_cyan}));
-    set(toggle_thumb,
-        contrast ? system.text.Color()
-                 : NativeColor(Color{kTokens.settings.accent_dark_text}));
     layout_preview.Apply(theme, system, surface.Color(), text.Color());
+  }
+  // Switches take the control accent and the ink that reads on it.
+  void ApplyAccent(winrt::Windows::UI::Color fill,
+                   winrt::Windows::UI::Color thumb) const {
+    if (toggle_fill.Color() != fill)
+      toggle_fill.Color(fill);
+    if (toggle_thumb.Color() != thumb)
+      toggle_thumb.Color(thumb);
   }
   void Dropdown(const controls::ComboBox& control) const {
     BindInterfaceFont(control, InterfaceFontDefault::kSettings);

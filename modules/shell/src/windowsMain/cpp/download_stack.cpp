@@ -136,7 +136,6 @@ void DownloadStack::EnsureEntries() {
     entry->SetText(text_);
     entry->Root().Opacity(0);
     entry->Root().Translation({0, kStack.entry_offset, 0});
-    list_.Children().Append(entry->Root());
   }
 }
 
@@ -160,27 +159,52 @@ void DownloadStack::Render(const ShellViewModel& vm) {
   const auto& library = vm.library;
   library_open_ = library.open;
   const auto& stack = library.stack;
-  const auto previous_shown = shown_;
-  shown_ = stack.size();
-  if (shown_)
+  if (!stack.empty())
     EnsureEntries();
+  unsigned inserted = 0;
   if (entries_[0]) {
-    const auto unused = entries_.size() - shown_;
-    for (std::size_t slot = 0; slot < entries_.size(); ++slot) {
+    const auto children = list_.Children();
+    // Remove obsolete ids first. Surviving rows keep their controls and parent
+    // when a neighboring download is removed.
+    for (std::size_t slot = shown_; slot-- > 0;) {
       auto& entry = *entries_[slot];
-      const bool visible = slot >= unused;
-      const auto value =
-          visible ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
-      if (entry.Root().Visibility() != value)
-        entry.Root().Visibility(value);
-      if (!visible)
-        continue;
-      const auto& download = stack[slot - unused];
+      if (std::ranges::find(stack, entry.id(), &DownloadVm::id) ==
+          stack.end()) {
+        entry.Reset();
+        children.RemoveAt(static_cast<std::uint32_t>(slot));
+      }
+    }
+    for (std::size_t slot = 0; slot < stack.size(); ++slot) {
+      const auto& download = stack[slot];
+      auto first = entries_.begin() + slot;
+      auto match = std::find_if(first, entries_.end(), [&](const auto& entry) {
+        return entry->id() == download.id;
+      });
+      if (match == entries_.end())
+        match = std::find_if(first, entries_.end(),
+                             [](const auto& entry) { return !entry->id(); });
+      std::rotate(first, match, match + 1);
+      auto& entry = *entries_[slot];
+      const bool new_entry = !entry.id();
       entry.Update(download, library.palette,
                    download.icon ? context_.images.Get(download.icon, vm.images)
                                  : media::ImageSource{nullptr});
+      const auto index = static_cast<std::uint32_t>(slot);
+      if (new_entry) {
+        entry.Root().Opacity(0);
+        entry.Root().Translation({0, kStack.entry_offset, 0});
+        children.InsertAt(index, entry.Root());
+        inserted |= 1u << slot;
+      } else {
+        std::uint32_t current = 0;
+        if (children.IndexOf(entry.Root(), current) && current != index) {
+          children.RemoveAt(current);
+          children.InsertAt(index, entry.Root());
+        }
+      }
     }
   }
+  shown_ = stack.size();
   downloading_ = library.downloading;
   if (downloading_)
     button_badge_->Update(stack.back(), library.palette, nullptr);
@@ -194,8 +218,8 @@ void DownloadStack::Render(const ShellViewModel& vm) {
     Close();
   context_.hover_changed();
   if (open_) {
-    if (shown_ > previous_shown)
-      Animate(true, previous_shown);
+    if (inserted)
+      Animate(true, inserted);
     UpdateClip();
   }
 }
@@ -456,6 +480,8 @@ void DownloadStack::RefreshPointerHover() noexcept try {
     DismissHover();
     return;
   }
+  for (std::size_t slot = 0; slot < shown_; ++slot)
+    entries_[slot]->RefreshHover();
   if (over_button) {
     close_timer_.Stop();
   } else if (open_) {
@@ -496,8 +522,8 @@ void DownloadStack::DropdownClosed() noexcept try {
                             "Download dropdown close could not settle");
 }
 
-void DownloadStack::Animate(bool open, std::size_t already_visible) {
-  if (!entries_[0])
+void DownloadStack::Animate(bool open, unsigned entry_mask) {
+  if (!shown_)
     return;
   const bool motion = context_.motion.Enabled(context_.brushes.high_contrast());
   composition::Compositor compositor{nullptr};
@@ -509,12 +535,10 @@ void DownloadStack::Animate(bool open, std::size_t already_visible) {
   // The newest entry, nearest the button, leads; each one above follows 12ms
   // later, staggered by its stack position.
   std::size_t index = 0;
-  for (std::size_t slot = entries_.size(); slot-- > 0;) {
-    if (open && slot >= entries_.size() - already_visible)
+  for (std::size_t slot = shown_; slot-- > 0;) {
+    if (!(entry_mask & (1u << slot)))
       continue;
     const auto& root = entries_[slot]->Root();
-    if (root.Visibility() != xaml::Visibility::Visible)
-      continue;
     const float from = open ? kStack.entry_offset : 0.0f;
     const float to = open ? 0.0f : kStack.entry_offset;
     root.Translation({0, to, 0});

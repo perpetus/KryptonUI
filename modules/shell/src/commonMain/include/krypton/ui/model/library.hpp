@@ -35,7 +35,12 @@ enum class DownloadFlag : std::uint32_t {
 };
 template <>
 inline constexpr bool kIsFlagEnum<DownloadFlag> = true;
-enum class DownloadCommand : std::uint32_t { kOpen, kCancel, kShowInFolder };
+enum class DownloadCommand : std::uint32_t {
+  kOpen,
+  kCancel,
+  kShowInFolder,
+  kRemove
+};
 
 struct Download {
   DownloadId id;
@@ -46,12 +51,17 @@ struct Download {
   ImageId icon;
   std::string file_path;
 
-  // Still coming in or stopped with resumable data.
+  [[nodiscard]] bool CanRemove() const noexcept {
+    return state == DownloadState::kCancelled ||
+           state == DownloadState::kFailed;
+  }
+
   [[nodiscard]] bool CanDragFile() const noexcept {
     return state == DownloadState::kComplete &&
            flags.Has(DownloadFlag::kFileExists) &&
            !flags.Has(DownloadFlag::kBlocked) && !file_path.empty();
   }
+  // Still coming in or stopped with resumable data.
   [[nodiscard]] bool Pending() const noexcept {
     return state == DownloadState::kInProgress ||
            state == DownloadState::kPaused;

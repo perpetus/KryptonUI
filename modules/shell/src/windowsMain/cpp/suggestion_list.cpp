@@ -12,6 +12,7 @@
 #include <limits>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 
 namespace kr::win {
@@ -33,21 +34,21 @@ Disposition ClickDisposition() {
                  : Disposition::kCurrentTab;
 }
 
-std::wstring_view SuggestionGlyph(SuggestionKind kind) noexcept {
+IconRole SuggestionIcon(SuggestionKind kind) noexcept {
   switch (kind) {
     case SuggestionKind::kHistory:
-      return L"\uE81C";
+      return IconRole::kHistory;
     case SuggestionKind::kBookmark:
-      return L"\uE734";
+      return IconRole::kBookmark;
     case SuggestionKind::kOpenTab:
-      return L"\uE9E9";
+      return IconRole::kTab;
     case SuggestionKind::kCommand:
-      return L"\uE756";
+      return IconRole::kCommand;
     case SuggestionKind::kSearch:
     case SuggestionKind::kBang:
-      return glyphs::kSearch;
+      return IconRole::kSearch;
     default:
-      return glyphs::kGlobe;
+      return IconRole::kGlobe;
   }
 }
 
@@ -82,12 +83,12 @@ struct SuggestionList::Row {
   }
   controls::ListViewItem item{nullptr};
   controls::Image image{nullptr};
-  controls::TextBlock glyph{nullptr};
+  controls::PathIcon glyph{nullptr};
   controls::RichTextBlock text{nullptr};
   // Trailing "Switch to Tab" label and arrow chip for open-tab rows.
   controls::StackPanel action{nullptr};
   controls::TextBlock action_text{nullptr};
-  controls::TextBlock action_glyph{nullptr};
+  controls::PathIcon action_glyph{nullptr};
   struct StyledRun {
     xaml::Documents::Run run{nullptr};
     Flags<SuggestionTextStyle> style;
@@ -128,10 +129,10 @@ struct SuggestionList::Row {
     image.Width(kTokens.spacing.icon_size);
     image.Height(kTokens.spacing.icon_size);
     image.Stretch(media::Stretch::Uniform);
-    glyph = content.FindName(L"SuggestionGlyph").as<controls::TextBlock>();
-    glyph.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-    glyph.FontSize(kTokens.spacing.icon_size);
+    glyph = context.icons.Path(IconRole::kGlobe, kTokens.spacing.icon_size);
+    content.FindName(L"SuggestionGlyphHost")
+        .as<controls::Border>()
+        .Child(glyph);
     glyph.HorizontalAlignment(xaml::HorizontalAlignment::Center);
     glyph.VerticalAlignment(xaml::VerticalAlignment::Center);
     text = content.FindName(L"SuggestionText").as<controls::RichTextBlock>();
@@ -165,11 +166,8 @@ struct SuggestionList::Row {
     chip.Background(context.brushes.pill);
     chip.VerticalAlignment(xaml::VerticalAlignment::Center);
     action_glyph =
-        content.FindName(L"SuggestionActionGlyph").as<controls::TextBlock>();
-    action_glyph.FontFamily(
-        media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-    action_glyph.FontSize(tokens.action_glyph_size);
-    action_glyph.Text(L"\uE72A");  // Forward arrow
+        context.icons.Path(IconRole::kForward, tokens.action_glyph_size, true);
+    chip.Child(action_glyph);
     action_glyph.HorizontalAlignment(xaml::HorizontalAlignment::Center);
     action_glyph.VerticalAlignment(xaml::VerticalAlignment::Center);
   }
@@ -239,7 +237,7 @@ SuggestionList::SuggestionList(ViewContext& context) : context_(context) {
         <Border x:Name="SuggestionIcon">
           <Grid>
             <Image x:Name="SuggestionImage"/>
-            <TextBlock x:Name="SuggestionGlyph"/>
+            <Border x:Name="SuggestionGlyphHost"/>
           </Grid>
         </Border>
         <RichTextBlock x:Name="SuggestionText" Grid.Column="1">
@@ -249,7 +247,7 @@ SuggestionList::SuggestionList(ViewContext& context) : context_(context) {
                     Orientation="Horizontal">
           <TextBlock x:Name="SuggestionActionText"/>
           <Border x:Name="SuggestionActionChip">
-            <TextBlock x:Name="SuggestionActionGlyph"/>
+
           </Border>
         </StackPanel>
       </Grid>
@@ -371,7 +369,8 @@ void SuggestionList::UpdateRow(Row& row) {
   if (!row.has_glyph || row.kind != record.kind) {
     row.kind = record.kind;
     row.has_glyph = true;
-    row.glyph.Text(winrt::hstring(SuggestionGlyph(record.kind)));
+    context_.icons.SetPathRole(row.glyph, SuggestionIcon(record.kind),
+                               kTokens.spacing.icon_size);
   }
   if (row.image.Source() != record.bitmap)
     row.image.Source(record.bitmap);
@@ -443,8 +442,9 @@ void SuggestionList::UpdateRemove(Row& row, const Record& record) {
                        context_.delegate.CanRemoveSuggestion() &&
                        (record.selected || context_.pointer_over(row.item));
   if (visible && !row.remove) {
-    row.remove = IconButton(context_.brushes, glyphs::kClose, remove_name_,
-                            [this, &row] { Remove(row); });
+    row.remove = PackButton(
+        context_.icons, context_.brushes, IconRole::kClose, remove_name_,
+        [this, &row] { Remove(row); }, kTokens.overlay.action_glyph_size);
     const auto button = row.remove->control;
     button.IsTabStop(false);
     button.AllowFocusOnInteraction(false);
@@ -452,7 +452,6 @@ void SuggestionList::UpdateRemove(Row& row, const Record& record) {
     button.Height(kTokens.overlay.action_chip_size);
     button.CornerRadius(UniformCorners(kTokens.overlay.action_chip_radius));
     button.Margin({kTokens.overlay.icon_gap, 0, 0, 0});
-    row.remove->glyph.FontSize(kTokens.overlay.action_glyph_size);
     controls::ToolTipService::SetToolTip(button,
                                          winrt::box_value(remove_tooltip_));
     row.remove_pressed = xaml::Input::PointerEventHandler(
@@ -491,8 +490,7 @@ void SuggestionList::UpdateRemove(Row& row, const Record& record) {
   const auto& foreground = record.selected
                                ? context_.brushes.search_selected_text
                                : context_.brushes.search_text;
-  if (row.remove->glyph.Foreground() != foreground)
-    row.remove->glyph.Foreground(foreground);
+  row.remove->icon->SetBrush(foreground);
 }
 
 void SuggestionList::Remove(Row& row) {

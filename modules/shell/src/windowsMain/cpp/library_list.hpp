@@ -31,6 +31,7 @@ class LibraryList {
               UiTextView text);
   // Fits the media grid's square tiles to the content width.
   void SetWidth(double width);
+  void RefreshDownloadHover();
   [[nodiscard]] const controls::ListViewBase& Root() const noexcept {
     return list_;
   }
@@ -79,6 +80,7 @@ class LibraryList {
   LibraryPaletteVm palette_;
   const ImageStore* images_ = nullptr;
   UiTextView text_;
+  bool download_hover_pending_ = false;
   double tile_ = 0;
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   controls::ListViewBase::ItemClick_revoker clicked_;

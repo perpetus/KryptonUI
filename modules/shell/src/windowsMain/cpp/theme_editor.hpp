@@ -28,7 +28,7 @@ class ThemeEditor {
   void Build();
   void OpenWhenLoaded() noexcept;
   void SetText(UiTextView text);
-  std::unique_ptr<NativeButton> Button(const design::icons::Icon& icon,
+  std::unique_ptr<NativeButton> Button(design::icon_packs::IconRole icon,
                                        ThemeEdit edit);
   ViewContext& context_;
   TransientSurface island_;

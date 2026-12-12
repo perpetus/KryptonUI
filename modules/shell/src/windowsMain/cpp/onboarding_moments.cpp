@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/onboarding.hpp"
 
@@ -26,7 +27,6 @@ constexpr std::array kImportItems{
     ImportData::kBookmarks,     ImportData::kHistory,  ImportData::kPasswords,
     ImportData::kSearchEngines, ImportData::kAutofill, ImportData::kExtensions};
 // Segoe Fluent Icons: CheckMark.
-constexpr std::wstring_view kCheck = L"";
 
 void Show(const xaml::UIElement& element, bool visible) {
   const auto value =
@@ -229,14 +229,17 @@ xaml::FrameworkElement OnboardingMoments::BuildColor() {
   controls::StackPanel schemes;
   schemes.Orientation(controls::Orientation::Horizontal);
   schemes.Spacing(editor.button_gap);
-  const std::array icons{&design::icons::kSparkles, &design::icons::kFaceSun,
-                         &design::icons::kMoonStars};
+  const std::array icons{IconRole::kSparkles, IconRole::kSun,
+                         IconRole::kWeatherMoon};
   for (std::size_t i = 0; i < schemes_.size(); ++i) {
-    schemes_[i] = SourceButton(context_.brushes, *icons[i], L"", [this, i] {
-      context_.delegate.OnOnboardingThemeEdited(
-          {.kind = ThemeEditKind::kScheme, .index = i},
-          center_(schemes_[i]->control));
-    });
+    schemes_[i] = PackButton(
+        context_.icons, context_.brushes, icons[i], L"",
+        [this, i] {
+          context_.delegate.OnOnboardingThemeEdited(
+              {.kind = ThemeEditKind::kScheme, .index = i},
+              center_(schemes_[i]->control));
+        },
+        editor.icon_size);
     schemes_[i]->control.Width(editor.button_size);
     schemes_[i]->control.Height(editor.button_size);
     schemes.Children().Append(schemes_[i]->control);
@@ -249,9 +252,10 @@ xaml::FrameworkElement OnboardingMoments::BuildColor() {
   controls::StackPanel tools;
   tools.Orientation(controls::Orientation::Horizontal);
   tools.Spacing(editor.button_gap);
-  const auto tool = [this](const design::icons::Icon& icon,
-                           ThemeEditKind kind) {
-    auto button = SourceButton(context_.brushes, icon, L"", nullptr);
+  const auto tool = [this, size = editor.icon_size](IconRole icon,
+                                                    ThemeEditKind kind) {
+    auto button =
+        PackButton(context_.icons, context_.brushes, icon, L"", nullptr, size);
     button->click.revoke();
     button->click = button->control.Click(
         winrt::auto_revoke,
@@ -261,12 +265,13 @@ xaml::FrameworkElement OnboardingMoments::BuildColor() {
         });
     return button;
   };
-  add_ = tool(design::icons::kAdd, ThemeEditKind::kAddPoint);
-  harmony_ = tool(design::icons::kAlgorithm, ThemeEditKind::kCycleHarmony);
-  remove_ = IconButton(context_.brushes, glyphs::kMinimize, L"", [this] {
-    context_.delegate.OnOnboardingThemeEdited(
-        {.kind = ThemeEditKind::kRemovePoint}, center_(remove_->control));
-  });
+  add_ = tool(IconRole::kAdd, ThemeEditKind::kAddPoint);
+  harmony_ = tool(IconRole::kOptions, ThemeEditKind::kCycleHarmony);
+  remove_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kRemove, L"", [this] {
+        context_.delegate.OnOnboardingThemeEdited(
+            {.kind = ThemeEditKind::kRemovePoint}, center_(remove_->control));
+      });
   for (const auto* button : {add_.get(), remove_.get(), harmony_.get()}) {
     button->control.Width(editor.button_size);
     button->control.Height(editor.button_size);
@@ -324,7 +329,8 @@ xaml::FrameworkElement OnboardingMoments::BuildDefault() {
   controls::StackPanel row;
   row.Orientation(controls::Orientation::Horizontal);
   row.Spacing(Gap() / 2);
-  default_glyph_ = Glyph(kCheck, OnboardingRem(Onboarding().body_rem));
+  default_glyph_ = context_.icons.Path(IconRole::kCheck,
+                                       OnboardingRem(Onboarding().body_rem));
   default_glyph_.Foreground(style_.accent);
   default_glyph_.VerticalAlignment(xaml::VerticalAlignment::Center);
   default_status_ = OnboardingText(style_, Onboarding().body_rem, true);
@@ -654,7 +660,8 @@ void OnboardingMoments::RenderReady(const OnboardingVm& vm, UiTextView text) {
     controls::StackPanel row;
     row.Orientation(controls::Orientation::Horizontal);
     row.Spacing(Gap() / 2);
-    auto glyph = Glyph(kCheck, OnboardingRem(Onboarding().body_rem));
+    auto glyph = context_.icons.Path(IconRole::kCheck,
+                                     OnboardingRem(Onboarding().body_rem));
     glyph.Foreground(style_.accent);
     glyph.VerticalAlignment(xaml::VerticalAlignment::Center);
     auto label = OnboardingText(style_, Onboarding().body_rem);

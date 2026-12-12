@@ -120,6 +120,8 @@ void Shell::SetWindowState(const WindowState& state) {
       !store_.window().flags.Has(WindowFlag::kActive))
     browser_.RefreshDownloads();
   store_.SetWindow(state);
+  if (entering_fullscreen && store_.ui().command_bar.automatic_focus)
+    CloseAddress();
   if (entering_fullscreen || !state.flags.Has(WindowFlag::kActive))
     OnLibraryDismissed();
   ReportContentBounds(CurrentLayout());
@@ -265,6 +267,9 @@ void Shell::SetActiveTab(TabId id) {
       recent_tabs_.pop_back();
   }
   if (id != store_.active_tab()) {
+    ++address_tab_generation_;
+    for (auto& entry : menu_anchors_)
+      entry.second.page_navigation_tab = {};
     CloseAddress();
     // The host is mid-activation. Reconcile the chat after activation finishes.
     if ((store_.agent().panel.page || IsAgentPage(id)) && view_)
@@ -315,28 +320,41 @@ void Shell::ShowMenu(std::uint32_t request_id, MenuTree menu) {
     return;
   }
   ResolveMenuIcons(menu, it->second.kind, it->second.target);
+  if (it->second.kind == MenuKind::kSpace ||
+      it->second.kind == MenuKind::kWorkspaces)
+    ResolveSpaceMenuIcons(menu, store_.spaces());
+  menu.full_context_menu = it->second.full_context_menu;
+  menu.page_context = it->second.kind == MenuKind::kPage;
+  const auto tab = it->second.page_navigation_tab;
+  menu.page_navigation_safe = tab && tab == store_.active_tab() &&
+                              tab == store_.presented_tab() &&
+                              !store_.SplitForTab(tab);
+  menu.page_can_go_back = store_.nav().can_go_back;
+  menu.page_can_go_forward = store_.nav().can_go_forward;
   view_->ShowMenu(request_id, menu, it->second.bounds, store_.images(),
                   it->second.kind);
 }
 
 void Shell::FocusAddress(bool select_all) {
-  OnTabSwitcherDismissed();
   if (OnboardingActive())
     return;
   const auto* quick = store_.quick_window_info();
   const bool address_only = quick && quick->address_only &&
                             store_.window().flags.Has(WindowFlag::kQuick);
-  if (!address_only && !select_all &&
-      SelectedNewTabBehavior(store_.appearance_prefs()) !=
-          NewTabBehavior::kSearchBar) {
-    // The host focuses the location bar by itself (`select_all` is its
-    // user_initiated), as when a New Tab Page opens. With the New Tab Page
-    // chosen, that page stays in view and keeps focus; the search bar opens
-    // only when asked for.
-    CloseAddress();
-    browser_.FocusPage();
-    return;
+  if (!address_only && !select_all) {
+    const auto behavior = SelectedNewTabBehavior(store_.appearance_prefs());
+    if (behavior == NewTabBehavior::kNewTabPage) {
+      QueueNewTabAddressFocus();
+      return;
+    }
+    if (behavior == NewTabBehavior::kAgentChat) {
+      OnTabSwitcherDismissed();
+      CloseAddress();
+      browser_.FocusPage();
+      return;
+    }
   }
+  OnTabSwitcherDismissed();
   DismissBoostEditor();
   OnWorkspaceEditorDismissed();
   OnThemeEditorDismissed();
@@ -570,6 +588,7 @@ void Shell::OnActionInvoked(ActionId action, Rect anchor) {
 }
 
 void Shell::OnMenuRequested(MenuKind kind, std::uint64_t target, Rect anchor) {
+  const bool full_context_menu = view_->FullContextMenuRequested();
   if (kind == MenuKind::kTab) {
     if (const auto* group = store_.SplitForTab(TabId{target}))
       target = group->active.value;
@@ -590,7 +609,14 @@ void Shell::OnMenuRequested(MenuKind kind, std::uint64_t target, Rect anchor) {
   const std::uint32_t request_id = next_menu_request_++;
   if (!next_menu_request_)
     ++next_menu_request_;
-  menu_anchors_[request_id] = {anchor, kind, target};
+  const auto active = store_.active_tab();
+  const auto page_tab = kind == MenuKind::kPage && active &&
+                                active == store_.presented_tab() &&
+                                !store_.SplitForTab(active)
+                            ? active
+                            : TabId{};
+  menu_anchors_[request_id] = {anchor, kind, target, full_context_menu,
+                               page_tab};
   browser_.RequestMenu(request_id, kind, target, anchor);
 }
 
@@ -602,6 +628,21 @@ void Shell::OnMenuCommand(std::uint32_t request_id, std::int32_t command_id) {
     menu_tab_renames_.insert_or_assign(TabId{menu->second.target},
                                        tab_rename_interaction_);
   browser_.MenuCommand(request_id, command_id);
+}
+
+void Shell::OnPageMenuNavigation(std::uint32_t request_id, NavCommand command) {
+  const auto menu = menu_anchors_.find(request_id);
+  if (menu == menu_anchors_.end() || menu->second.kind != MenuKind::kPage)
+    return;
+  const auto tab = menu->second.page_navigation_tab;
+  if (!tab || tab != store_.active_tab() || tab != store_.presented_tab() ||
+      store_.SplitForTab(tab))
+    return;
+  const auto& nav = store_.nav();
+  if ((command == NavCommand::kBack && !nav.can_go_back) ||
+      (command == NavCommand::kForward && !nav.can_go_forward))
+    return;
+  OnNavCommand(command);
 }
 
 void Shell::DismissMenu(std::uint32_t request) {
@@ -781,7 +822,17 @@ Result<void> Shell::ToggleSidebar() {
                           WindowFlag::kTabFullscreen) ||
       window.client.empty())
     return Fail(ErrorCode::kUnsupported, "This layout has no sidebar");
-  store_.SetSidebarVisibility(!CurrentLayout().sidebar_visible);
+  if (const auto override = store_.ui().sidebar_visibility) {
+    store_.SetSidebarVisibility(std::nullopt);
+    if (*override)
+      store_.SetSidebarRevealed(false);
+  } else {
+    const auto layout = CurrentLayout();
+    if (layout.sidebar_overlays)
+      store_.SetSidebarRevealed(false);
+    else
+      store_.SetSidebarVisibility(!layout.sidebar_visible);
+  }
   ++sidebar_hover_serial_;
   ScheduleRender();
   return {};
@@ -815,6 +866,15 @@ void Shell::OnToolbarRevealChanged(bool revealed) {
 // change, and the host pushes the result back.
 void Shell::OnSidebarToggled(SidebarToggle toggle) {
   LayoutPrefs prefs = store_.layout_prefs();
+  // The docked toolbar is the way back when the window-local shortcut hid
+  // the sidebar. Restore that sidebar before changing Compact mode.
+  if (toggle == SidebarToggle::kCompact &&
+      store_.ui().sidebar_visibility == false &&
+      TabLayoutOf(prefs.flags) == TabLayout::kVertical &&
+      BrowserLayoutOf(prefs.flags) != ToolbarLayout::kSingle) {
+    (void)ToggleSidebar();
+    return;
+  }
   if (toggle == SidebarToggle::kCompact)
     prefs = EditLayout(prefs, {LayoutOption::kCompactMode,
                                !prefs.flags.Has(LayoutFlag::kCompactMode)});
@@ -944,6 +1004,11 @@ void Shell::OnWindowTransparencyChanged(bool enabled) {
   ScheduleRender();
 }
 
+void Shell::OnSystemAccentChanged(Color color) {
+  store_.SetSystemAccent(color);
+  ScheduleRender();
+}
+
 void Shell::OnNativeTitleBarChanged(const NativeTitleBarMetrics& metrics) {
   if (store_.ui().native_titlebar == metrics)
     return;
@@ -986,11 +1051,12 @@ ShellLayout Shell::CurrentLayout() const {
       TabLayoutOf(prefs.flags) == TabLayout::kVertical)
     prefs.flags = WithSidebarMode(prefs.flags, SidebarMode::kCollapsed);
   const bool horizontal = TabLayoutOf(prefs.flags) != TabLayout::kVertical;
+  const auto& address = store_.ui().command_bar;
   const bool toolbar_revealed =
-      horizontal
-          ? store_.window().flags.Has(WindowFlag::kActive) &&
-                (store_.ui().toolbar_revealed || store_.ui().command_bar.open)
-          : store_.ui().toolbar_revealed;
+      horizontal ? store_.window().flags.Has(WindowFlag::kActive) &&
+                       (store_.ui().toolbar_revealed ||
+                        (address.open && !address.automatic_focus))
+                 : store_.ui().toolbar_revealed;
   auto layout = ComputeLayout(
       store_.window(), prefs, store_.ui().sidebar_revealed, toolbar_revealed,
       design::kTokens, store_.ui().native_titlebar, tab_count,
@@ -1018,8 +1084,9 @@ ShellLayout Shell::CurrentLayout() const {
       browser_.SupportsContentRadii() && !store_.SplitForTab(tab) &&
       (!store_.multi_page() ||
        store_.multi_page()->glance.phase == GlancePhase::kClosed)) {
-    JoinToolbarToPage(layout, PageFrameMargin(store_.window().client,
-                                              prefs.flags, design::kTokens));
+    const auto client = store_.window().client;
+    JoinToolbarToPage(layout, client,
+                      PageFrameMargin(client, prefs.flags, design::kTokens));
   }
   return layout;
 }

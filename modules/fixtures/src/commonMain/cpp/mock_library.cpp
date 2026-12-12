@@ -151,6 +151,17 @@ void MockBrowser::InitLibrary() {
           std::ranges::find(downloads, id, &LibraryFixture::Download::id);
       if (it == downloads.end())
         return;
+      if (command == KR_DOWNLOAD_REMOVE) {
+        if (it->state != KR_DOWNLOAD_CANCELLED &&
+            it->state != KR_DOWNLOAD_FAILED)
+          return;
+        downloads.erase(it);
+        if (mock.attached_ &&
+            KR_HAS_SLOT(&mock.ui_, KrShellUI, remove_download) &&
+            mock.ui_.remove_download)
+          (void)mock.ui_.remove_download(mock.ui_.self, id);
+        return;
+      }
       if (command == KR_DOWNLOAD_CANCEL &&
           it->state == KR_DOWNLOAD_IN_PROGRESS) {
         it->state = KR_DOWNLOAD_CANCELLED;

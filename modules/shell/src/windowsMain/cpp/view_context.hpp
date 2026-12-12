@@ -67,6 +67,9 @@ struct ViewContext {
   std::move_only_function<bool(const xaml::FrameworkElement&)>
       owns_download_drag;
   std::move_only_function<void(std::string_view)> retry_interface_font;
+  // Advances on presses, key downs, focus changes and activation, so deferred
+  // work can yield to newer input.
+  std::move_only_function<std::uint64_t()> input_generation;
   // The pressed row unregisters on release, capture loss and teardown.
   DownloadEntry* download_press = nullptr;
 };

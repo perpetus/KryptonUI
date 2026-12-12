@@ -111,7 +111,8 @@ class OnboardingMoments {
   // Privacy reuses the settings rows over the onboarding records.
   std::unique_ptr<PrivacySettings> privacy_;
   // Default browser.
-  controls::TextBlock default_glyph_{nullptr}, default_status_{nullptr};
+  controls::PathIcon default_glyph_{nullptr};
+  controls::TextBlock default_status_{nullptr};
   // Ready.
   controls::StackPanel summary_{nullptr};
   std::vector<controls::TextBlock> summary_lines_;

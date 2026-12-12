@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "icon_view.hpp"
 #include "view_context.hpp"
@@ -14,24 +15,11 @@
 namespace kr::win {
 namespace shapes = xaml::Shapes;
 
-// Segoe Fluent glyphs for Library controls.
-namespace library_glyphs {
-inline constexpr std::wstring_view kRouting = L"\uE8AB";
-inline constexpr std::wstring_view kMedia = L"";      // Photo2
-inline constexpr std::wstring_view kDownloads = L"";  // Download
-inline constexpr std::wstring_view kBoosts = L"";     // Brush
-inline constexpr std::wstring_view kSpaces = L"";     // Copy
-inline constexpr std::wstring_view kHistory = L"";    // History
-inline constexpr std::wstring_view kFolder = L"";     // FolderOpen
-inline constexpr std::wstring_view kFile = L"";       // Document
-inline constexpr std::wstring_view kPictureInPicture = L"";
-}  // namespace library_glyphs
-
 // Whether a routed event's source lies inside `ancestor`.
 [[nodiscard]] bool IsWithin(const IInspectable& source,
                             const xaml::UIElement& ancestor);
 
-[[nodiscard]] std::wstring_view LibrarySectionGlyph(
+[[nodiscard]] design::icon_packs::IconRole LibrarySectionIcon(
     LibrarySection section) noexcept;
 
 // A path icon that can switch between two shapes, e.g. play and pause.
@@ -87,6 +75,8 @@ class DownloadEntry {
   void SetActionSpaceReserved(bool reserved);
   void SetText(UiTextView text);
   void CancelPress();
+  void Reset();
+  void RefreshHover();
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
   [[nodiscard]] DownloadId id() const noexcept { return id_; }
 
@@ -117,8 +107,9 @@ class DownloadEntry {
   controls::TextBlock title_, subtitle_;
   std::unique_ptr<NativeButton> action_;
   DownloadId id_;
-  bool can_cancel_ = false, can_show_ = false, can_open_ = false,
-       hovered_ = false;
+  std::optional<DownloadCommand> command_;
+  bool can_open_ = false, hovered_ = false;
+  std::uint64_t action_generation_ = 1, pressed_action_generation_ = 0;
   DownloadId pressed_, released_;
   std::uint32_t pressed_pointer_ = 0;
   xaml::Input::Pointer drag_pointer_{nullptr};
@@ -134,7 +125,7 @@ class DownloadEntry {
   xaml::Input::PointerEventHandler pressed_event_{nullptr}, moved_{nullptr},
       released_event_{nullptr}, canceled_{nullptr}, capture_lost_{nullptr};
   bool compact_ = false;
-  winrt::hstring cancel_text_, show_text_;
+  winrt::hstring cancel_text_, show_text_, remove_text_;
   xaml::UIElement::PointerEntered_revoker entered_;
   xaml::UIElement::PointerExited_revoker exited_;
   xaml::FrameworkElement::Unloaded_revoker unloaded_;

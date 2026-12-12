@@ -17,8 +17,6 @@ using xaml::Thickness;
 using xaml::Visibility;
 namespace {
 // Segoe Fluent Icons: ChevronDown and ChevronRight.
-constexpr std::wstring_view kExpandedGlyph = L"";
-constexpr std::wstring_view kCollapsedGlyph = L"";
 }  // namespace
 
 void TabList::UpdateFolderRow(FolderRecord& record) {
@@ -83,9 +81,10 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
     row.title.FontSize(kTokens.type.size);
     row.title.Foreground(context_.brushes.chrome_text);
     row.title.Visibility(Visibility::Visible);
-    row.status.Text(
-        winrt::hstring(value->collapsed ? kCollapsedGlyph : kExpandedGlyph));
-    row.status.FontSize(h.folder_chevron_size);
+    context_.icons.SetPathRole(
+        row.status,
+        value->collapsed ? IconRole::kChevronRight : IconRole::kChevronDown,
+        h.folder_chevron_size, value->collapsed);
     row.status.Margin(Thickness{h.chevron_gap, 0, 0, 0});
     row.status.Visibility(Visibility::Visible);
     SetToolTip(row.background, row.data.native_title);
@@ -95,8 +94,6 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
     SizeHorizontalRow(row);
     return;
   }
-  if (row.status.FontSize() != kTokens.spacing.icon_size)
-    row.status.FontSize(kTokens.spacing.icon_size);
   if (row.status.Margin() != Thickness{})
     row.status.Margin(Thickness{});
   const auto& spacing = kTokens.spacing;
@@ -134,7 +131,9 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   row.title.Foreground(context_.brushes.chrome_text);
   row.title.Visibility(icon_only_ ? Visibility::Collapsed
                                   : Visibility::Visible);
-  row.status.Text(feedback.warning ? L"\uE7BA" : L"");
+  if (feedback.warning)
+    context_.icons.SetPathRole(row.status, IconRole::kWarning,
+                               kTokens.spacing.icon_size);
   row.status.Visibility(feedback.warning && !icon_only_
                             ? Visibility::Visible
                             : Visibility::Collapsed);
@@ -304,7 +303,7 @@ void TabList::ShowFolderMenu(TabRow& row) {
   live.IsEnabled(folder->live_supported);
   move.Text(label_for(UiText::kMoveFolderMenu));
   if (const auto icon = FolderMenuIcon(UiText::kMoveFolderMenu))
-    move.Icon(MakeMenuPathIcon(*icon));
+    move.Icon(MakeMenuPathIcon(context_.icons, *icon));
   bool grouped = false;
   for (const auto& action : PresentFolderMenu(*folder)) {
     if (action.section != FolderMenuSection::kMain && !grouped) {
@@ -325,13 +324,13 @@ void TabList::ShowFolderMenu(TabRow& row) {
       if (action.live_provider)
         item.Icon(LiveFolderMenuIcon(*action.live_provider));
       else if (const auto icon = FolderMenuIcon(action.label))
-        item.Icon(MakeMenuPathIcon(*icon));
+        item.Icon(MakeMenuPathIcon(context_.icons, *icon));
       continue;
     }
     controls::MenuFlyoutSubItem workspaces;
     workspaces.Text(text);
     if (const auto icon = FolderMenuIcon(action.label))
-      workspaces.Icon(MakeMenuPathIcon(*icon));
+      workspaces.Icon(MakeMenuPathIcon(context_.icons, *icon));
     for (const auto& [id, name] : folder_workspaces_) {
       controls::MenuFlyoutItem item;
       item.Text(name);

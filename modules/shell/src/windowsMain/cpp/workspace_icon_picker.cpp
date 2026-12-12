@@ -2,6 +2,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 
+#include "icon_view.hpp"
 #include "krypton/ui/model/workspace_symbols.hpp"
 
 namespace kr::win {
@@ -16,7 +17,7 @@ WorkspaceIconPicker::WorkspaceIconPicker(ViewContext& context, bool allow_empty)
   AddColumn(face, 0, xaml::GridUnitType::Auto);
   preview_glyph_ = Glyph(L"", t.icon_size);
   face.Children().Append(preview_glyph_);
-  auto arrow = Glyph(L"\uE70D", t.chevron_size);
+  auto arrow = context_.icons.Path(IconRole::kChevronDown, t.chevron_size);
   controls::Grid::SetColumn(arrow, 1);
   face.Children().Append(arrow);
   preview_.Content(face);

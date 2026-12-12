@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/theme_editor.hpp"
 #include "native_input.hpp"
@@ -27,13 +28,12 @@ ThemeEditor::~ThemeEditor() {
   Close();
 }
 
-std::unique_ptr<NativeButton> ThemeEditor::Button(
-    const design::icons::Icon& icon,
-    ThemeEdit edit) {
-  auto result = SourceButton(context_.brushes, icon, L"", [this, edit] {
-    context_.delegate.OnThemeEdited(edit);
-  });
+std::unique_ptr<NativeButton> ThemeEditor::Button(IconRole icon,
+                                                  ThemeEdit edit) {
   const auto& t = kTokens.theme_editor;
+  auto result = PackButton(
+      context_.icons, context_.brushes, icon, L"",
+      [this, edit] { context_.delegate.OnThemeEdited(edit); }, t.icon_size);
   result->control.Width(t.button_size);
   result->control.Height(t.button_size);
   result->control.Margin(UniformThickness(0));
@@ -43,12 +43,7 @@ std::unique_ptr<NativeButton> ThemeEditor::Button(
   result->control.Resources().Insert(
       winrt::box_value(L"ButtonBackgroundPressed"),
       context_.brushes.editor_selection);
-  const auto view = result->control.Content().as<controls::Viewbox>();
-  view.Width(t.icon_size);
-  view.Height(t.icon_size);
-  const auto canvas = view.Child().as<controls::Canvas>();
-  for (const auto& child : canvas.Children())
-    child.as<xaml::Shapes::Path>().Fill(context_.brushes.editor_foreground);
+  result->icon->SetBrush(context_.brushes.editor_foreground);
   return result;
 }
 
@@ -89,11 +84,11 @@ void ThemeEditor::Build() {
   schemes_.HorizontalAlignment(xaml::HorizontalAlignment::Center);
   schemes_.VerticalAlignment(xaml::VerticalAlignment::Top);
   schemes_.Margin({0, t.scheme_top, 0, 0});
-  const std::array icons{&design::icons::kSparkles, &design::icons::kFaceSun,
-                         &design::icons::kMoonStars};
+  const std::array icons{IconRole::kSparkles, IconRole::kSun,
+                         IconRole::kWeatherMoon};
   for (std::size_t i = 0; i < scheme_buttons_.size(); ++i) {
     scheme_buttons_[i] =
-        Button(*icons[i], {.kind = ThemeEditKind::kScheme, .index = i});
+        Button(icons[i], {.kind = ThemeEditKind::kScheme, .index = i});
     schemes_.Children().Append(scheme_buttons_[i]->control);
   }
   board_.Children().Append(schemes_);
@@ -103,17 +98,18 @@ void ThemeEditor::Build() {
   actions_.HorizontalAlignment(xaml::HorizontalAlignment::Center);
   actions_.VerticalAlignment(xaml::VerticalAlignment::Bottom);
   actions_.Margin({0, 0, 0, t.action_bottom});
-  add_ = Button(design::icons::kAdd, {.kind = ThemeEditKind::kAddPoint});
-  remove_ = IconButton(context_.brushes, glyphs::kMinimize, L"", [this] {
-    context_.delegate.OnThemeEdited({.kind = ThemeEditKind::kRemovePoint});
-  });
+  add_ = Button(IconRole::kAdd, {.kind = ThemeEditKind::kAddPoint});
+  remove_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kRemove, L"",
+      [this] {
+        context_.delegate.OnThemeEdited({.kind = ThemeEditKind::kRemovePoint});
+      },
+      t.icon_size);
   remove_->control.Width(t.button_size);
   remove_->control.Height(t.button_size);
   remove_->control.Margin(UniformThickness(0));
-  remove_->glyph.Foreground(context_.brushes.editor_foreground);
-  remove_->glyph.FontSize(t.icon_size);
-  harmony_ =
-      Button(design::icons::kAlgorithm, {.kind = ThemeEditKind::kCycleHarmony});
+  remove_->icon->SetBrush(context_.brushes.editor_foreground);
+  harmony_ = Button(IconRole::kOptions, {.kind = ThemeEditKind::kCycleHarmony});
   for (const auto* button : {add_.get(), remove_.get(), harmony_.get()})
     actions_.Children().Append(button->control);
   board_.Children().Append(actions_);
@@ -122,18 +118,23 @@ void ThemeEditor::Build() {
   AddColumn(page, 0, xaml::GridUnitType::Auto);
   AddColumn(page, 1, xaml::GridUnitType::Star);
   AddColumn(page, 0, xaml::GridUnitType::Auto);
-  previous_ = IconButton(context_.brushes, glyphs::kChevronLeft, L"", [this] {
-    context_.delegate.OnThemeEdited({.kind = ThemeEditKind::kPreviousPage});
-  });
-  next_ = IconButton(context_.brushes, glyphs::kChevronRight, L"", [this] {
-    context_.delegate.OnThemeEdited({.kind = ThemeEditKind::kNextPage});
-  });
+  previous_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kChevronLeft, L"",
+      [this] {
+        context_.delegate.OnThemeEdited({.kind = ThemeEditKind::kPreviousPage});
+      },
+      t.icon_size);
+  next_ = PackButton(
+      context_.icons, context_.brushes, IconRole::kChevronRight, L"",
+      [this] {
+        context_.delegate.OnThemeEdited({.kind = ThemeEditKind::kNextPage});
+      },
+      t.icon_size);
   for (auto* button : {previous_.get(), next_.get()}) {
     button->control.Width(t.page_button_size);
     button->control.Height(t.page_button_size);
     button->control.Margin(UniformThickness(0));
-    button->glyph.FontSize(t.icon_size);
-    button->glyph.Foreground(context_.brushes.editor_foreground);
+    button->icon->SetBrush(context_.brushes.editor_foreground);
     const auto resources = button->control.Resources();
     for (const auto* key :
          {L"ButtonBackground", L"ButtonBackgroundPointerOver",
@@ -283,10 +284,10 @@ void ThemeEditor::SetText(UiTextView text) {
   SetButtonText(*harmony_, NativeText(UiText::kThemeHarmony, text));
   SetButtonText(*previous_, NativeText(UiText::kThemePrevious, text));
   SetButtonText(*next_, NativeText(UiText::kThemeNext, text));
-  previous_->glyph.Text(winrt::hstring(
-      text.right_to_left ? glyphs::kChevronRight : glyphs::kChevronLeft));
-  next_->glyph.Text(winrt::hstring(text.right_to_left ? glyphs::kChevronLeft
-                                                      : glyphs::kChevronRight));
+  previous_->icon->SetRole(text.right_to_left ? IconRole::kChevronRight
+                                              : IconRole::kChevronLeft);
+  next_->icon->SetRole(text.right_to_left ? IconRole::kChevronLeft
+                                          : IconRole::kChevronRight);
   for (auto& swatch : swatches_)
     SetButtonText(*swatch.button, NativeText(UiText::kThemePreset, text));
   text_ready_ = true;

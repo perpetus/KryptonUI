@@ -1,35 +1,39 @@
 #pragma once
 #include <string_view>
 
+#include "krypton/ui/design/icon_roles.generated.hpp"
 #include "krypton/ui/model/browser_tools.hpp"
 namespace kr::win {
-[[nodiscard]] constexpr std::wstring_view PermissionIcon(
+[[nodiscard]] constexpr design::icon_packs::IconRole PermissionIconRole(
     PermissionKind kind) noexcept {
+  using Role = design::icon_packs::IconRole;
   switch (kind) {
     case PermissionKind::kLocation:
-      return L"\uE707";
+      return Role::kLocation;
     case PermissionKind::kCamera:
-      return L"\uE722";
+      return Role::kCamera;
     case PermissionKind::kMicrophone:
-      return L"\uE720";
+      return Role::kMicrophone;
     case PermissionKind::kNotifications:
-      return L"\uEA8F";
+      return Role::kNotifications;
     case PermissionKind::kClipboard:
-      return L"\uE77F";
+      return Role::kClipboardPaste;
     case PermissionKind::kSound:
-      return L"\uE767";
+      return Role::kSpeaker;
     case PermissionKind::kUsb:
-      return L"\uE88E";
+      return Role::kUsb;
     case PermissionKind::kBluetooth:
-      return L"\uE702";
+      return Role::kBluetooth;
     default:
-      return L"\uE713";
+      return Role::kSettings;
   }
 }
-[[nodiscard]] constexpr std::wstring_view TaskIcon(
+
+[[nodiscard]] constexpr design::icon_packs::IconRole TaskIconRole(
     TaskCategory category) noexcept {
-  return category == TaskCategory::kExtension ? L"\uEA86"
-         : category == TaskCategory::kBrowser ? L"\uE774"
-                                              : L"\uE7C3";
+  using Role = design::icon_packs::IconRole;
+  return category == TaskCategory::kExtension ? Role::kPlugPuzzle
+         : category == TaskCategory::kBrowser ? Role::kWindowTop
+                                              : Role::kTab;
 }
 }  // namespace kr::win

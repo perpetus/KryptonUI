@@ -43,6 +43,9 @@ struct ShellLayout {
   float sidebar_width = 0;  // effective width after clamping
   bool sidebar_icon_only = false;
   bool narrow_sidebar_rail = false;
+  // Leading toolbar slot: holds the left toggle or aligns navigation to the
+  // page.
+  float toolbar_sidebar_slot_width = 0;
 
   float sidebar_tabs_outset = 0;
   float sidebar_page_row_inset = -1;
@@ -57,6 +60,10 @@ struct ShellLayout {
   bool toolbar_overlays = false;
   ToolbarLayout toolbar_layout = ToolbarLayout::kMultiple;
   CompactMode compact_mode = CompactMode::kOff;
+  [[nodiscard]] bool vertical_top_toolbar() const noexcept {
+    return !quick && tabs == TabLayout::kVertical &&
+           toolbar_layout != ToolbarLayout::kSingle;
+  }
   [[nodiscard]] bool horizontal_compact() const noexcept {
     return tabs != TabLayout::kVertical &&
            compact_mode == CompactMode::kHideToolbar;
@@ -154,7 +161,9 @@ inline constexpr float kMinCardWidth =
     const design::Tokens& tokens = design::kTokens);
 
 // Places the toolbar inside the outer frame and joins it to the page card.
-void JoinToolbarToPage(ShellLayout& layout, float frame_margin) noexcept;
+void JoinToolbarToPage(ShellLayout& layout,
+                       Rect client,
+                       float frame_margin) noexcept;
 
 // Docks the Agent panel beside the page. The card keeps its minimum width; a
 // window too narrow for both leaves the layout unchanged and returns false.

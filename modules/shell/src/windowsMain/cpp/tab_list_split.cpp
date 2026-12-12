@@ -67,10 +67,8 @@ std::unique_ptr<SplitPaneChrome> TabList::MakeSplitPane(TabRow& row, TabId id) {
   pane->icon.VerticalAlignment(xaml::VerticalAlignment::Center);
   pane->image = controls::Image();
   pane->image.Stretch(media::Stretch::Uniform);
-  pane->glyph = Label(L"", kTokens.spacing.icon_size);
-  pane->glyph.FontFamily(
-      media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
-  pane->glyph.IsTextScaleFactorEnabled(false);
+  pane->glyph =
+      context_.icons.Path(IconRole::kGlobe, kTokens.spacing.icon_size);
   pane->glyph.HorizontalAlignment(xaml::HorizontalAlignment::Center);
   pane->icon.Children().Append(pane->image);
   pane->icon.Children().Append(pane->glyph);
@@ -205,8 +203,9 @@ void TabList::UpdateSplitPaneLayout(const TabRow& row, SplitPaneChrome& pane) {
            : kTokens.spacing.icon_size;
   if (pane.icon.Width() != icon_width)
     pane.icon.Width(icon_width);
-  if (pane.glyph.FontSize() != std::max(1.0, icon_width))
-    pane.glyph.FontSize(std::max(1.0, icon_width));
+  if (pane.glyph.Width() != std::max(1.0, icon_width))
+    context_.icons.SetPathRole(pane.glyph, IconRole::kGlobe,
+                               std::max(1.0, icon_width));
 }
 
 void TabList::PaintSplitRow(TabRow& row, bool animate) {

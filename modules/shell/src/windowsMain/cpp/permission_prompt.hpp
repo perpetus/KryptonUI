@@ -30,7 +30,8 @@ class PermissionPromptView {
   controls::StackPanel requests_, actions_;
   controls::StackPanel embedding_section_;
   std::vector<controls::Grid> request_rows_;
-  std::vector<controls::TextBlock> request_icons_, request_labels_;
+  std::vector<controls::PathIcon> request_icons_;
+  std::vector<controls::TextBlock> request_labels_;
   std::unique_ptr<NativeButton> allow_once_, allow_always_, block_, close_;
   std::uint64_t request_ = 0, revision_ = ~std::uint64_t{0};
   Rect anchor_, client_;
