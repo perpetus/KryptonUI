@@ -4046,14 +4046,27 @@ class WinUIShellView final : public ShellView {
       ClipCaption(window, island, scale, width, height, toolbar_caption_region_,
                   false, flares);
     std::move_only_function<void()> complete;
-    if (!hosted_ && sync_captions && !caption_reveal_ready_)
-      complete = [this, weak = std::weak_ptr<int>(lifetime_)] {
-        if (weak.expired() || !presented_ || fullscreen_ ||
-            !layout_.caption_visible ||
-            (!caption_bar_ && !layout_.horizontal_compact()))
+    const bool reveal_captions =
+        !hosted_ && sync_captions && !caption_reveal_ready_;
+    if (showing || reveal_captions)
+      complete = [this, weak = std::weak_ptr<int>(lifetime_), index,
+                  reveal_captions] {
+        if (weak.expired())
           return;
-        SetNativeCaptionVisible(true);
-        caption_reveal_ready_ = titlebar_.CaptionVisible();
+        if (reveal_captions && presented_ && !fullscreen_ &&
+            layout_.caption_visible &&
+            (caption_bar_ || layout_.horizontal_compact())) {
+          SetNativeCaptionVisible(true);
+          caption_reveal_ready_ = titlebar_.CaptionVisible();
+        }
+        // The slide has ended where the controls stay. Measure them again,
+        // so caption gaps a publication during the slide missed come back
+        // without waiting for another layout change.
+        if (placed_chrome_[index]) {
+          anchors_dirty_ = true;
+          if (!rendering_)
+            PublishAnchors();
+        }
       };
     reveals_[index].Show(
         reveal_root, distance,
@@ -4144,17 +4157,21 @@ class WinUIShellView final : public ShellView {
     anchors_dirty_ = false;
     drag_exclusions_.clear();
     header_.AppendDragExclusions(drag_exclusions_, layout_);
-    // A floating header measured with no control in its row has not been laid
-    // out on screen. Keep the whole row out of the drag and grab regions, so a
-    // missed measurement can't turn its buttons into a grab bar.
-    if (const auto band = FloatingSidebarClientBand();
-        !band.empty() &&
-        std::ranges::none_of(drag_exclusions_, [&band](const Rect& control) {
-          return !control.empty() && control.x < band.right() &&
-                 band.x < control.right() && control.y < band.bottom() &&
-                 band.y < control.bottom();
-        }))
-      drag_exclusions_.push_back(band);
+    // Control rows fail closed: a row becomes caption only in the gaps its
+    // measured controls leave. A row measured with no control in it has not
+    // been laid out on screen, so the whole row stays client input, and a
+    // missed measurement can't turn its buttons, field or tabs into a grab
+    // bar.
+    const auto keep_client = [this](Rect row) {
+      if (!row.empty() &&
+          std::ranges::none_of(drag_exclusions_, [&row](const Rect& control) {
+            return !control.empty() && control.x < row.right() &&
+                   row.x < control.right() && control.y < row.bottom() &&
+                   row.y < control.bottom();
+          }))
+        drag_exclusions_.push_back(row);
+    };
+    keep_client(FloatingSidebarClientBand());
     anchors_.clear();
     header_.AppendAnchors(anchors_,
                           layout_.toolbar_layout == ToolbarLayout::kSingle
@@ -4187,6 +4204,9 @@ class WinUIShellView final : public ShellView {
     if (top_chrome_)
       top_chrome_->AppendDragExclusions(drag_exclusions_,
                                         layout_.toolbar_visible);
+    // Before the joined caption targets, which lie in the top row too.
+    for (const auto& row : TopControlRows())
+      keep_client(row);
     MeasureJoinedCaptionTargets();
     for (const auto& button : joined_caption_targets_)
       for (const auto& target : button)
