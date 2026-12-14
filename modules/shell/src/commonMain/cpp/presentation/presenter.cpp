@@ -195,12 +195,12 @@ const ShellViewModel& Presenter::Present(const Store& store,
                              ? layout.sidebar_visible
                              : layout.toolbar_visible;
     const auto behavior = SelectedSearchBarBehavior(store.appearance_prefs());
-    // An automatic new-tab editor stays out of the page until typing starts.
+    // Always floating floats every editor, a new tab's automatic one too.
+    // Floating on type keeps the editor attached until typing starts.
     vm_.command_bar.floating =
         address.launcher || !visible ||
-        (behavior != SearchBarBehavior::kNormal &&
-         (address.typed || (behavior == SearchBarBehavior::kAlwaysFloating &&
-                            !address.automatic_focus)));
+        behavior == SearchBarBehavior::kAlwaysFloating ||
+        (behavior == SearchBarBehavior::kFloatingOnType && address.typed);
   }
   PresentTabPreview(store);
   if (new_source || changed.HasAny(Dirty::kTabSwitcher | Dirty::kTabs |
