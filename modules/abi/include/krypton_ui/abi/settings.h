@@ -21,7 +21,8 @@ enum KrSettingsSection {
   KR_SETTINGS_CURRENT = 9, /* show_settings only: restore retained section */
   KR_SETTINGS_KEYBOARD_SHORTCUTS = 10,
   KR_SETTINGS_LINKS = 11,
-  KR_SETTINGS_BROWSER_ICON = 12
+  KR_SETTINGS_BROWSER_ICON = 12,
+  KR_SETTINGS_CONTAINERS = 13
 };
 
 /* Native settings: fixed semantic capabilities, never arbitrary pref names.
@@ -36,12 +37,14 @@ enum KrSettingsControl {
   KR_SETTINGS_ASK_DOWNLOAD,
   KR_SETTINGS_VERSION,
   KR_SETTINGS_SEARCH_ENGINE,
-  KR_SETTINGS_RELEASE_NOTES
+  KR_SETTINGS_RELEASE_NOTES,
+  KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
   KR_SETTING_ASK_DOWNLOAD,
-  KR_SETTING_RELEASE_NOTES = 2 /* 0 off, 1 on */
+  KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
+  KR_SETTING_ARCHIVE_INACTIVE_TABS = 3
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -82,6 +85,8 @@ typedef struct KrSettingsSnapshot {
   KrStr platform;                       /* OS and architecture display text */
   /* Optional. Whether Krypton opens its release notes once after an update. */
   bool show_release_notes;
+  /* 0 Never, 1 after 12 hours, 2 after 24 hours, 3 after 7 days, 4 after 30 days. */
+  uint32_t archive_inactive_tabs;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

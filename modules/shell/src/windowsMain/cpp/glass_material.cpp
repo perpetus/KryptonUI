@@ -24,6 +24,7 @@
 #include "glass_gpu.hpp"
 #include "krypton/ui/core/env.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -871,6 +872,7 @@ media::Brush GlassMaterials::For(const xaml::FrameworkElement& element,
                                  GlassRole role,
                                  const media::Brush& fallback,
                                  float radius) {
+  radius = static_cast<float>(ChromeRadius(element, radius));
   auto& i = *impl_;
   if (!GlassEligible(i.policy, role)) {
     i.DetachRim(element);

@@ -2,6 +2,7 @@
 
 #include <microsoft.ui.xaml.window.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Windows.System.h>
 
 #include <algorithm>
@@ -10,9 +11,14 @@
 
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "settings_containers.hpp"
 
 namespace kr::win {
+SettingsWindow::SettingsWindow(HWND owner, ViewContext& context)
+    : owner_(owner), context_(context) {}
+
 namespace {
 constexpr std::array kLinkOptions{LayoutOption::kQuickWindowGlobalShortcut,
                                   LayoutOption::kQuickWindowForExternalLinks,
@@ -22,6 +28,35 @@ constexpr std::array kLinkLabels{
     UiText::kSettingsQuickWindowGlobalShortcut, UiText::kSettingsQuickWindow,
     UiText::kSettingsGlanceShiftClick, UiText::kSettingsGlanceCrossSite};
 }  // namespace
+
+const xaml::DataTemplate& SettingsStyle::DropdownText() const {
+  if (!dropdown_text) {
+    // WinUI uses the item template for the selected value too. The faceplate
+    // constrains the text, while the popup can measure its natural width.
+    dropdown_text =
+        xaml::Markup::XamlReader::Load(
+            LR"(<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+              <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"/>
+            </DataTemplate>)")
+            .as<xaml::DataTemplate>();
+  }
+  return dropdown_text;
+}
+
+void SettingsStyle::Dropdown(const controls::ComboBox& control) const {
+  BindInterfaceFont(control, InterfaceFontDefault::kSettings);
+  control.Width(kTokens.settings.dropdown_width);
+  control.MaxDropDownHeight(kTokens.settings.dropdown_max_height);
+  control.HorizontalAlignment(xaml::HorizontalAlignment::Right);
+  control.ItemTemplate(DropdownText());
+}
+
+controls::ComboBoxItem SettingsStyle::DropdownItem() const {
+  controls::ComboBoxItem item;
+  item.ContentTemplate(DropdownText());
+  return item;
+}
 
 SettingsWindow::~SettingsWindow() {
   input_target_.Reset();
@@ -78,7 +113,7 @@ void SettingsWindow::Build() {
   navigation_.CompactModeThresholdWidth(kTokens.settings.compact_threshold);
   navigation_.IsTitleBarAutoPaddingEnabled(false);
   navigation_.IsPaneOpen(true);
-  navigation_.FontSize(kTokens.settings.body_size);
+  SetChromeFontSize(navigation_, kTokens.settings.body_size);
   root_ = controls::Grid();
   backdrop_.Root().Opacity(kTokens.settings.navigation_tint_opacity);
   root_.Children().Append(backdrop_.Root());
@@ -183,7 +218,7 @@ void SettingsWindow::Build() {
   for (const auto& section : SettingsSections()) {
     controls::NavigationViewItem item;
     item.MinHeight(kTokens.settings.navigation_item_height);
-    item.FontSize(kTokens.settings.body_size);
+    SetChromeFontSize(item, kTokens.settings.body_size);
     auto icon = context_.icons.Path(section.icon,
                                     kTokens.settings.navigation_icon_size);
     icon.Foreground(style_.text);
@@ -213,6 +248,8 @@ void SettingsWindow::Build() {
         }
         if (shortcuts_)
           shortcuts_->Cancel();
+        if (containers_)
+          containers_->CancelDrag();
         if (DialogOpen())
           return;
         // Opening and programmatic focus handoffs can also deactivate WinUI.
@@ -339,6 +376,7 @@ void SettingsWindow::SelectNavigationItem(
 
 bool SettingsWindow::DialogOpen() const {
   return (browser_ && browser_->DialogOpen()) ||
+         (containers_ && containers_->DialogOpen()) ||
          (local_models_ && local_models_->DialogOpen()) ||
          (privacy_ && privacy_->DialogOpen()) ||
          (agent_ && agent_->DialogOpen());
@@ -364,6 +402,8 @@ void SettingsWindow::Hide() {
   SavePosition();
   if (browser_)
     browser_->DismissDialog();
+  if (containers_)
+    containers_->Dismiss();
   if (local_models_)
     local_models_->DismissDialog();
   if (agent_)
@@ -547,7 +587,35 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
                                       : xaml::Visibility::Collapsed);
   }
   has_content |= shortcuts_visible;
+  const auto profile =
+      vm.containers ? vm.containers->primary_profile : ProfileId{};
+  const auto* catalog =
+      vm.containers ? vm.containers->Catalog(profile) : nullptr;
+  const bool show_containers =
+      vm.settings.state.section == SettingsSection::kContainers && catalog &&
+      catalog->available;
+  if (show_containers && !containers_) {
+    containers_ = std::make_unique<SettingsContainers>(context_, style_);
+    content_.Children().InsertAt(3, containers_->Root());
+  }
+  if (containers_) {
+    const bool revealing =
+        containers_->Root().Visibility() != xaml::Visibility::Visible;
+    if (!show_containers)
+      containers_->Dismiss();
+    containers_->Root().Visibility(show_containers
+                                       ? xaml::Visibility::Visible
+                                       : xaml::Visibility::Collapsed);
+    if (show_containers)
+      containers_->Render(profile, *catalog, vm.text,
+                          !vm.settings.appearance.flags.Has(
+                              AppearanceFlag::kHideDefaultContainerMarkers),
+                          vm.settings.state.appearance_editable,
+                          refresh_text || revealing);
+  }
+  has_content |= show_containers;
   RenderLinks(vm.settings, vm.text, refresh_text);
+  RenderAppearanceMotionLink(vm.settings, vm.text);
   const bool icons_visible =
       vm.settings.state.section == SettingsSection::kBrowserIcon &&
       vm.settings.state.appearance_editable &&
@@ -569,7 +637,8 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
   empty_.Visibility(has_content ? xaml::Visibility::Collapsed
                                 : xaml::Visibility::Visible);
   browser_->Render(vm.settings, vm.text, refresh_text,
-                   vm.changed.HasAny(Dirty::kSpaces | Dirty::kSettings));
+                   vm.changed.HasAny(Dirty::kSpaces | Dirty::kSettings |
+                                     Dirty::kContainers));
   const auto sections = SettingsSections();
   for (std::size_t index = 0; index < sections.size(); ++index) {
     const auto& section = sections[index];
@@ -657,6 +726,8 @@ void SettingsWindow::Render(const ShellViewModel& vm) {
       for (std::size_t i = 0; i < kLinkLabels.size(); ++i)
         if (kLinkLabels[i] == *focus_target_ && link_rows_[i].toggle)
           link_rows_[i].toggle.Focus(xaml::FocusState::Programmatic);
+    } else if (show_containers && containers_) {
+      containers_->Focus(*focus_target_);
     } else if (!browser_->Focus(*focus_target_) && appearance_ &&
                (general || vm.settings.appearance_visible)) {
       appearance_->Focus(*focus_target_);

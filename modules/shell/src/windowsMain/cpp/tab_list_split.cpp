@@ -106,7 +106,7 @@ std::unique_ptr<SplitPaneChrome> TabList::MakeSplitPane(TabRow& row, TabId id) {
 
   pane->selected = button.Click(winrt::auto_revoke, [this, id](auto&&, auto&&) {
     if (!IsDragging())
-      context_.delegate.OnSplitPaneActivated(id);
+      ActivateRow(id, true);
   });
   const auto weak = std::weak_ptr<int>(lifetime_);
   const auto hover = [this, weak](auto&&, auto&&) {
@@ -218,7 +218,7 @@ void TabList::PaintSplitRow(TabRow& row, bool animate) {
                     : media::Brush(context_.brushes.transparent);
   if (row.background.Background() == fill)
     return;
-  if (animate)
+  if (animate && !library_rows_)
     context_.motion.PrepareBackground(row.background,
                                       context_.brushes.high_contrast());
   else
@@ -260,6 +260,7 @@ void TabList::UpdateSplitRow(TabRow& row, bool animate) {
   if (!model) {
     if (row.split && row.split->count) {
       HideSplitRow(row);
+      SetContainerMarker(row);
       ApplyRowContent(row);
     }
     return;
@@ -351,6 +352,7 @@ void TabList::UpdateSplitRow(TabRow& row, bool animate) {
     if (pane.glyph.Foreground() != foreground)
       pane.glyph.Foreground(foreground);
     pane.close->icon->SetBrush(foreground);
+    SetSplitPaneContainerMarker(pane);
     UpdateSplitPaneLayout(row, pane);
   }
   for (const auto& pane : old) {
@@ -372,6 +374,7 @@ void TabList::UpdateSplitRow(TabRow& row, bool animate) {
       AddColumn(split.root, 1, xaml::GridUnitType::Star);
   }
   split.count = model->count;
+  SetContainerMarker(row);
 }
 
 }  // namespace kr::win

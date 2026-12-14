@@ -56,7 +56,8 @@ enum class Dirty : std::uint32_t {
   kTabSwitcher = 1u << 21,
   kAgent = 1u << 22,
   kPageColor = 1u << 23,
-  kAll = (1u << 24) - 1,
+  kContainers = 1u << 24,
+  kAll = (1u << 25) - 1,
 };
 template <>
 inline constexpr bool kIsFlagEnum<Dirty> = true;
@@ -246,7 +247,12 @@ class Store {
   void OpenCommandBar(std::string text,
                       bool select_all,
                       std::optional<std::uint64_t> automatic_focus = {});
-  void OpenWorkspaceEditor(Space value, bool can_remove, TabId icon_tab = {});
+  void OpenWorkspaceEditor(
+      Space value,
+      bool can_remove,
+      TabId icon_tab = {},
+      std::optional<SpaceCreationState> sidebar_creation = std::nullopt);
+  void SetSpaceCreationAccent(Color accent);
   void CloseWorkspaceEditor();
   void CloseCommandBar();
   // Returns the request id the caller should send to the host.
@@ -295,6 +301,9 @@ class Store {
   [[nodiscard]] const Space* FindSpace(SpaceId id) const;
   [[nodiscard]] std::span<const ProfileChoice> profile_choices() const {
     return profile_choices_;
+  }
+  [[nodiscard]] std::span<const SpaceProfile> space_profiles() const {
+    return space_profiles_;
   }
   [[nodiscard]] const SpaceProfile* FindSpaceProfile(SpaceId id) const;
   [[nodiscard]] const NavState& nav() const { return nav_; }
@@ -382,6 +391,7 @@ class Store {
   // Presents the unchanged tab list again, e.g. after a native drag that the
   // host did not apply.
   void InvalidateTabs() { MarkDirty(Dirty::kTabs); }
+  void InvalidateContainers() { MarkDirty(Dirty::kContainers); }
 
  private:
   void ForgetMultiPageTab(TabId id);

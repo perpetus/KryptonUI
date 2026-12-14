@@ -15,6 +15,11 @@ constexpr std::array kSections{
     SettingsSectionItem{SettingsSection::kWorkspaces,
                         UiText::kSettingsWorkspaces,
                         design::icon_packs::IconRole::kApps},
+    SettingsSectionItem{SettingsSection::kContainers,
+                        UiText::kSettingsContainers,
+                        design::icon_packs::IconRole::kArchive},
+    SettingsSectionItem{SettingsSection::kLinks, UiText::kSettingsLinks,
+                        design::icon_packs::IconRole::kLink},
     SettingsSectionItem{SettingsSection::kAppearance,
                         UiText::kSettingsAppearance,
                         design::icon_packs::IconRole::kColor},
@@ -25,8 +30,6 @@ constexpr std::array kSections{
                         design::icon_packs::IconRole::kPrivacy},
     SettingsSectionItem{SettingsSection::kSearch, UiText::kSettingsSearch,
                         design::icon_packs::IconRole::kSearch},
-    SettingsSectionItem{SettingsSection::kLinks, UiText::kSettingsLinks,
-                        design::icon_packs::IconRole::kLink},
     SettingsSectionItem{SettingsSection::kDownloads, UiText::kSettingsDownloads,
                         design::icon_packs::IconRole::kDownload},
     SettingsSectionItem{SettingsSection::kLanguages, UiText::kSettingsLanguages,
@@ -312,6 +315,13 @@ SearchBarBehavior SelectedSearchBarBehavior(
 Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
                                        AppearanceEdit edit) noexcept {
   switch (edit.option) {
+    case AppearanceOption::kCornerStyle:
+    case AppearanceOption::kRowHeight:
+    case AppearanceOption::kReduceMotion:
+    case AppearanceOption::kAnimationSpeed:
+    case AppearanceOption::kInterfaceFontSize:
+    case AppearanceOption::kChromeOpacity:
+      return EditAppearanceControls(prefs, edit);
     case AppearanceOption::kTwoToneIcons:
       if (edit.value > 1)
         return Fail(ErrorCode::kInvalidArgument,
@@ -324,6 +334,16 @@ Result<AppearancePrefs> EditAppearance(AppearancePrefs prefs,
                     "Invalid accent colour preference");
       prefs.flags.Set(AppearanceFlag::kWindowsAccent, edit.value != 0);
       break;
+    case AppearanceOption::kMenuDensity: {
+      if (edit.value > std::to_underlying(MenuDensity::kNormal))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid menu density");
+      const auto density = static_cast<MenuDensity>(edit.value);
+      prefs.flags.Set(AppearanceFlag::kMinimalMenus,
+                      density == MenuDensity::kMinimal);
+      prefs.flags.Set(AppearanceFlag::kNormalMenus,
+                      density == MenuDensity::kNormal);
+      break;
+    }
     case AppearanceOption::kShortcutSymbols:
       if (edit.value > 1)
         return Fail(ErrorCode::kInvalidArgument, "Invalid shortcut style");

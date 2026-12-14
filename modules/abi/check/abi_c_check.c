@@ -15,8 +15,7 @@ _Static_assert(offsetof(KrShellUI, upsert_folder) >
                "folder updates append to the UI table");
 _Static_assert(KR_DOWNLOAD_STARTED == 1u << 4,
                "download-start remains append-only");
-_Static_assert(KR_MENU_ITEM_MORE == 1u << 3,
-               "full-menu flag is append-only");
+_Static_assert(KR_MENU_ITEM_MORE == 1u << 3, "full-menu flag is append-only");
 _Static_assert(KR_SUGGESTION_SELECTED == 1u << 2,
                "selection flag remains append-only");
 _Static_assert(KR_ACTION_TRANSLATE == 7, "translation action is append-only");
@@ -221,6 +220,10 @@ _Static_assert(offsetof(KrAppearancePrefs, browser_icon) == 48,
                "browser icon follows the complete x64 window material record");
 _Static_assert(offsetof(KrAppearancePrefs, interface_font) == 56,
                "interface font follows the complete x64 appearance record");
+_Static_assert(offsetof(KrAppearancePrefs, corner_style) == 72,
+               "customization follows the interface font tail");
+_Static_assert(offsetof(KrAppearancePrefs, chrome_opacity) == 92,
+               "customization contains six consecutive 32-bit fields");
 _Static_assert(offsetof(KrWindowBackdrop, window_material_tint) == 120,
                "window tint follows the complete x64 backdrop record");
 _Static_assert(offsetof(KrAppearancePrefs, glass_mode) == 32,

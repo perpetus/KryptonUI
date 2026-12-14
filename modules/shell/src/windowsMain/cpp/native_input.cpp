@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "native_appearance.hpp"
+
 namespace kr::win {
 namespace {
 bool HasWindowClass(HWND window, std::wstring_view expected) noexcept {
@@ -202,6 +204,7 @@ Result<void> NativeInputTarget::Initialize(
   window_ = window;
   if (root_typography)
     root_typography(window, root);
+  NativeAppearance::RootAdded(window, root);
   return {};
 }
 

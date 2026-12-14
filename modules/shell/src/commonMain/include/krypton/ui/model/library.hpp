@@ -11,6 +11,7 @@
 #include "krypton/ui/core/flags.hpp"
 #include "krypton/ui/core/ids.hpp"
 #include "krypton/ui/core/result.hpp"
+#include "krypton/ui/model/library_history.hpp"
 
 // Downloads, sidebar media sessions and the Library panel share these
 // catalogs and presentation state.
@@ -50,6 +51,9 @@ struct Download {
   std::string file_name, status;
   ImageId icon;
   std::string file_path;
+  DownloadFileGroup file_group = DownloadFileGroup::kOther;
+  std::int64_t time_ms = 0;
+  std::string source_host;
 
   [[nodiscard]] bool CanRemove() const noexcept {
     return state == DownloadState::kCancelled ||
@@ -134,7 +138,13 @@ enum class LibraryCommand : std::uint32_t {
   kEnable,
   kToggle,
   kRemove,
-  kCreate
+  kCreate,
+  kMoreFromSite,
+  kForgetSite,
+  kClearDownloads,
+  kEditBoost,
+  kCopyBoost,
+  kOpenBackground
 };
 
 struct LibraryItem {
@@ -143,6 +153,14 @@ struct LibraryItem {
   Flags<LibraryItemFlag> flags;
   std::string title, subtitle, group;
   ImageId image;
+  std::int64_t time_ms = 0;
+  std::string site, folder_key, folder_name;
+};
+struct LibraryConfirmation {
+  std::uint64_t serial = 0, history_generation = 0;
+  LibrarySection section = LibrarySection::kHistory;
+  LibraryItemId item;
+  LibraryCommand command = LibraryCommand::kRemove;
 };
 
 enum class RoutingMatch : std::uint32_t { kDomain, kContains, kExact, kRegex };
@@ -201,7 +219,14 @@ struct LibraryState {
   bool open = false;
   LibrarySection section = LibrarySection::kHistory;
   std::uint64_t revision = 0;
-  std::string routing_query;
+  std::array<std::string, kLibrarySectionCount> queries;
+  LibraryCapabilities capabilities;
+  LibraryHistoryState history;
+  std::array<LibraryWhen, kLibrarySectionCount> when{};
+  std::optional<DownloadFileGroup> download_group;
+  std::string media_folder;
+  std::optional<LibraryConfirmation> confirmation;
+  std::uint64_t confirmation_serial = 0;
   RoutingEditorState routing_editor;
   std::uint64_t download_start_serial = 0;
 

@@ -1,0 +1,15 @@
+{
+  "containers": {
+    "markerEdgeWidth": 3,
+    "markerTopHeight": 2,
+    "markerTopInsetRatio": 0.5,
+    "markerTopRadius": 1,
+    "rowGap": 8,
+    "swatchSize": 30,
+    "swatchRadius": 6,
+    "glyphSize": 16,
+    "darkSwatchInk": "#000000",
+    "lightSwatchInk": "#ffffff",
+    "palette": ["#37adff", "#00c79a", "#51cd00", "#ffcb00", "#ff9f00", "#ff613d", "#ff4bda", "#af51f5"]
+  }
+}

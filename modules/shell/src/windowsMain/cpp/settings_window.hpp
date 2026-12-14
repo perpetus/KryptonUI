@@ -19,10 +19,10 @@
 #include "window_app_icon.hpp"
 
 namespace kr::win {
+class SettingsContainers;
 class SettingsWindow {
  public:
-  SettingsWindow(HWND owner, ViewContext& context)
-      : owner_(owner), context_(context) {}
+  SettingsWindow(HWND owner, ViewContext& context);
   ~SettingsWindow();
   SettingsWindow(const SettingsWindow&) = delete;
   SettingsWindow& operator=(const SettingsWindow&) = delete;
@@ -66,7 +66,7 @@ class SettingsWindow {
   winrt::hstring no_results_;
   std::optional<UiText> focus_target_;
   static constexpr auto kSectionSlots =
-      std::to_underlying(SettingsSection::kBrowserIcon) + 1;
+      std::to_underlying(SettingsSection::kContainers) + 1;
   std::array<double, kSectionSlots> offsets_{};
   std::array<winrt::weak_ref<xaml::UIElement>, kSectionSlots> focus_{};
   controls::AutoSuggestBox::TextChanged_revoker searched_;
@@ -86,6 +86,10 @@ class SettingsWindow {
   controls::Grid root_{nullptr}, title_bar_{nullptr};
   controls::ScrollViewer scroll_{nullptr};
   controls::StackPanel content_{nullptr};
+  controls::HyperlinkButton appearance_motion_link_{nullptr};
+  controls::Button::Click_revoker appearance_motion_link_clicked_;
+  void RenderAppearanceMotionLink(const ShellViewModel::SettingsVm& vm,
+                                  UiTextView text);
   controls::TextBlock title_{nullptr};
   void RenderLinks(const ShellViewModel::SettingsVm& vm,
                    const UiTextView& text,
@@ -100,6 +104,7 @@ class SettingsWindow {
   std::array<controls::TextBlock, 2> link_headings_{nullptr, nullptr};
   controls::TextBlock link_note_{nullptr};
   std::unique_ptr<AppearanceSettings> appearance_;
+  std::unique_ptr<SettingsContainers> containers_;
   std::unique_ptr<BrowserIconSettings> browser_icons_;
   std::unique_ptr<PrivacySettings> privacy_;
   std::unique_ptr<AgentSettings> agent_;

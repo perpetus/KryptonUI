@@ -6,24 +6,65 @@
 #include <string>
 
 #include "icon_view.hpp"
+#include "krypton/ui/design/tokens/context_menu.generated.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
+namespace {
+const auto& Metrics(MenuDensity density) noexcept {
+  return design::kMenuDensityTokens.levels[static_cast<std::size_t>(density)];
+}
+}  // namespace
+
 controls::PathIcon MakeMenuPathIcon(IconSet& icons, MenuIcon role) {
-  return icons.Path(role.role, kTokens.context_menu.icon_size, role.mirror,
-                    IconSurface::kMenu);
+  // The menu template's Viewbox scales the retained icon to the row's size.
+  return icons.Path(role.role, Metrics(MenuDensity::kCompact).icon_size,
+                    role.mirror, IconSurface::kMenu);
 }
 
-void SetMenuItemResources(const controls::Control& control) {
-  const auto& t = kTokens.context_menu;
-  control.Padding({t.row_padding_inline, t.row_padding_block,
-                   t.row_padding_inline, t.row_padding_block});
-  control.Margin(UniformThickness(t.row_margin));
+void SetMenuItemResources(const controls::Control& control,
+                          MenuDensity density) {
+  const auto& t = Metrics(density);
+  control.Padding({t.row_padding_inline, t.row_padding_top,
+                   t.row_padding_inline, t.row_padding_bottom});
+  control.Margin({t.row_margin_inline, t.row_margin_block, t.row_margin_inline,
+                  t.row_margin_block});
   control.MinHeight(t.row_min_height);
   BindInterfaceFont(control);
-  control.FontSize(t.font_size);
+  SetChromeFontSize(control, t.font_size);
 }
 
-xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
+void SetMenuSeparatorResources(const controls::MenuFlyoutSeparator& item,
+                               MenuDensity density) {
+  const auto& t = Metrics(density);
+  item.Padding({t.separator_padding_inline, t.separator_padding_block,
+                t.separator_padding_inline, t.separator_padding_block});
+}
+
+namespace {
+void SetMenuRowsDensity(const winrt::Windows::Foundation::Collections::IVector<
+                            controls::MenuFlyoutItemBase>& items,
+                        MenuDensity density) {
+  for (const auto& item : items) {
+    if (const auto separator = item.try_as<controls::MenuFlyoutSeparator>()) {
+      SetMenuSeparatorResources(separator, density);
+      continue;
+    }
+    SetMenuItemResources(item, density);
+    if (const auto submenu = item.try_as<controls::MenuFlyoutSubItem>())
+      SetMenuRowsDensity(submenu.Items(), density);
+  }
+}
+}  // namespace
+
+void SetNativeMenuDensity(const controls::MenuFlyout& menu,
+                          MenuDensity density) {
+  SetMenuRowsDensity(menu.Items(), density);
+}
+
+controls::ControlTemplate MenuItemTemplate(bool submenu,
+                                           bool checkable,
+                                           MenuDensity density) {
   std::wstring source =
       LR"(<ControlTemplate
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -110,7 +151,7 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
       <TextBlock x:Name="KeyboardAcceleratorTextBlock" Grid.Column="2"
         Text="{TemplateBinding KeyboardAcceleratorTextOverride}" Margin="$SHORTCUT_GAP"
         Foreground="{ThemeResource MenuFlyoutItemKeyboardAcceleratorTextForeground}"
-        FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE" FlowDirection="LeftToRight"
+        FontFamily="$SHORTCUT_FAMILY" FontSize="{TemplateBinding FontSize}" FlowDirection="LeftToRight"
         VerticalAlignment="Center" Visibility="Collapsed"
         AutomationProperties.AccessibilityView="Raw"/>)";
   } else {
@@ -119,7 +160,7 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
       <TextBlock x:Name="KeyboardAcceleratorTextBlock" Grid.Column="2"
         Text="{TemplateBinding Tag}" Margin="$SHORTCUT_GAP"
         Foreground="{ThemeResource MenuFlyoutItemKeyboardAcceleratorTextForeground}"
-        FontFamily="$SHORTCUT_FAMILY" FontSize="$SHORTCUT_SIZE" FlowDirection="LeftToRight"
+        FontFamily="$SHORTCUT_FAMILY" FontSize="{TemplateBinding FontSize}" FlowDirection="LeftToRight"
         VerticalAlignment="Center"
         AutomationProperties.AccessibilityView="Raw"/>)";
   }
@@ -149,21 +190,21 @@ xaml::Controls::ControlTemplate MenuItemTemplate(bool submenu, bool checkable) {
          offset += value.size())
       source.replace(offset, key.size(), value);
   };
-  const auto& t = kTokens.context_menu;
+  const auto& t = Metrics(density);
+  const auto& layout = kTokens.context_menu;
   const auto margin = [](double leading, double trailing = 0) {
     return std::to_wstring(leading) + L",0," + std::to_wstring(trailing) +
            L",0";
   };
   replace(L"$ICON_SIZE", std::to_wstring(t.icon_size));
   replace(L"$ICON_GAP", margin(t.icon_gap));
-  replace(L"$MARK_SIZE",
-          std::to_wstring(submenu ? t.submenu_arrow_size : t.icon_size));
-  replace(L"$MARK_GAP", margin(submenu ? t.submenu_arrow_gap : t.icon_gap));
+  replace(L"$MARK_SIZE", std::to_wstring(t.icon_size));
+  replace(L"$MARK_GAP",
+          margin(submenu ? layout.submenu_arrow_gap : t.icon_gap));
   replace(L"$SHORTCUT_GAP",
-          margin(t.shortcut_leading_gap, t.shortcut_trailing_gap));
+          margin(layout.shortcut_leading_gap, layout.shortcut_trailing_gap));
   replace(L"$SHORTCUT_FAMILY",
           winrt::to_hstring(kTokens.app_menu.shortcut_family));
-  replace(L"$SHORTCUT_SIZE", std::to_wstring(t.font_size));
   if (submenu) {
     constexpr std::wstring_view original = L"CheckGlyph";
     constexpr std::wstring_view native = L"SubItemChevron";

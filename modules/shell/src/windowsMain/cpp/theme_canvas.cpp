@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "krypton/ui/presentation/theme_editor.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 ThemeCanvas::ThemeCanvas(ViewContext& context) : context_(context) {
@@ -23,8 +24,8 @@ ThemeCanvas::ThemeCanvas(ViewContext& context) : context_(context) {
   root_.Content(board_);
   board_.Clip(clip_);
   board_.Background(context_.brushes.editor_board);
-  board_.CornerRadius(
-      UniformCorners(std::max(0.0f, t.radius - t.board_radius_inset)));
+  SetChromeCorners(
+      board_, UniformCorners(std::max(0.0f, t.radius - t.board_radius_inset)));
   pattern_.Stretch(media::Stretch::Fill);
   pattern_.IsHitTestVisible(false);
   board_.Children().Append(pattern_);

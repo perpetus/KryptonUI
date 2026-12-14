@@ -61,6 +61,21 @@ controls::PathIcon IconSet::Path(IconRole role,
   return icon;
 }
 
+controls::PathIcon IconSet::PreviewPath(IconPack pack,
+                                        IconRole role,
+                                        double size) {
+  controls::PathIcon icon;
+  icon.Width(size);
+  icon.Height(size);
+  icon.IsHitTestVisible(false);
+  icon.Foreground(brushes_.text);
+  NativePath path{
+      winrt::make_weak(icon), winrt::get_abi(icon), role, size, false,
+      IconSurface::kChrome};
+  PaintPath(icon, path, pack, false);
+  return icon;
+}
+
 void IconSet::SetPathRole(const controls::PathIcon& icon,
                           IconRole role,
                           double size,
@@ -90,11 +105,11 @@ void IconSet::SetPathRole(const controls::PathIcon& icon,
       path.accent = previous.accent;
       path.accent_shape = previous.accent_shape;
     }
-    PaintPath(icon, path);
+    PaintPath(icon, path, pack_);
     previous = std::move(path);
     return;
   }
-  PaintPath(icon, path);
+  PaintPath(icon, path, pack_);
   paths_.push_back(std::move(path));
   try {
     path_indices_.emplace(identity, paths_.size() - 1);
@@ -130,16 +145,20 @@ void IconSet::SetPathEnabled(const controls::PathIcon& icon, bool enabled) {
     path.accent.IsVisible(enabled && path.accent_current);
 }
 
-void IconSet::PaintPath(const controls::PathIcon& icon, NativePath& entry) {
+void IconSet::PaintPath(const controls::PathIcon& icon,
+                        NativePath& entry,
+                        IconPack pack,
+                        bool accent) {
   const auto role = entry.role;
-  const auto* source = &Lookup(pack_, role);
+  const auto* source = &Lookup(pack, role);
   if (entry.painted == source) {
-    PaintNativeAccent(icon, entry, false);
+    if (accent)
+      PaintNativeAccent(icon, entry, false);
     return;
   }
   std::wstring_view data = source->data;
   if (source->stroke > 0) {
-    auto& outline = outlines_[static_cast<std::size_t>(pack_)]
+    auto& outline = outlines_[static_cast<std::size_t>(pack)]
                              [static_cast<std::size_t>(role)];
     if (outline.empty()) {
       try {
@@ -171,7 +190,8 @@ void IconSet::PaintPath(const controls::PathIcon& icon, NativePath& entry) {
   }
   icon.Data(geometry);
   entry.painted = source;
-  PaintNativeAccent(icon, entry, true);
+  if (accent)
+    PaintNativeAccent(icon, entry, true);
 }
 
 void IconSet::PaintNativeAccent(const controls::PathIcon& icon,
@@ -275,7 +295,7 @@ void IconSet::Refresh() {
     if (const auto icon = paths_[index].icon.get()) {
       --remaining;
       try {
-        PaintPath(icon, paths_[index]);
+        PaintPath(icon, paths_[index], pack_);
       } catch (...) {
       }
     }
@@ -503,8 +523,7 @@ void IconView::Apply(bool animate) {
   const auto compositor =
       xaml::Hosting::ElementCompositionPreview::GetElementVisual(root_)
           .Compositor();
-  const auto duration =
-      std::chrono::milliseconds(static_cast<int>(kSwap.swap_ms));
+  const auto duration = Ms(set_.motion_.Duration(kSwap.swap_ms));
   const auto easing = compositor.CreateCubicBezierEasingFunction(
       {kSwap.bezier[0], kSwap.bezier[1]}, {kSwap.bezier[2], kSwap.bezier[3]});
   const auto center = winrt::Windows::Foundation::Numerics::float3{

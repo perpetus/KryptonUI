@@ -39,6 +39,7 @@ struct ShellLayout {
   bool sidebar_visibility_overridden = false;
   // Sidebar floats over the card (autohide reveal) instead of beside it.
   bool sidebar_overlays = false;
+  bool sidebar_creating_space = false;
   bool sidebar_on_right = false;
   float sidebar_width = 0;  // effective width after clamping
   bool sidebar_icon_only = false;
@@ -200,6 +201,7 @@ void PlaceAgentPage(ShellLayout& layout,
     std::size_t tab_count = 0,
     bool show_shadows = true,
     bool quick_address_only = false,
-    std::optional<bool> sidebar_visibility = std::nullopt);
+    std::optional<bool> sidebar_visibility = std::nullopt,
+    bool sidebar_creating_space = false);
 
 }  // namespace kr

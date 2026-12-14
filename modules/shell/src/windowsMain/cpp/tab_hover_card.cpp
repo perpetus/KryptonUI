@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "icon_view.hpp"
+#include "native_appearance.hpp"
 #include "tab_preview_surface.hpp"
 
 namespace kr::win {
@@ -182,7 +183,7 @@ void TabHoverCard::Build() {
   card_.Background(brushes.preview_background);
   card_.BorderBrush(brushes.preview_border);
   card_.BorderThickness(UniformThickness(tokens.border_width));
-  card_.CornerRadius(UniformCorners(tokens.radius));
+  SetChromeCorners(card_, UniformCorners(tokens.radius));
   Grid content;
   for (int row = 0; row < 3; ++row)
     AddRow(content, 0, xaml::GridUnitType::Auto);

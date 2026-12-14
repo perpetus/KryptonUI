@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "krypton/ui/layout/horizontal_layout.hpp"
+#include "krypton/ui/model/containers.hpp"
 #include "krypton/ui/presentation/presenter.hpp"
 namespace kr {
 bool SettingsAccentUsesDarkText(Color accent) noexcept {
@@ -28,6 +29,10 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsWorkspacesHelp, SettingsEntryKind::kWorkspaces},
       {SettingsSection::kWorkspaces, UiText::kSettingsWorkspaceSwipe,
        UiText::kSettingsWorkspaceSwipeHelp, SettingsEntryKind::kWorkspaceSwipe},
+      {SettingsSection::kContainers, UiText::kSettingsContainers,
+       UiText::kContainerDefaultMarkers, SettingsEntryKind::kContainers},
+      {SettingsSection::kContainers, UiText::kContainerDefaultMarkers,
+       UiText::kSettingsContainers, SettingsEntryKind::kContainers},
       {SettingsSection::kSearch, UiText::kSettingsDefaultSearch,
        UiText::kSettingsSearchHelp, SettingsEntryKind::kSearch},
       {SettingsSection::kDownloads, UiText::kSettingsDownloadLocation,
@@ -111,6 +116,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsWindowMaterialDetail, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsMenuMaterial,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kSettingsMenuDensity,
+       UiText::kSettingsMenuDensityDetail, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsShowShadows,
        UiText::kSettingsShowShadowsHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsIcons,
@@ -123,6 +130,16 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsInterfaceFont,
        UiText::kSettingsInterfaceFontDetail, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kAppearanceCorners,
+       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kAppearanceRowHeight,
+       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kAppearanceReduceMotion,
+       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kAppearanceAnimationSpeed,
+       UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kAppearanceOpacity,
+       UiText::kAppearanceOpacityDescription, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsHoverImages,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsHoverMemory,
@@ -143,6 +160,9 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsMenuHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kGeneral, UiText::kSettingsNewTabBehavior,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kGeneral, UiText::kArchiveInactiveTabs,
+       UiText::kArchiveInactiveTabsHelp,
+       SettingsEntryKind::kArchiveInactiveTabs},
       {SettingsSection::kGeneral, UiText::kMiddleClickPinned,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kAppearance, UiText::kSettingsMinimalAddress,
@@ -186,6 +206,8 @@ UiText SettingsDescription(SettingsSection section) noexcept {
       return UiText::kSettingsAppearanceHelp;
     case SettingsSection::kBrowserIcon:
       return UiText::kSettingsBrowserIconDetail;
+    case SettingsSection::kContainers:
+      return UiText::kContainerSettingsDescription;
     case SettingsSection::kPrivacy:
       return UiText::kSettingsPrivacyHelp;
     case SettingsSection::kSearch:
@@ -216,10 +238,13 @@ bool SettingsTextMatches(std::string_view text,
                        return fold(a) == fold(b);
                      }) != text.end();
 }
-void Presenter::PresentSettings(const Store& store) {
+void Presenter::PresentSettings(const Store& store,
+                                const ContainerState* containers) {
   settings_entries_.clear();
   const auto& settings = store.ui().settings;
   const auto& browser = store.browser_settings();
+  const auto* catalog =
+      containers ? containers->Catalog(containers->primary_profile) : nullptr;
   for (const auto& entry : SettingsEntries()) {
     bool visible = false;
     switch (entry.kind) {
@@ -286,6 +311,12 @@ void Presenter::PresentSettings(const Store& store) {
         break;
       case SettingsEntryKind::kPermissions:
         visible = settings.permissions_available;
+        break;
+      case SettingsEntryKind::kContainers:
+        visible = catalog && catalog->available;
+        break;
+      case SettingsEntryKind::kArchiveInactiveTabs:
+        visible = browser.Supports(SettingsControl::kArchiveInactiveTabs);
         break;
     }
     if (visible)

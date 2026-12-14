@@ -2,6 +2,7 @@
 #define KRYPTON_UI_ABI_HOST_H_
 
 #include "krypton_ui/abi/core/types.h"
+#include "krypton_ui/abi/library.h"
 #include "krypton_ui/abi/settings.h"
 
 #ifdef __cplusplus
@@ -23,6 +24,8 @@ struct KrShellMetrics;
 struct KrSpace;
 struct KrWindowBackdrop;
 struct KrWorkspaceTheme;
+
+struct KrContainerEdit;
 
 typedef struct KrBrowser {
   size_t struct_size;
@@ -313,6 +316,47 @@ typedef struct KrBrowser {
                                      uint32_t request_id,
                                      uint64_t generation,
                                      size_t index);
+  /* Request the current editable catalog. Reply via set_containers. */
+  KrResult (*request_containers)(void* self, KrProfileId profile);
+  /* Apply an editable-catalog change. The host allocates ids and publishes
+   * authoritative deltas on success. */
+  KrResult (*edit_container)(void* self, const struct KrContainerEdit* edit);
+  /* Open a blank foreground tab in the specified Space and container. The
+   * captured profile must still own the Space and contain the editable id. */
+  KrResult (*new_tab_in_container)(void* self,
+                                   KrSpaceId space,
+                                   KrProfileId profile,
+                                   KrStr id);
+  /* Get the Space default via the UI table's set_space_default_container.
+   * The reply carries the current resolved profile. */
+  KrResult (*request_space_default_container)(void* self, KrSpaceId space);
+  /* Persist the Space default. Empty id clears it. Reject a mismatched
+   * profile or an id outside that profile's editable catalog. Publish the
+   * confirmed value via the UI table's set_space_default_container. */
+  KrResult (*set_space_default_container)(void* self,
+                                          KrSpaceId space,
+                                          KrProfileId profile,
+                                          KrStr id);
+  KrResult (*set_library_history_query)(
+      void* self, const struct KrLibraryHistoryQuery* query);
+  KrResult (*load_more_library_history)(void* self, uint64_t generation);
+  KrResult (*set_library_item_enabled)(void* self, uint32_t section,
+                                       KrLibraryItemId item, bool enabled);
+  KrResult (*move_space)(void* self, KrSpaceId space, size_t to_index);
+  KrResult (*move_space_tab)(void* self, KrTabId tab, KrSpaceId space,
+                              size_t to_index);
+  /* Optional. Begin a window-owned, transient Space (seed.id must be zero).
+   * Publish its catalog entry, profile and selection before replying via
+   * space_draft_ready with the same nonzero request. Copy the borrowed seed
+   * before returning. Discard any unfinished draft when its window closes. */
+  KrResult (*begin_space_draft)(void* self, uint64_t request,
+                               const struct KrSpace* seed);
+  /* Optional. Apply workspace, theme and container edits to the draft until
+   * commit makes it durable. Commit validates the final staged edits and
+   * returns an error without dropping the draft if they cannot be applied.
+   * Discard removes just this draft and restores the previous selection only
+   * if the draft is still selected. */
+  KrResult (*finish_space_draft)(void* self, KrSpaceId space, bool commit);
 } KrBrowser;
 
 #ifdef __cplusplus

@@ -9,7 +9,9 @@
 #include "icon_view.hpp"
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 using namespace controls;
@@ -100,7 +102,7 @@ void PermissionPromptView::Build() {
   surface_.MinWidth(0);
   surface_.MinHeight(0);
   surface_.Padding(UniformThickness(t.prompt_padding));
-  surface_.CornerRadius(UniformCorners(t.prompt_radius));
+  SetChromeCorners(surface_, UniformCorners(t.prompt_radius));
   surface_.BorderThickness(UniformThickness(kTokens.menu.border_width));
   surface_.BorderBrush(context_.brushes.menu_border);
   popup_.Child(surface_);
@@ -311,7 +313,9 @@ void PermissionPromptView::PositionAndOpen() noexcept {
     popup_.HorizontalOffset(frame.x - client_.x);
     popup_.VerticalOffset(frame.y - client_.y);
     if (!popup_.IsOpen())
-      popup_.IsOpen(true);
+      PreparePopupTypography(popup_,
+                             popup_.Child().try_as<xaml::FrameworkElement>());
+    popup_.IsOpen(true);
     island_.Raise();
   } catch (...) {
     Close();

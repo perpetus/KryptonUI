@@ -12,7 +12,9 @@
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/boost.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 namespace {
@@ -71,7 +73,7 @@ controls::Button BoostEditor::Action(std::wstring_view label,
   button.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
   button.Padding({t.padding, 0, t.padding, 0});
   button.Margin(UniformThickness(0));
-  button.CornerRadius(UniformCorners(t.radius));
+  SetChromeCorners(button, UniformCorners(t.radius));
   controls::Grid content;
   AddColumn(content, 1, xaml::GridUnitType::Star);
   AddColumn(content, 0, xaml::GridUnitType::Auto);
@@ -105,7 +107,7 @@ void BoostEditor::Build() {
   popup_.ShouldConstrainToRootBounds(true);
   surface_ = controls::Border();
   surface_.Width(t.width);
-  surface_.CornerRadius(UniformCorners(t.radius));
+  SetChromeCorners(surface_, UniformCorners(t.radius));
   surface_.BorderThickness(UniformThickness(t.border_width));
   root_ = controls::Grid();
   AddRow(root_, t.header_height, xaml::GridUnitType::Pixel);
@@ -137,7 +139,7 @@ void BoostEditor::Build() {
                .Children()
                .GetAt(0)
                .as<controls::TextBlock>();
-  title_.FontSize(t.header_size);
+  SetChromeFontSize(title_, t.header_size);
   title_.FontWeight(kMedium);
   title_.TextAlignment(xaml::TextAlignment::Center);
   title_.Margin({t.icon_size, 0, 0, 0});
@@ -165,14 +167,14 @@ void BoostEditor::Build() {
   palette_.Width(t.palette_size);
   palette_.Height(t.palette_size);
   palette_.Padding(UniformThickness(t.palette_padding));
-  palette_.CornerRadius(UniformCorners(t.palette_radius));
+  SetChromeCorners(palette_, UniformCorners(t.palette_radius));
   palette_frame_ = media::ImageBrush();
   palette_frame_.Stretch(media::Stretch::Fill);
   palette_frame_.ImageSource(palette_pattern_.HueWheel(
       static_cast<int>(t.palette_size), static_cast<int>(t.palette_size)));
   palette_.Background(palette_frame_);
   controls::Border inner;
-  inner.CornerRadius(UniformCorners(t.radius));
+  SetChromeCorners(inner, UniformCorners(t.radius));
   palette_canvas_ = controls::Canvas();
   inner.Child(palette_canvas_);
   palette_.Child(inner);
@@ -229,7 +231,7 @@ void BoostEditor::Build() {
     button.Padding(UniformThickness(0));
     button.BorderThickness(UniformThickness(t.knob_border));
     button.BorderBrush(context_.brushes.search_text);
-    button.CornerRadius(UniformCorners(t.background_knob));
+    SetChromeCorners(button, UniformCorners(t.background_knob));
     palette_canvas_.Children().Append(button);
   }
   background_.Width(t.background_knob);
@@ -305,7 +307,7 @@ void BoostEditor::Build() {
   }
   font_surface_ = controls::Border();
   auto font_surface = font_surface_;
-  font_surface.CornerRadius(UniformCorners(t.radius));
+  SetChromeCorners(font_surface, UniformCorners(t.radius));
   font_surface.Padding(UniformThickness(t.font_panel_padding));
   font_surface.Child(fonts_);
   body.Children().Append(font_surface);
@@ -639,7 +641,7 @@ void BoostEditor::ShowFlyout(const controls::Button& target,
         if (closing_)
           QueueHide(generation_);
       });
-  flyout_.ShowAt(target);
+  ShowChromeFlyout(flyout_, target);
 }
 void BoostEditor::PrepareFlyout() {
   CancelHeaderDrag();
@@ -961,6 +963,8 @@ void BoostEditor::Refresh() {
 void BoostEditor::Open() {
   if (!requested_ || !island_.IsReady())
     return;
+  PreparePopupTypography(popup_,
+                         popup_.Child().try_as<xaml::FrameworkElement>());
   popup_.IsOpen(true);
   if (focus_pending_ && close_.IsLoaded())
     focus_pending_ = !close_.Focus(xaml::FocusState::Programmatic);

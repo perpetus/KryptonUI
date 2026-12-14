@@ -72,6 +72,7 @@ struct ViewContext {
   std::move_only_function<std::uint64_t()> input_generation;
   // The pressed row unregisters on release, capture loss and teardown.
   DownloadEntry* download_press = nullptr;
+  MenuDensity menu_density = MenuDensity::kCompact;
 };
 
 }  // namespace kr::win

@@ -11,6 +11,8 @@
 namespace kr::abi {
 static_assert(std::to_underlying(DownloadCommand::kRemove) ==
               KR_DOWNLOAD_REMOVE);
+static_assert(std::to_underlying(LibraryCommand::kOpenBackground) ==
+              KR_LIBRARY_OPEN_BACKGROUND);
 
 namespace {
 template <typename Function>
@@ -69,11 +71,22 @@ void FillLibraryUi(KrShellUI& ui) noexcept {
           KR_HAS_FIELD(item, KrDownload, file_path) ? item->file_path : KrStr{};
       if (!Valid(path))
         return Fail(ErrorCode::kInvalidArgument, "Invalid download path");
+      const auto source = KR_HAS_FIELD(item, KrDownload, source_host)
+                              ? item->source_host
+                              : KrStr{};
+      if (!Valid(source))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid download source");
       return From(self).UpsertDownload(
           {DownloadId{item->id}, static_cast<DownloadState>(item->state),
            Flags<DownloadFlag>::FromBits(item->flags), item->progress,
            Copy(item->file_name), Copy(item->status), ImageId{item->icon},
-           Copy(path)});
+           Copy(path),
+           KR_HAS_FIELD(item, KrDownload, file_group) &&
+                   item->file_group <= KR_DOWNLOAD_FILE_APP
+               ? static_cast<DownloadFileGroup>(item->file_group)
+               : DownloadFileGroup::kOther,
+           KR_HAS_FIELD(item, KrDownload, time_ms) ? item->time_ms : 0,
+           Copy(source)});
     });
   };
   ui.remove_download = [](void* self, KrDownloadId id) noexcept {
@@ -113,10 +126,22 @@ void FillLibraryUi(KrShellUI& ui) noexcept {
       if (!item || !KR_HAS_FIELD(item, KrLibraryItem, image) ||
           !Valid(item->title) || !Valid(item->subtitle) || !Valid(item->group))
         return Fail(ErrorCode::kInvalidArgument, "Incomplete library item");
+      const auto site =
+          KR_HAS_FIELD(item, KrLibraryItem, site) ? item->site : KrStr{};
+      const auto folder_key = KR_HAS_FIELD(item, KrLibraryItem, folder_key)
+                                  ? item->folder_key
+                                  : KrStr{};
+      const auto folder_name = KR_HAS_FIELD(item, KrLibraryItem, folder_name)
+                                   ? item->folder_name
+                                   : KrStr{};
+      if (!Valid(site) || !Valid(folder_key) || !Valid(folder_name))
+        return Fail(ErrorCode::kInvalidArgument, "Invalid Library metadata");
       return From(self).UpsertLibraryItem(
           {LibraryItemId{item->id}, static_cast<LibrarySection>(item->section),
            Flags<LibraryItemFlag>::FromBits(item->flags), Copy(item->title),
-           Copy(item->subtitle), Copy(item->group), ImageId{item->image}},
+           Copy(item->subtitle), Copy(item->group), ImageId{item->image},
+           KR_HAS_FIELD(item, KrLibraryItem, time_ms) ? item->time_ms : 0,
+           Copy(site), Copy(folder_key), Copy(folder_name)},
           LibraryItemId{before});
     });
   };
@@ -128,6 +153,30 @@ void FillLibraryUi(KrShellUI& ui) noexcept {
   ui.show_library = [](void* self, std::uint32_t section) noexcept {
     return Call("show_library", [&] {
       return From(self).ShowLibrary(static_cast<LibrarySection>(section));
+    });
+  };
+  ui.set_library_history_state =
+      [](void* self, const KrLibraryHistoryState* state) noexcept {
+        return Call("set_library_history_state", [&]() -> Result<void> {
+          if (!state || !KR_HAS_FIELD(state, KrLibraryHistoryState, site) ||
+              !Valid(state->site))
+            return Fail(ErrorCode::kInvalidArgument,
+                        "Incomplete History state");
+          const auto site =
+              state->site.data
+                  ? std::string_view(state->site.data, state->site.size)
+                  : std::string_view{};
+          return From(self).SetLibraryHistoryState(state->generation,
+                                                   state->flags, site);
+        });
+      };
+  ui.confirm_library_command = [](void* self, std::uint32_t section,
+                                  KrLibraryItemId item,
+                                  std::uint32_t command) noexcept {
+    return Call("confirm_library_command", [&] {
+      return From(self).ConfirmLibraryCommand(
+          static_cast<LibrarySection>(section), LibraryItemId{item},
+          static_cast<LibraryCommand>(command));
     });
   };
 }

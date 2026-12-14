@@ -2,6 +2,7 @@
 #include <string_view>
 #include <utility>
 
+#include "krypton/ui/layout/horizontal_layout.hpp"
 #include "krypton/ui/shell/shell.hpp"
 
 namespace kr {
@@ -38,6 +39,8 @@ Result<void> Shell::ShowTabIconEditor(TabId tab, std::string_view glyph) {
   DismissBoostEditor();
   if (OnboardingActive() || !browser_.CanSetTabIcon() || !store_.FindTab(tab))
     return Fail(ErrorCode::kInvalidArgument, "Icon editing is unavailable");
+  if (store_.ui().workspace_editor.sidebar_creation || pending_space_draft_)
+    OnWorkspaceEditorDismissed();
   CloseAddress();
   OnThemeEditorDismissed();
   OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
@@ -126,6 +129,12 @@ void Shell::OnPinnedTabReset(TabId tab) {
 }
 
 Result<void> Shell::ShowWorkspaceEditor(SpaceId space) {
+  if (!space &&
+      (store_.ui().workspace_editor.sidebar_creation || pending_space_draft_))
+    return Fail(ErrorCode::kUnsupported, "Space creation is already open");
+  if (store_.ui().workspace_editor.sidebar_creation || pending_space_draft_)
+    OnWorkspaceEditorDismissed();
+  CancelContainerCreateFollowUp();
   DismissBoostEditor();
   if (OnboardingActive())
     return Fail(ErrorCode::kInvalidArgument, "Onboarding is showing");
@@ -145,7 +154,22 @@ Result<void> Shell::ShowWorkspaceEditor(SpaceId space) {
     OnSettingsDismissed();
   while (!menu_anchors_.empty())
     DismissMenu(menu_anchors_.begin()->first);
-  store_.OpenWorkspaceEditor(std::move(value), can_remove);
+  std::optional<SpaceCreationState> sidebar_creation;
+  const auto& window = store_.window();
+  if (!space &&
+      TabLayoutOf(store_.layout_prefs().flags) == TabLayout::kVertical &&
+      !window.client.empty() &&
+      !window.flags.HasAny(WindowFlag::kQuick | WindowFlag::kFullscreen |
+                           WindowFlag::kTabFullscreen)) {
+    if (const auto interaction =
+            view_->AutomaticAddressFocusGeneration(false)) {
+      if (browser_.CanDraftSpace())
+        return BeginSidebarSpaceDraft(std::move(value), *interaction);
+      sidebar_creation = SpaceCreationState{*interaction};
+    }
+  }
+  store_.OpenWorkspaceEditor(std::move(value), can_remove, {},
+                             sidebar_creation);
   ScheduleRender();
   return {};
 }
@@ -183,9 +207,12 @@ Result<void> Shell::OnWorkspaceSubmitted(WorkspaceEditKind kind,
     return Fail(ErrorCode::kInvalidArgument, "Workspace edit is unavailable");
   const auto value = PrepareWorkspaceEdit(
       kind, state.value.id ? &state.value : nullptr, state.can_remove, name,
-      glyph, store_.theme().accent);
+      glyph,
+      state.sidebar_creation ? state.value.color : store_.theme().accent);
   if (!value)
     return std::unexpected(value.error());
+  if (state.sidebar_creation)
+    BeginContainerCreateFollowUp(*value, ContainerProfile({}));
   store_.CloseWorkspaceEditor();
   ScheduleRender();
   browser_.EditWorkspace(kind, *value);
@@ -219,10 +246,13 @@ Result<void> Shell::OnWorkspaceProfileSubmitted(WorkspaceEditKind kind,
     return Fail(ErrorCode::kInvalidArgument, "Close the Space tabs first");
   const auto value = PrepareWorkspaceEdit(
       kind, state.value.id ? &state.value : nullptr, state.can_remove, name,
-      glyph, store_.theme().accent);
+      glyph,
+      state.sidebar_creation ? state.value.color : store_.theme().accent);
   if (!value)
     return std::unexpected(value.error());
   const SpaceId id = state.value.id;
+  if (state.sidebar_creation && !create_profile)
+    BeginContainerCreateFollowUp(*value, profile);
   store_.CloseWorkspaceEditor();
   ScheduleRender();
   const ProfileId target = create_profile ? ProfileId{} : profile;
@@ -236,8 +266,51 @@ Result<void> Shell::OnWorkspaceProfileSubmitted(WorkspaceEditKind kind,
 }
 
 void Shell::OnWorkspaceEditorDismissed() {
+  CancelPendingSpaceDraft();
+  const auto& editor = store_.ui().workspace_editor;
+  const auto draft = editor.sidebar_creation ? editor.value.id : SpaceId{};
+  const bool committed =
+      draft && std::exchange(committed_space_draft_, SpaceId{}) == draft;
   store_.CloseWorkspaceEditor();
   ScheduleRender();
+  if (draft && store_.ui().theme_editor.space == draft)
+    OnThemeEditorDismissed();
+  if (draft && !committed)
+    (void)browser_.FinishSpaceDraft(draft, false);
+}
+
+void Shell::OnSpaceCreationAccentChanged(std::uint32_t serial, Color accent) {
+  if (!store_.ui().workspace_editor.sidebar_creation ||
+      store_.ui().workspace_editor.serial != serial)
+    return;
+  store_.SetSpaceCreationAccent(accent.WithAlpha(255));
+  ScheduleRender();
+}
+
+void Shell::OnSidebarSpaceCreationCanceled(std::uint32_t serial) {
+  if (store_.ui().workspace_editor.sidebar_creation &&
+      store_.ui().workspace_editor.serial == serial)
+    OnWorkspaceEditorDismissed();
+}
+
+Result<void> Shell::OnSidebarSpaceCreationSubmitted(
+    std::uint32_t serial,
+    std::string_view name,
+    std::string_view glyph,
+    bool has_profile_choice,
+    ProfileId profile,
+    std::string_view new_profile,
+    std::string_view container) {
+  const auto& editor = store_.ui().workspace_editor;
+  if (!editor.sidebar_creation || editor.serial != serial)
+    return Fail(ErrorCode::kInvalidArgument, "Space creation changed");
+  if (editor.value.id)
+    return CommitSidebarSpaceDraft(serial, name, glyph, container);
+  SetSpaceCreationContainerDraft(profile, container);
+  return has_profile_choice
+             ? OnWorkspaceProfileSubmitted(WorkspaceEditKind::kUpsert, name,
+                                           glyph, profile, new_profile)
+             : OnWorkspaceSubmitted(WorkspaceEditKind::kUpsert, name, glyph);
 }
 
 }  // namespace kr

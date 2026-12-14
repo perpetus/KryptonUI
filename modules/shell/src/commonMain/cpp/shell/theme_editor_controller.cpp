@@ -22,12 +22,21 @@ Result<void> Shell::ShowThemeEditor(SpaceId space) {
   if (space && !store_.FindSpace(space))
     return Fail(ErrorCode::kNotFound, "unknown theme workspace");
   OnThemeEditorDismissed();
-  OnWorkspaceEditorDismissed();
+  const auto& workspace = store_.ui().workspace_editor;
+  if (!workspace.sidebar_creation || workspace.value.id != space)
+    OnWorkspaceEditorDismissed();
   OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
   CloseAddress();
   store_.OpenThemeEditor(space);
   ScheduleRender();
   return {};
+}
+
+void Shell::OnSpaceCreationThemeRequested(std::uint32_t serial) {
+  const auto& editor = store_.ui().workspace_editor;
+  if (editor.sidebar_creation && editor.serial == serial && editor.value.id &&
+      editor.value.id == store_.active_space())
+    (void)ShowThemeEditor(editor.value.id);
 }
 
 void Shell::OnThemeEdited(const ThemeEdit& edit) {

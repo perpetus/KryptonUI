@@ -9,6 +9,7 @@
 
 namespace kr::win {
 class WorkspaceIconPicker;
+class ContainerPicker;
 
 class LocalModelsPanel {
  public:
@@ -141,6 +142,10 @@ class BrowserSettingsPanel {
   controls::ContentDialog dialog_{nullptr};
   std::shared_ptr<WorkspaceIconPicker> workspace_picker_;
   std::optional<SettingsSection> section_;
+  std::shared_ptr<ContainerPicker> default_container_;
+  SpaceId default_container_space_;
+  ProfileId default_container_profile_, primary_container_profile_;
+  std::vector<SpaceProfile> workspace_profiles_;
   std::optional<LayoutPrefs> layout_;
   std::uint64_t browser_revision_ = ~UINT64_C(0),
                 service_revision_ = ~UINT64_C(0);

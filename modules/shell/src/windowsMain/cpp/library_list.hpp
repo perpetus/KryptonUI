@@ -28,10 +28,13 @@ class LibraryList {
               LibrarySection section,
               const LibraryPaletteVm& palette,
               const ImageStore* images,
-              UiTextView text);
+              UiTextView text,
+              LibraryCapabilities capabilities = {},
+              RowHeight row_height = RowHeight::kRegular);
   // Fits the media grid's square tiles to the content width.
   void SetWidth(double width);
   void RefreshDownloadHover();
+  void CancelHistoryPress();
   [[nodiscard]] const controls::ListViewBase& Root() const noexcept {
     return list_;
   }
@@ -81,6 +84,8 @@ class LibraryList {
   const ImageStore* images_ = nullptr;
   UiTextView text_;
   bool download_hover_pending_ = false;
+  LibraryCapabilities capabilities_;
+  RowHeight row_height_ = RowHeight::kRegular;
   double tile_ = 0;
   std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
   controls::ListViewBase::ItemClick_revoker clicked_;

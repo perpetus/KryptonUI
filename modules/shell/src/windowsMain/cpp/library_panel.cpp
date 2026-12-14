@@ -1,6 +1,7 @@
 #include "library_panel.hpp"
 
 #include <winrt/Microsoft.UI.Content.h>
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.Foundation.Numerics.h>
@@ -8,10 +9,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
+#include <numbers>
 
 #include "icon_view.hpp"
 #include "krypton/ui/design/sprites.generated.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "krypton/ui/presentation/library_search.hpp"
+#include "library_confirmation.hpp"
+#include "library_history_pager.hpp"
+#include "library_search_header.hpp"
+#include "library_spaces.hpp"
+#include "native_appearance.hpp"
 #include "native_theme.hpp"
 
 namespace kr::win {
@@ -44,12 +53,58 @@ Sprite SpriteFor(LibrarySection section) noexcept {
   return Sprite::kHistory;
 }
 
+// A spring released from rest, by damping ratio and undamped angular
+// frequency: how far it has travelled at `t` seconds, as a fraction of the
+// distance, and a bound on how far it still is from rest.
+struct SpringSample {
+  double progress = 0, remaining = 0;
+};
+
+SpringSample SampleSpring(double damping, double omega, double t) noexcept {
+  if (damping < 1) {
+    const double root = std::sqrt(1 - damping * damping);
+    const double decay = std::exp(-damping * omega * t);
+    const double phase = omega * root * t;
+    return {1 - decay * (std::cos(phase) + damping / root * std::sin(phase)),
+            decay / root};
+  }
+  // Critically damped; an overdamped token settles no later than this.
+  const double decay = (1 + omega * t) * std::exp(-omega * t);
+  return {1 - decay, decay};
+}
+
 }  // namespace
 
 LibraryPanel::LibraryPanel(HWND parent,
                            ViewContext& context,
-                           xaml::UIElement chrome)
-    : parent_(parent), context_(context), chrome_(std::move(chrome)) {}
+                           xaml::UIElement chrome,
+                           TabList& sidebar_tabs)
+    : parent_(parent),
+      context_(context),
+      chrome_(std::move(chrome)),
+      sidebar_tabs_(sidebar_tabs) {}
+
+bool LibraryPanel::DropSidebarTab(TabId tab, Point point, bool commit) {
+  return OwnsInput() && shown_section_ == LibrarySection::kSpaces && spaces_ &&
+         spaces_->DropTab({}, tab, point, commit);
+}
+
+void LibraryPanel::ClearSpaceDropTarget() {
+  if (spaces_)
+    spaces_->ClearTabTarget();
+}
+
+TabList* LibraryPanel::TabsFor(TabId tab) const {
+  return ShowsSpaceCards() ? spaces_->TabsFor(tab) : nullptr;
+}
+
+TabList* LibraryPanel::TabsFor(SpaceId space, FolderId folder) const {
+  return ShowsSpaceCards() ? spaces_->TabsFor(space, folder) : nullptr;
+}
+
+bool LibraryPanel::ShowsSpaceCards() const noexcept {
+  return open_ && shown_section_ == LibrarySection::kSpaces && spaces_;
+}
 
 LibraryPanel::~LibraryPanel() {
   input_target_.Reset();
@@ -107,7 +162,7 @@ void LibraryPanel::Build() {
     tab.button.Margin({kLibrary.tab_margin, 0, kLibrary.tab_margin, 0});
     tab.button.Padding(
         {0, kLibrary.tab_padding_block, 0, kLibrary.tab_padding_block});
-    tab.button.CornerRadius(UniformCorners(kLibrary.tab_radius));
+    SetChromeCorners(tab.button, UniformCorners(kLibrary.tab_radius));
     tab.button.BorderThickness(UniformThickness(0));
     controls::StackPanel content;
     content.Spacing(kLibrary.tab_gap);
@@ -158,19 +213,12 @@ void LibraryPanel::Build() {
                    kLibrary.header_padding_bottom});
   AddColumn(actions_, 1, xaml::GridUnitType::Star);
   AddColumn(actions_, 0, xaml::GridUnitType::Auto);
-  search_ = controls::TextBox();
-  BindInterfaceFont(search_, InterfaceFontDefault::kSystem);
-  search_.MinWidth(0);
-  search_.MaxLength(2048);
-  actions_.Children().Append(search_);
+  search_ = std::make_unique<LibrarySearchHeader>(context_);
+  actions_.Children().Append(search_->Root());
   create_ = controls::Button();
+  create_.AllowFocusOnInteraction(false);
   controls::Grid::SetColumn(create_, 1);
   actions_.Children().Append(create_);
-  searched_ = search_.TextChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
-    if (!updating_search_)
-      context_.delegate.OnLibrarySearchChanged(
-          winrt::to_string(search_.Text()));
-  });
   created_ = create_.Click(winrt::auto_revoke, [this](auto&&, auto&&) {
     if (shown_section_)
       context_.delegate.OnLibraryCommand(*shown_section_, {},
@@ -204,9 +252,7 @@ void LibraryPanel::Build() {
         if (args.Handled() ||
             args.Key() != winrt::Windows::System::VirtualKey::Escape)
           return;
-        if (routing_form_ && routing_form_->IsOpen())
-          context_.delegate.OnRoutingCancelled();
-        else
+        if (!HandleEscape())
           context_.delegate.OnLibraryDismissed();
         args.Handled(true);
       });
@@ -247,7 +293,7 @@ void LibraryPanel::BuildOptIn() {
   opt_in_card_.Padding(
       {kLibrary.opt_in_padding_inline, kLibrary.opt_in_padding_top,
        kLibrary.opt_in_padding_inline, kLibrary.opt_in_padding_bottom});
-  opt_in_card_.CornerRadius(UniformCorners(kLibrary.opt_in_radius));
+  SetChromeCorners(opt_in_card_, UniformCorners(kLibrary.opt_in_radius));
   opt_in_card_.BorderThickness(UniformThickness(1));
   opt_in_card_.VerticalAlignment(xaml::VerticalAlignment::Center);
   controls::StackPanel card;
@@ -274,15 +320,16 @@ void LibraryPanel::BuildOptIn() {
 
   opt_in_button_ = controls::Button();
   opt_in_button_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
-  opt_in_button_.CornerRadius(UniformCorners(kLibrary.accent_radius));
+  SetChromeCorners(opt_in_button_, UniformCorners(kLibrary.accent_radius));
   opt_in_button_.Padding(
       {kLibrary.accent_padding_inline, kLibrary.accent_padding_block,
        kLibrary.accent_padding_inline, kLibrary.accent_padding_block});
   opt_in_button_.BorderThickness(UniformThickness(0));
-  opt_in_button_.FontSize(kLibrary.accent_text_size);
+  SetChromeFontSize(opt_in_button_, kLibrary.accent_text_size);
   opt_in_button_.FontWeight(kSemiBold);
   opt_in_button_.ScaleTransition(xaml::Vector3Transition());
-  opt_in_button_.ScaleTransition().Duration(Ms(kLibrary.accent_hover_ms));
+  opt_in_button_.ScaleTransition().Duration(
+      Ms(context_.motion.Duration(kLibrary.accent_hover_ms)));
   opt_in_entered_ =
       opt_in_button_.PointerEntered(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!context_.motion.Enabled(context_.brushes.high_contrast()))
@@ -356,7 +403,7 @@ void LibraryPanel::LayoutSkeleton() {
     const auto tile = children.GetAt(index).as<controls::Border>();
     tile.Width(size);
     tile.Height(size);
-    tile.CornerRadius(UniformCorners(cell * 16 / 122));
+    SetChromeCorners(tile, UniformCorners(cell * 16 / 122));
     controls::Canvas::SetLeft(
         tile, (index % static_cast<std::uint32_t>(columns)) * cell + inset);
     controls::Canvas::SetTop(
@@ -374,8 +421,14 @@ Rect LibraryPanel::Anchor(const xaml::FrameworkElement& element) const {
 void LibraryPanel::Place(const ShellViewModel& vm) {
   const auto& layout = vm.layout;
   const auto& client = vm.client;
-  const float width =
-      std::min(kLibrary.min_width, std::max(1.0f, client.width));
+  const float content_width =
+      vm.library.section == LibrarySection::kSpaces
+          ? std::max(kLibrary.section_max_width, vm.library.spaces_width)
+          : kLibrary.section_max_width;
+  if (content_.MaxWidth() != content_width)
+    content_.MaxWidth(content_width);
+  const float width = std::min(kLibrary.side_width + content_width,
+                               std::max(1.0f, client.width));
   // Keep clear of the native caption buttons when they share the side.
   const float top = layout.sidebar_on_right && layout.native_titlebar.enabled &&
                             (!layout.caption_overlay || layout.caption_visible)
@@ -468,25 +521,60 @@ void LibraryPanel::RenderRail(const ShellViewModel& vm) {
 }
 
 void LibraryPanel::RefreshDownloadHover() {
-  if (open_ && rows_ && shown_section_ == LibrarySection::kDownloads)
+  if (open_ && shown_section_ == LibrarySection::kSpaces && spaces_)
+    spaces_->RefreshHover();
+  if (open_ && rows_ &&
+      (shown_section_ == LibrarySection::kDownloads ||
+       shown_section_ == LibrarySection::kHistory))
     rows_->RefreshDownloadHover();
+}
+
+bool LibraryPanel::IsComposing() const noexcept {
+  return shown_section_ == LibrarySection::kSpaces && spaces_ &&
+         spaces_->IsComposing();
+}
+
+bool LibraryPanel::HandleEscape() {
+  if (confirmation_ && confirmation_->HandleEscape())
+    return true;
+  if (routing_form_ && routing_form_->IsOpen()) {
+    context_.delegate.OnRoutingCancelled();
+    return true;
+  }
+  if (spaces_ && shown_section_ == LibrarySection::kSpaces &&
+      spaces_->HandleEscape())
+    return true;
+  return search_ && search_->HandleEscape();
 }
 
 void LibraryPanel::RenderSection(const ShellViewModel& vm) {
   const auto& library = vm.library;
   const bool switched = shown_section_ != library.section;
+  if (switched)
+    search_->CloseFilters();
   if (switched && shown_section_ && open_) {
     // Replay the newly chosen tab's sprite and fade the section in.
     for (auto& tab : tabs_)
       if (tab.section == library.section && tab.icon &&
           context_.motion.Enabled(context_.brushes.high_contrast()))
-        tab.icon->Play(0, design::sprites::kFrames - 1, kLibrary.sprite_ms,
-                       false);
+        tab.icon->Play(0, design::sprites::kFrames - 1,
+                       context_.motion.Duration(kLibrary.sprite_ms), false);
     fade_.Play(body_, context_.motion, context_.brushes.high_contrast(),
                kLibrary.section_fade_ms);
   }
   shown_section_ = library.section;
-  heading_.Text(NativeText(LibrarySectionText(library.section), vm.text));
+  const bool archive = library.section == LibrarySection::kHistory &&
+                       library.history &&
+                       library.history->source == HistorySource::kArchive;
+  if (library.open && library.confirmation && !confirmation_)
+    confirmation_ =
+        std::make_unique<LibraryConfirmationDialog>(context_, root_);
+  if (confirmation_)
+    confirmation_->Render(library.open ? library.confirmation : nullptr,
+                          archive, vm.text);
+  heading_.Text(NativeText(
+      archive ? UiText::kLibraryArchive : LibrarySectionText(library.section),
+      vm.text));
   const bool routing = library.section == LibrarySection::kRouting;
   const bool editing_route = routing && library.open &&
                              library.routing_editor &&
@@ -503,16 +591,16 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
       routing_form_->Close();
     Show(routing_form_->Root(), editing_route);
   }
-  Show(actions_, !editing_route &&
-                     (routing || library.section == LibrarySection::kBoosts));
-  Show(search_, routing);
-  search_.PlaceholderText(NativeText(UiText::kLibrarySearchRoutes, vm.text));
-  const auto query = winrt::to_hstring(library.routing_query);
-  if (search_.Text() != query) {
-    updating_search_ = true;
-    search_.Text(query);
-    updating_search_ = false;
-  }
+  const bool search_enabled =
+      (LibraryHasLocalSearch(library.section) && !library.media_opt_in) ||
+      (library.section == LibrarySection::kHistory && library.history);
+  const bool search_shown = !editing_route && search_enabled;
+  const bool create_shown =
+      !editing_route && (routing || library.section == LibrarySection::kBoosts);
+  Show(actions_, search_shown || create_shown);
+  Show(create_, create_shown);
+  search_->Render(library.section, library.query, search_shown, search_enabled,
+                  library, vm.text);
   const auto create_label = NativeText(UiText::kLibraryNew, vm.text);
   const auto create_text = L"+ " + create_label;
   if (create_text_ != create_text) {
@@ -520,12 +608,27 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
     create_.Content(winrt::box_value(create_text));
     Accessible(create_, create_label);
   }
-  Show(heading_, !library.media_opt_in);
+  Show(heading_,
+       !library.media_opt_in && library.section != LibrarySection::kSpaces);
 
   const bool tiles = library.section == LibrarySection::kMedia &&
                      !library.media_opt_in && !library.tiles.empty();
   const bool rows =
       library.section != LibrarySection::kMedia && !library.rows.empty();
+  const bool spaces =
+      library.open && library.section == LibrarySection::kSpaces;
+  if (spaces && !spaces_) {
+    spaces_ = std::make_unique<LibrarySpaces>(
+        context_, sidebar_tabs_, [this] { RequestSpaceCreation(); });
+    body_.Children().Append(spaces_->Root());
+  }
+  if (spaces_) {
+    if (spaces)
+      spaces_->Render(vm);
+    else
+      spaces_->Close();
+    Show(spaces_->Root(), spaces);
+  }
   if (tiles && !tiles_) {
     tiles_ = std::make_unique<LibraryList>(
         context_, true, [this](const xaml::FrameworkElement& element) {
@@ -549,9 +652,18 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
   }
   if (rows_) {
     Show(rows_->Root(), rows);
-    if (rows)
+    const bool history =
+        library.open && library.section == LibrarySection::kHistory;
+    if (!history || !library.history || !library.history->loading || switched)
       rows_->Render(library.rows, library.section, library.palette, vm.images,
-                    vm.text);
+                    vm.text, library.capabilities, vm.theme.customization.rows);
+    if (!vm.header.window_active || (history && library.loading))
+      rows_->CancelHistoryPress();
+    if (history && library.history && !pager_)
+      pager_ = std::make_unique<LibraryHistoryPager>(context_.delegate,
+                                                     rows_->Root());
+    if (pager_)
+      pager_->Render(history ? library.history : nullptr);
   }
   Show(empty_, library.empty != UiText::kCount);
   if (library.empty != UiText::kCount)
@@ -563,7 +675,7 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
     const bool motion =
         context_.motion.Enabled(context_.brushes.high_contrast());
     opt_in_button_.ScaleTransition().Duration(
-        Ms(motion ? kLibrary.accent_hover_ms : 0));
+        Ms(context_.motion.Duration(motion ? kLibrary.accent_hover_ms : 0)));
     if (!motion)
       opt_in_button_.Scale({1, 1, 1});
     Show(opt_in_, library.media_opt_in);
@@ -610,7 +722,8 @@ void LibraryPanel::RenderSection(const ShellViewModel& vm) {
           pulse_.InsertKeyFrame(0, rest);
           pulse_.InsertKeyFrame(0.5f, rest * kLibrary.skeleton_pulse_low, ease);
           pulse_.InsertKeyFrame(1, rest, ease);
-          pulse_.Duration(Ms(kLibrary.skeleton_pulse_ms));
+          pulse_.Duration(
+              Ms(context_.motion.Duration(kLibrary.skeleton_pulse_ms)));
           pulse_.IterationBehavior(
               composition::AnimationIterationBehavior::Forever);
         }
@@ -635,12 +748,23 @@ void LibraryPanel::Slide(bool open) {
     visible_ = true;
   }
   if (!open) {
+    if (rows_)
+      rows_->CancelHistoryPress();
+    if (search_)
+      search_->CloseFilters();
+    if (confirmation_)
+      confirmation_->Close();
+    if (spaces_)
+      spaces_->Close();
+    if (pager_)
+      pager_->Render(nullptr);
     if (pulse_ && skeleton_)
       skeleton_.StopAnimation(pulse_);
     pulsing_ = false;
     // The slide can outlast a key press. Also check after the native hide,
     // because WinUI can restore focus to this island while closing a flyout.
-    ReleaseFocus(input_target_.Window(), return_focus_, parent_);
+    if (!action_after_close_)
+      ReleaseFocus(input_target_.Window(), return_focus_, parent_);
   }
   if (open) {
     input_target_.Raise();
@@ -650,6 +774,8 @@ void LibraryPanel::Slide(bool open) {
   if (!motion) {
     if (slide_)
       slider_.StopAnimation(slide_);
+    if (close_slide_)
+      slider_.StopAnimation(close_slide_);
     if (chrome_fade_)
       chrome_.StopAnimation(chrome_fade_);
     slider_.Translation({open ? 0.0f : hidden, 0, 0});
@@ -675,10 +801,19 @@ void LibraryPanel::Slide(bool open) {
   spring.FinalValue(
       winrt::Windows::Foundation::Numerics::float3{open ? 0.0f : hidden, 0, 0});
   spring.DampingRatio(kLibrary.spring_damping_ratio);
-  spring.Period(Ms(kLibrary.spring_period_ms));
+  spring.Period(Ms(context_.motion.Duration(kLibrary.spring_period_ms)));
   batch_ = compositor.CreateScopedBatch(
       composition::CompositionBatchTypes::Animation);
-  slider_.StartAnimation(spring);
+  if (open) {
+    slider_.StartAnimation(spring);
+  } else {
+    try {
+      slider_.StartAnimation(CloseSlide(compositor, hidden));
+    } catch (const winrt::hresult_error&) {
+      // Close without the slide; the batch still hides the island on time.
+      slider_.Translation({hidden, 0, 0});
+    }
+  }
   // Fade and slightly shrink the toolbox in the first third of the
   // library's travel.
   if (!chrome_fade_)
@@ -687,7 +822,7 @@ void LibraryPanel::Slide(bool open) {
   fade.Target(L"Opacity");
   fade.InsertKeyFrame(0, chrome_opacity_);
   fade.InsertKeyFrame(1, open ? 0.0f : 1.0f);
-  fade.Duration(Ms(kLibrary.spring_period_ms / 2));
+  fade.Duration(Ms(context_.motion.Duration(kLibrary.spring_period_ms / 2)));
   chrome_opacity_ = open ? 0.0f : 1.0f;
   chrome_.StartAnimation(fade);
   batch_.End();
@@ -701,18 +836,91 @@ void LibraryPanel::Slide(bool open) {
   });
 }
 
+// Composition reports a spring finished only once its tail has died out, long
+// after the slide looks still, and the island covers the sidebar until then.
+// The closing slide follows the same spring as key frames and ends within half
+// a pixel of rest, so the sidebar takes input as soon as the motion stops.
+const composition::Vector3KeyFrameAnimation& LibraryPanel::CloseSlide(
+    const composition::Compositor& compositor,
+    float hidden) {
+  const float period = context_.motion.Duration(kLibrary.spring_period_ms);
+  if (close_slide_ && close_hidden_ == hidden && close_period_ == period)
+    return close_slide_;
+  close_hidden_ = hidden;
+  close_period_ = period;
+  constexpr int kFrames = 24;
+  constexpr double kRestPx = 0.5;
+  const double seconds = std::max(1.0f, period) / 1000.0;
+  const double omega = 2 * std::numbers::pi / seconds;
+  const double damping = kLibrary.spring_damping_ratio;
+  const double travel = std::max(1.0, static_cast<double>(std::abs(hidden)));
+  double settle = 0;
+  while (settle < 20 * seconds &&
+         SampleSpring(damping, omega, settle).remaining * travel > kRestPx)
+    settle += seconds / 64;
+  close_slide_ = compositor.CreateVector3KeyFrameAnimation();
+  close_slide_.Target(L"Translation");
+  close_slide_.SetVector3Parameter(L"Hidden", {hidden, 0, 0});
+  const auto linear = compositor.CreateLinearEasingFunction();
+  for (int frame = 1; frame < kFrames; ++frame) {
+    const double key = static_cast<double>(frame) / kFrames;
+    const auto progress = SampleSpring(damping, omega, key * settle).progress;
+    close_slide_.InsertExpressionKeyFrame(
+        static_cast<float>(key),
+        std::format(L"Lerp(this.StartingValue, Hidden, {:.4f})", progress),
+        linear);
+  }
+  close_slide_.InsertKeyFrame(1, {hidden, 0, 0}, linear);
+  close_slide_.Duration(Ms(static_cast<float>(settle * 1000)));
+  return close_slide_;
+}
+
 void LibraryPanel::HideSource() {
   const auto bridge = source_.SiteBridge();
   const HWND window = input_target_.Window();
   hide_.Hide(window, root_.DispatcherQueue(),
              [this, weak = std::weak_ptr<int>(lifetime_), bridge, window] {
+               const bool run_action = !weak.expired() && action_after_close_ &&
+                                       action_after_close_->interaction ==
+                                           context_.input_generation();
                bridge.Hide();
                if (weak.expired() || open_ || visible_)
                  return;
-               ReleaseFocus(window, std::exchange(return_focus_, nullptr),
-                            parent_);
+               auto pending = std::exchange(action_after_close_, std::nullopt);
+               const auto previous = std::exchange(return_focus_, nullptr);
+               // Hand focus back before a follow-up action too, as a menu
+               // command does. Left in the hidden island, focus moves later
+               // when the action's own surface or the host takes it, and the
+               // focus hook counts that move as new input, which cancels the
+               // action it belongs to.
+               ReleaseFocus(window, previous, parent_);
                context_.hover_changed();
+               if (!run_action || !pending)
+                 return;
+               // Read after the hand-back, which advances the generation.
+               const auto input = context_.input_generation();
+               const auto serial = serial_;
+               (void)root_.DispatcherQueue().TryEnqueue(
+                   [this, weak, input, serial,
+                    task = std::move(pending->task)]() mutable {
+                     if (!weak.expired() && !OwnsInput() && serial == serial_ &&
+                         input == context_.input_generation())
+                       task();
+                   });
              });
+}
+
+void LibraryPanel::RequestSpaceCreation() {
+  if (shown_section_ == LibrarySection::kSpaces)
+    CloseThen([this] { context_.delegate.OnLibrarySpaceCreate(); });
+}
+
+void LibraryPanel::CloseThen(Task task) {
+  if (!open_ || action_after_close_)
+    return;
+  action_after_close_ =
+      CloseAction{context_.input_generation(), std::move(task)};
+  context_.delegate.OnLibraryDismissed();
 }
 
 void LibraryPanel::ResetBatch() noexcept {
@@ -729,8 +937,10 @@ void LibraryPanel::Render(const ShellViewModel& vm, xaml::ElementTheme theme) {
     return;
   }
   Build();
-  if (library.open)
+  if (library.open) {
     hide_.BeforeShow();
+    action_after_close_.reset();
+  }
   if (root_.RequestedTheme() != theme)
     root_.RequestedTheme(theme);
   Place(vm);
@@ -782,12 +992,25 @@ bool LibraryPanel::Contains(Point point) const noexcept {
 
 void LibraryPanel::Close() noexcept try {
   open_ = false;
+  action_after_close_.reset();
+  if (rows_)
+    rows_->CancelHistoryPress();
+  if (search_)
+    search_->CloseFilters();
+  if (confirmation_)
+    confirmation_->Close();
+  if (spaces_)
+    spaces_->Close();
+  if (pager_)
+    pager_->Render(nullptr);
   if (routing_form_)
     routing_form_->Close();
   ++serial_;
   ResetBatch();
   if (slide_)
     slider_.StopAnimation(slide_);
+  if (close_slide_)
+    slider_.StopAnimation(close_slide_);
   if (chrome_fade_)
     chrome_.StopAnimation(chrome_fade_);
   if (pulse_ && skeleton_)

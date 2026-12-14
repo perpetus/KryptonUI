@@ -12,6 +12,7 @@
 #include <algorithm>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "window_app_icon.hpp"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -126,8 +127,9 @@ BrowserIconSettings::BrowserIconSettings(ViewContext& context,
     card.radio.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
     card.radio.VerticalContentAlignment(xaml::VerticalAlignment::Center);
     card.radio.Padding(UniformThickness(t.card_padding));
-    card.radio.CornerRadius(UniformCorners(std::max(
-        0.0f, kTokens.settings.card_radius - t.selected_border_width)));
+    SetChromeCorners(card.radio, UniformCorners(std::max(
+                                     0.0f, kTokens.settings.card_radius -
+                                               t.selected_border_width)));
     card.radio.UseSystemFocusVisuals(true);
     // Draw keyboard focus around the card's outline, not inside it.
     card.radio.FocusVisualMargin(UniformThickness(-t.selected_border_width));

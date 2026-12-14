@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "icon_view.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -36,8 +37,8 @@ std::unique_ptr<QuickWindowCards::Card> QuickWindowCards::Create(
   const auto& root = card->surface.Root();
   root.AllowFocusOnInteraction(false);
   card->frame = controls::Border();
-  card->frame.CornerRadius(
-      UniformCorners(id ? kQuick.download_radius : kQuick.intro_radius));
+  SetChromeCorners(card->frame, UniformCorners(id ? kQuick.download_radius
+                                                  : kQuick.intro_radius));
   const auto x =
       id ? kQuick.download_padding_inline : kQuick.intro_padding_inline;
   const auto y =
@@ -76,7 +77,7 @@ std::unique_ptr<QuickWindowCards::Card> QuickWindowCards::Create(
   button.MinHeight(0);
   button.Margin({});
   button.Padding(UniformThickness(kQuick.dismiss_padding));
-  button.CornerRadius(UniformCorners(kQuick.dismiss_radius));
+  SetChromeCorners(button, UniformCorners(kQuick.dismiss_radius));
   button.IsTabStop(false);
   button.AllowFocusOnInteraction(false);
   button.VerticalAlignment(xaml::VerticalAlignment::Top);
@@ -158,9 +159,11 @@ void QuickWindowCards::SetGlow(Card& card, float width, float height) {
     card.glow.Size(size);
     card.glow_shape.Offset({inset, inset});
     card.glow_shape.Size({width, height});
-    card.glow_shape.CornerRadius(
-        {kQuick.download_radius, kQuick.download_radius});
   }
+  const auto radius =
+      static_cast<float>(ChromeRadius(card.frame, kQuick.download_radius));
+  if (card.glow_shape.CornerRadius().x != radius)
+    card.glow_shape.CornerRadius({radius, radius});
   if (card.glow.IsVisible() != enabled)
     card.glow.IsVisible(enabled);
 }
@@ -370,7 +373,7 @@ void GlancePromptCard::Ensure() {
   context_.brushes.Install(root);
   root.AllowFocusOnInteraction(false);
   frame_ = controls::Border();
-  frame_.CornerRadius(UniformCorners(kQuick.intro_radius));
+  SetChromeCorners(frame_, UniformCorners(kQuick.intro_radius));
   frame_.Padding({kQuick.intro_padding_inline, kQuick.intro_padding_block,
                   kQuick.intro_padding_inline, kQuick.intro_padding_block});
   controls::Grid columns;
@@ -417,7 +420,7 @@ void GlancePromptCard::Ensure() {
   button.MinHeight(0);
   button.Margin({});
   button.Padding(UniformThickness(kQuick.dismiss_padding));
-  button.CornerRadius(UniformCorners(kQuick.dismiss_radius));
+  SetChromeCorners(button, UniformCorners(kQuick.dismiss_radius));
   button.VerticalAlignment(xaml::VerticalAlignment::Top);
   controls::Grid::SetColumn(button, 1);
   columns.Children().Append(button);

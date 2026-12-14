@@ -14,6 +14,7 @@
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/onboarding.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -455,11 +456,11 @@ void OnboardingMoments::RenderColor(const OnboardingVm& vm) {
       button->control.Width(editor.swatch_size);
       button->control.Height(editor.swatch_size);
       button->control.Margin(UniformThickness(0));
-      button->control.CornerRadius(UniformCorners(editor.swatch_size / 2));
+      SetChromeCorners(button->control, UniformCorners(editor.swatch_size / 2));
       controls::Border dot;
       dot.Width(editor.swatch_size);
       dot.Height(editor.swatch_size);
-      dot.CornerRadius(UniformCorners(editor.swatch_size / 2));
+      SetChromeCorners(dot, UniformCorners(editor.swatch_size / 2));
       media::SolidColorBrush color;
       dot.Background(color);
       button->control.Content(dot);

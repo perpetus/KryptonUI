@@ -260,6 +260,7 @@ void FolderIcon::Update(bool open,
   if (!initialized_ || dots_visible_ != dots_visible || !animated) {
     const auto fade = [&](const composition::Visual& visual, bool visible) {
       if (initialized_ && animate && animated) {
+        opacity_.Duration(Ms(motion.Duration(t.motion_ms)));
         opacity_.InsertKeyFrame(1, visible ? 1.0f : 0.0f, easing_);
         visual.StartAnimation(L"Opacity", opacity_);
       } else {
@@ -273,6 +274,7 @@ void FolderIcon::Update(bool open,
   }
   if (!initialized_ || open_ != open || !animated) {
     if (initialized_ && animate && animated) {
+      animation_.Duration(Ms(motion.Duration(t.motion_ms)));
       animation_.InsertKeyFrame(1, open ? 1.0f : 0.0f, easing_);
       progress_.StartAnimation(L"Open", animation_);
     } else {

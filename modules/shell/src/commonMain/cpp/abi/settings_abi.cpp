@@ -90,9 +90,13 @@ void FillSettingsUi(KrShellUI& ui) {
         return Fail(ErrorCode::kInvalidArgument, "Invalid About details");
       const bool has_release_notes =
           KR_HAS_FIELD(value, KrSettingsSnapshot, show_release_notes);
-      const auto supported = has_release_notes
-                                 ? ~std::uint64_t{0}
-                                 : ~SettingsBit(SettingsControl::kReleaseNotes);
+      const bool has_archive =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, archive_inactive_tabs);
+      auto supported = ~std::uint64_t{0};
+      if (!has_release_notes)
+        supported &= ~SettingsBit(SettingsControl::kReleaseNotes);
+      if (!has_archive || value->archive_inactive_tabs > 4)
+        supported &= ~SettingsBit(SettingsControl::kArchiveInactiveTabs);
       return static_cast<Shell*>(self)->SetBrowserSettings(
           {value->revision, value->controls & supported,
            value->managed & supported, value->actions, value->startup,
@@ -100,7 +104,10 @@ void FillSettingsUi(KrShellUI& ui) {
            Copy(value->download_location), Copy(value->product),
            Copy(value->version), Copy(value->build), Copy(base_product),
            Copy(base_version), Copy(engine_product), Copy(engine_version),
-           Copy(platform), !has_release_notes || value->show_release_notes});
+           Copy(platform), !has_release_notes || value->show_release_notes,
+           has_archive && value->archive_inactive_tabs <= 4
+               ? value->archive_inactive_tabs
+               : 0});
     });
   };
   ui.set_local_models = [](void* self,

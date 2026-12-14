@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "native_appearance.hpp"
+
 namespace kr::win {
 namespace {
 controls::TextBlock Wrapped(bool heading = false) {
@@ -36,7 +38,7 @@ PrivacySettings::PrivacySettings(ViewContext& context,
   heading_ = Wrapped(true);
   root_.Children().Append(heading_);
   if (!styled_)
-    heading_.FontSize(kTokens.type.size_workspace);
+    SetChromeFontSize(heading_, kTokens.type.size_workspace);
   restart_.IsClosable(false);
   restart_.Severity(controls::InfoBarSeverity::Informational);
   restart_.ActionButton(relaunch_);
@@ -52,7 +54,7 @@ PrivacySettings::PrivacySettings(ViewContext& context,
                                : kTokens.spacing.section_gap);
     headings_[i] = Wrapped(true);
     if (!styled_)
-      headings_[i].FontSize(kTokens.type.size_workspace);
+      SetChromeFontSize(headings_[i], kTokens.type.size_workspace);
     groups_[i].Children().Append(headings_[i]);
     root_.Children().Append(groups_[i]);
   }
@@ -122,14 +124,14 @@ void PrivacySettings::Reconcile(const PrivacyFeaturesVm& vm, UiTextView text) {
       AddColumn(row.main, 1, xaml::GridUnitType::Star);
       AddColumn(row.main, 0, xaml::GridUnitType::Auto);
       row.title = Wrapped();
-      row.title.FontSize(kTokens.settings.body_size);
+      SetChromeFontSize(row.title, kTokens.settings.body_size);
       row.title.Foreground(style_.text);
       row.details.Spacing(kTokens.spacing.tab_gap);
       row.summary = Wrapped();
       row.risk = Wrapped();
-      row.summary.FontSize(kTokens.settings.description_size);
+      SetChromeFontSize(row.summary, kTokens.settings.description_size);
       row.summary.Foreground(style_.secondary);
-      row.risk.FontSize(kTokens.settings.description_size);
+      SetChromeFontSize(row.risk, kTokens.settings.description_size);
       row.risk.Foreground(style_.secondary);
       row.labels.Children().Append(row.title);
       row.labels.Children().Append(row.summary);

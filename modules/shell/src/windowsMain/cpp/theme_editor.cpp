@@ -14,7 +14,9 @@
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/theme_editor.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 ThemeEditor::~ThemeEditor() {
@@ -61,7 +63,7 @@ void ThemeEditor::Build() {
   surface_.Background(context_.brushes.overlay);
   surface_.BorderBrush(context_.brushes.preview_border);
   surface_.BorderThickness(UniformThickness(t.border_width));
-  surface_.CornerRadius(UniformCorners(t.radius));
+  SetChromeCorners(surface_, UniformCorners(t.radius));
   surface_.Padding(UniformThickness(t.padding));
   scroll_ = controls::ScrollViewer();
   scroll_.VerticalScrollBarVisibility(controls::ScrollBarVisibility::Auto);
@@ -159,14 +161,14 @@ void ThemeEditor::Build() {
     swatch.button->control.Width(t.swatch_size);
     swatch.button->control.Height(t.swatch_size);
     swatch.button->control.Margin(UniformThickness(0));
-    swatch.button->control.CornerRadius(UniformCorners(t.swatch_size / 2));
+    SetChromeCorners(swatch.button->control, UniformCorners(t.swatch_size / 2));
     swatch.button->control.HorizontalAlignment(
         xaml::HorizontalAlignment::Center);
     controls::Grid tile;
     tile.Width(t.swatch_size);
     tile.Height(t.swatch_size);
     for (auto& layer : swatch.layers) {
-      layer.CornerRadius(UniformCorners(t.swatch_size / 2));
+      SetChromeCorners(layer, UniformCorners(t.swatch_size / 2));
       tile.Children().Append(layer);
     }
     swatch.layers[0].Background(swatch.base);
@@ -187,7 +189,7 @@ void ThemeEditor::Build() {
     presets_.Children().Append(swatch.button->control);
   }
   controls_card_ = controls::Border();
-  controls_card_.CornerRadius(UniformCorners(t.controls_card_radius));
+  SetChromeCorners(controls_card_, UniformCorners(t.controls_card_radius));
   controls_card_.BorderThickness(
       UniformThickness(t.controls_card_border_width));
   controls_card_.Padding(
@@ -447,6 +449,8 @@ void ThemeEditor::OpenWhenLoaded() noexcept {
     if (popup_.XamlRoot() != owner_.XamlRoot())
       popup_.XamlRoot(owner_.XamlRoot());
     if (!popup_.IsOpen()) {
+      PreparePopupTypography(popup_,
+                             popup_.Child().try_as<xaml::FrameworkElement>());
       popup_.IsOpen(true);
       fade_.Play(content_, context_.motion, context_.brushes.high_contrast());
       canvas_->Root().Focus(xaml::FocusState::Programmatic);

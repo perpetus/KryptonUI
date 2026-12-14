@@ -77,6 +77,7 @@ class DownloadEntry {
   void CancelPress();
   void Reset();
   void RefreshHover();
+  void SetLibraryRowHeight(RowHeight height);
   [[nodiscard]] const controls::Grid& Root() const noexcept { return root_; }
   [[nodiscard]] DownloadId id() const noexcept { return id_; }
 

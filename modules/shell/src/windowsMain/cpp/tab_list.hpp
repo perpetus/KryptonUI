@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "container_marker.hpp"
 #include "favorites_grid.hpp"
 #include "folder_icon.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
@@ -74,6 +75,7 @@ struct SplitPaneChrome {
   std::size_t index = kMaxSplitMembers;
   std::size_t total = 0;
   controls::Border separator{nullptr};
+  ContainerMarker container_marker;
   controls::Button::Click_revoker selected;
   xaml::UIElement::PointerEntered_revoker entered;
   xaml::UIElement::PointerExited_revoker exited;
@@ -125,6 +127,7 @@ struct TabRow {
   bool dimmed = false;
   controls::Grid hit_target{nullptr};
   controls::Border background{nullptr};
+  ContainerMarker container_marker;
   controls::Border divider{nullptr};
   // Top bar: the row's part of its container's fill, and the attached active
   // tab's shape with its concave lower corners.
@@ -198,6 +201,23 @@ class TabList {
   TabList(ViewContext& context, bool& anchors_dirty);
   ~TabList();
   void Render(const ShellViewModel& vm);
+  void RenderLibraryRows(const ShellViewModel& parent,
+                         SpaceId space,
+                         std::span<const FolderRowVm> folders,
+                         std::span<const TabItemVm> pinned,
+                         std::span<const TabItemVm> tabs);
+  [[nodiscard]] std::size_t LibraryDropIndex(
+      Point point,
+      std::span<const LibrarySpaceRowVm> rows,
+      std::size_t end);
+  void ClearLibraryInsertion();
+  [[nodiscard]] bool ContainsLibraryTab(TabId tab) const;
+  [[nodiscard]] bool ContainsLibraryFolder(FolderId folder) const;
+  [[nodiscard]] std::pair<bool, bool> LibraryScrollEdges();
+  std::move_only_function<bool(TabId, Point, bool)> library_drop;
+  Task clear_library_drop, library_scrolled;
+  void UpdateContainerMarkers(const ContainerState& containers,
+                              bool theme_changed);
   void SetIconOnly(bool icons, bool narrow);
   void SetDockedFrame(bool sidebar_on_right, float outset, float row_inset);
   void SetHorizontal(bool horizontal);
@@ -216,6 +236,7 @@ class TabList {
   [[nodiscard]] bool ShowTabRenameEditor(TabId tab,
                                          TabId anchor,
                                          std::string_view title);
+  [[nodiscard]] bool ShowInlineFolderRenameEditor(FolderId folder);
   void CloseTabRenameEditor(bool return_focus = true) noexcept;
   [[nodiscard]] std::optional<std::uint64_t> InlineRenameSession()
       const noexcept {
@@ -246,8 +267,13 @@ class TabList {
   [[nodiscard]] xaml::FrameworkElement TabRenameAnchor(TabId tab) const;
   void EnsureTabRenameEditor();
   void EnsureInlineTabRenameEditor();
+  [[nodiscard]] bool ShowInlineRename(TabRow& row,
+                                      const winrt::hstring& title,
+                                      const winrt::hstring& accessible_name);
   void SubmitTabRename(std::string_view title);
+  void SubmitFolderRename(std::string_view title);
   void BuildTabs();
+  void ActivateRow(TabId id, bool split_pane = false);
   void SetHovered(TabRow& row, bool hovered);
   void LayoutHorizontalRows();
   void SizeHorizontalRow(TabRow& row);
@@ -267,6 +293,7 @@ class TabList {
   void UpdateSplitRow(TabRow& row, bool animate = false);
   std::unique_ptr<SplitPaneChrome> MakeSplitPane(TabRow& row, TabId id);
   void UpdateSplitPaneLayout(const TabRow& row, SplitPaneChrome& pane);
+  void SetSplitPaneContainerMarker(SplitPaneChrome& pane);
   void PaintSplitRow(TabRow& row, bool animate);
   void HideSplitRow(TabRow& row);
   void RefreshSplitHover(TabRow& row, bool hovered);
@@ -283,6 +310,7 @@ class TabList {
   [[nodiscard]] static bool UpdateTabRecord(TabRecord& record,
                                             const TabItemVm& tab);
   void ReconcileTabs(const ShellViewModel& vm);
+  void StyleLibraryDivider(TabRow& row);
   void UpdateActiveTab(const ShellViewModel& vm);
   // Sidebar drags (tab_list_drag.cpp). Tabs, folders and Essentials move with
   // the pointer captured by the list rather than through system drag and
@@ -338,6 +366,8 @@ class TabList {
   void OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args);
   [[nodiscard]] bool BeginDrag(const xaml::Input::PointerRoutedEventArgs& args);
   void UpdateDrag(const xaml::Input::PointerRoutedEventArgs& args);
+  [[nodiscard]] Point LibraryDragPoint(
+      const xaml::Input::PointerRoutedEventArgs& args) const;
   void ScrollForDrag(Point pointer);
   void MeasureDragSlots();
   [[nodiscard]] DropTarget ListTarget(Point point);
@@ -399,6 +429,23 @@ class TabList {
   std::array<controls::ItemsPanelTemplate, 2> panels_{nullptr, nullptr};
   bool records_prepared_ = false;
   std::unordered_map<void*, std::unique_ptr<TabRow>> rows_;
+  void SetContainerMarker(TabRow& row);
+  void PlaceContainerMarker(TabRow& row);
+  bool container_markers_high_contrast_ = false;
+  bool library_rows_ = false;
+  RowHeight row_height_ = RowHeight::kRegular;
+  SpaceId library_space_;
+  void QueueLibraryReposition();
+  struct LibraryPosition {
+    TabId tab;
+    FolderId folder;
+    double y;
+  };
+  std::vector<LibraryPosition> library_positions_;
+  xaml::FrameworkElement::LayoutUpdated_revoker library_layout_;
+  winrt::Microsoft::UI::Composition::Vector3KeyFrameAnimation
+      library_reposition_{nullptr};
+  Rect library_drag_origin_;
   std::vector<IInspectable> desired_, displayed_;
   IInspectable favorites_header_ =
       winrt::box_value(winrt::hstring(L"Favorites"));
@@ -406,6 +453,7 @@ class TabList {
   controls::ListViewItem new_tab_item_{nullptr};
   xaml::UIElement::RightTapped_revoker new_tab_context_;
   winrt::weak_ref<controls::MenuFlyout> active_folder_menu_;
+  FolderId rename_folder_;
   enum class RenamePressPhase { kPressed, kArmed, kReleased };
   struct RenamePress {
     TabId tab;

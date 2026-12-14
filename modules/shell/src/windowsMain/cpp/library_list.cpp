@@ -9,6 +9,9 @@
 
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "library_boost_row.hpp"
+#include "library_history_row.hpp"
+#include "native_appearance.hpp"
 #include "native_theme.hpp"
 
 namespace kr::win {
@@ -36,6 +39,8 @@ struct LibraryList::Row {
   controls::Border tile{nullptr}, play{nullptr};
   controls::Image picture{nullptr};
   std::unique_ptr<DownloadEntry> download;
+  std::unique_ptr<LibraryHistoryRow> history;
+  std::unique_ptr<LibraryBoostRow> boost;
   std::unique_ptr<IconView> play_icon;
   xaml::UIElement::RightTapped_revoker context;
 };
@@ -89,6 +94,8 @@ LibraryList::LibraryList(ViewContext& context, bool tiles, Bounds bounds)
           found->second->token = 0;
           if (found->second->download)
             found->second->download->Reset();
+          if (found->second->history)
+            found->second->history->Reset();
         }
         return;
       }
@@ -106,9 +113,10 @@ LibraryList::LibraryList(ViewContext& context, bool tiles, Bounds bounds)
         row->root = root;
         container.HorizontalContentAlignment(
             xaml::HorizontalAlignment::Stretch);
+        container.AllowFocusOnInteraction(false);
         container.Padding(UniformThickness(0));
         container.MinHeight(0);
-        container.CornerRadius(UniformCorners(kLibrary.row_radius));
+        SetChromeCorners(container, UniformCorners(kLibrary.row_radius));
         if (tiles_)
           container.Margin(UniformThickness(kLibrary.grid_gap / 2));
         row->context = container.RightTapped(
@@ -133,7 +141,10 @@ LibraryList::LibraryList(ViewContext& context, bool tiles, Bounds bounds)
               args.Handled(true);
             });
       }
-      row->token = winrt::unbox_value<std::uint64_t>(args.Item());
+      const auto token = winrt::unbox_value<std::uint64_t>(args.Item());
+      if (row->history && row->token != token)
+        row->history->Reset();
+      row->token = token;
       UpdateRow(*row);
       args.Handled(true);
     } catch (...) {
@@ -201,8 +212,12 @@ void LibraryList::Render(std::span<const LibraryRowVm> rows,
                          LibrarySection section,
                          const LibraryPaletteVm& palette,
                          const ImageStore* images,
-                         UiTextView text) {
+                         UiTextView text,
+                         LibraryCapabilities capabilities,
+                         RowHeight row_height) {
   section_ = section;
+  capabilities_ = capabilities;
+  row_height_ = row_height;
   palette_ = palette;
   images_ = images;
   text_ = text;
@@ -314,11 +329,19 @@ void LibraryList::Render(std::span<const LibraryRowVm> rows,
 }
 
 void LibraryList::RefreshDownloadHover() {
-  if (!std::exchange(download_hover_pending_, false))
-    return;
-  for (const auto& [key, row] : rows_)
-    if (row->download && row->token && row->download->id())
+  const bool refresh_download = std::exchange(download_hover_pending_, false);
+  for (const auto& [key, row] : rows_) {
+    if (refresh_download && row->download && row->token && row->download->id())
       row->download->RefreshHover();
+    if (row->history && row->token)
+      row->history->Refresh();
+  }
+}
+
+void LibraryList::CancelHistoryPress() {
+  for (const auto& [key, row] : rows_)
+    if (row->history)
+      row->history->Reset();
 }
 
 void LibraryList::UpdateRow(Row& row) {
@@ -326,12 +349,18 @@ void LibraryList::UpdateRow(Row& row) {
   if (!current) {
     if (row.download)
       row.download->Reset();
+    if (row.history)
+      row.history->Reset();
     return;
   }
   const auto& record = *current;
   const bool heading = record.kind == LibraryRowKind::kHeading;
   const bool download = record.kind == LibraryRowKind::kDownload;
   const bool item = !heading && !download && !tiles_;
+  const bool history = record.kind == LibraryRowKind::kItem &&
+                       section_ == LibrarySection::kHistory;
+  const bool boost = record.kind == LibraryRowKind::kItem &&
+                     section_ == LibrarySection::kBoosts;
   row.container.IsHitTestVisible(!heading);
   if (heading && !row.heading) {
     row.heading = Label(L"", kLibrary.group_size);
@@ -349,12 +378,12 @@ void LibraryList::UpdateRow(Row& row) {
   }
   if (item && !row.item) {
     row.item = controls::Grid();
-    row.item.MinHeight(kLibrary.row_height);
     row.item.Padding(
         {kLibrary.row_padding_inline, 4, kLibrary.row_padding_inline, 4});
     row.item.ColumnSpacing(kLibrary.row_gap);
     AddColumn(row.item, kLibrary.row_icon_size, xaml::GridUnitType::Pixel);
     AddColumn(row.item, 1, xaml::GridUnitType::Star);
+    AddColumn(row.item, 0, xaml::GridUnitType::Auto);
     row.image = controls::Image();
     row.image.Width(kLibrary.row_icon_size);
     row.image.Height(kLibrary.row_icon_size);
@@ -377,9 +406,45 @@ void LibraryList::UpdateRow(Row& row) {
     row.item.Children().Append(text);
     row.root.Children().Append(row.item);
   }
+  if (history && !row.history) {
+    const auto invoke = [this, native = &row](LibraryCommand command) {
+      const auto* current = FindRecord(native->token);
+      if (section_ == LibrarySection::kHistory && current &&
+          current->kind == LibraryRowKind::kItem)
+        context_.delegate.OnLibraryCommand(section_, current->item, command);
+    };
+    row.history = std::make_unique<LibraryHistoryRow>(
+        context_, row.container, [invoke] { invoke(LibraryCommand::kOpen); },
+        [invoke] { invoke(LibraryCommand::kRemove); },
+        [invoke] { invoke(LibraryCommand::kOpenBackground); });
+    controls::Grid::SetColumn(row.history->Root(), 2);
+    row.item.Children().Append(row.history->Root());
+  }
+  if (row.history)
+    row.history->SetVisible(history, capabilities_.history, text_);
+  if (boost && !row.boost) {
+    row.boost = std::make_unique<LibraryBoostRow>(
+        context_,
+        [this, native = &row] {
+          const auto* value = FindRecord(native->token);
+          if (value && section_ == LibrarySection::kBoosts)
+            context_.delegate.OnLibraryCommand(section_, value->item,
+                                               LibraryCommand::kRemove);
+        },
+        [this, native = &row](bool enabled) {
+          const auto* value = FindRecord(native->token);
+          if (value && section_ == LibrarySection::kBoosts)
+            context_.delegate.OnLibraryItemEnabled(value->item, enabled);
+        });
+    controls::Grid::SetColumn(row.boost->Actions(), 2);
+    row.item.Children().Append(row.boost->Icon());
+    row.item.Children().Append(row.boost->Actions());
+  }
+  if (row.boost && !boost)
+    row.boost->Render(nullptr, false, false, false, text_);
   if (tiles_ && !row.tile) {
     row.tile = controls::Border();
-    row.tile.CornerRadius(UniformCorners(kLibrary.tile_radius));
+    SetChromeCorners(row.tile, UniformCorners(kLibrary.tile_radius));
     row.tile.Padding(UniformThickness(kLibrary.tile_padding));
     row.tile.Width(tile_);
     row.tile.Height(tile_);
@@ -390,7 +455,7 @@ void LibraryList::UpdateRow(Row& row) {
     row.play = controls::Border();
     row.play.Width(kLibrary.play_badge);
     row.play.Height(kLibrary.play_badge);
-    row.play.CornerRadius(UniformCorners(kLibrary.play_badge / 2));
+    SetChromeCorners(row.play, UniformCorners(kLibrary.play_badge / 2));
     row.play.Padding(UniformThickness(kLibrary.play_padding));
     row.play.Background(context_.brushes.For(Color{0x73000000u}));
     row.play.HorizontalAlignment(xaml::HorizontalAlignment::Center);
@@ -411,6 +476,11 @@ void LibraryList::UpdateRow(Row& row) {
       row.download->Reset();
     Show(row.download->Root(), download);
   }
+  if (item) {
+    const auto height = ResolveRowHeight(kLibrary.row_height, row_height_);
+    if (row.item.MinHeight() != height)
+      row.item.MinHeight(height);
+  }
   if (row.item)
     Show(row.item, item);
   if (heading) {
@@ -419,6 +489,7 @@ void LibraryList::UpdateRow(Row& row) {
     return;
   }
   if (download) {
+    row.download->SetLibraryRowHeight(row_height_);
     auto value = record.download;
     value.file_name = record.file_name;
     value.status = record.status;
@@ -445,7 +516,10 @@ void LibraryList::UpdateRow(Row& row) {
   const bool space = record.kind == LibraryRowKind::kSpace;
   row.title.FontWeight(space || record.active ? kSemiBold : kMedium);
   row.image.Source(picture);
-  Show(row.image, static_cast<bool>(picture));
+  Show(row.image, picture && !boost);
+  if (boost)
+    row.boost->Render(picture, record.enabled, true, capabilities_.boosts,
+                      text_);
   const bool custom = !record.glyph.empty();
   Show(row.glyph, !picture && custom);
   Show(row.fallback, !picture && !custom);
@@ -476,10 +550,11 @@ void LibraryList::UpdateRow(Row& row) {
 void LibraryList::Activate(const Record& record) {
   switch (record.kind) {
     case LibraryRowKind::kItem:
-      context_.delegate.OnLibraryCommand(section_, record.item,
-                                         section_ == LibrarySection::kBoosts
-                                             ? LibraryCommand::kToggle
-                                             : LibraryCommand::kOpen);
+      context_.delegate.OnLibraryCommand(
+          section_, record.item,
+          section_ == LibrarySection::kBoosts && !capabilities_.boosts
+              ? LibraryCommand::kToggle
+              : LibraryCommand::kOpen);
       return;
     case LibraryRowKind::kSpace:
       context_.delegate.OnSpaceSelected(record.space);

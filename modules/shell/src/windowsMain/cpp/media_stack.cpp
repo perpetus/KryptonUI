@@ -17,7 +17,9 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "library_visuals.hpp"
 #include "media_slider.hpp"
+#include "native_appearance.hpp"
 #include "native_theme.hpp"
+#include "native_typography.hpp"
 #include "sprite_icon.hpp"
 
 namespace kr::win {
@@ -104,7 +106,7 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
     : context(context) {
   root.Padding({kMedia.card_padding_inline, kMedia.card_padding_block,
                 kMedia.card_padding_inline, kMedia.card_padding_block});
-  root.CornerRadius(UniformCorners(kMedia.card_radius));
+  SetChromeCorners(root, UniformCorners(kMedia.card_radius));
   root.BorderThickness(UniformThickness(1));
   root.Child(main);
   notes_layer.IsHitTestVisible(false);
@@ -188,7 +190,7 @@ MediaStack::Card::Card(ViewContext& context, MediaStack& stack)
   focus->control.Width(kMedia.button_size);
   focus->control.Height(kMedia.button_size);
   focus->control.Margin(UniformThickness(0));
-  focus->control.CornerRadius(UniformCorners(kMedia.button_radius));
+  SetChromeCorners(focus->control, UniformCorners(kMedia.button_radius));
   focus_entered =
       focus->control.PointerEntered(winrt::auto_revoke, [this](auto&&, auto&&) {
         favicon.Visibility(xaml::Visibility::Collapsed);
@@ -353,7 +355,7 @@ void MediaStack::Card::UpdateNotes(bool visible, float scale) {
   fade.InsertExpressionKeyFrame(0, L"this.StartingValue");
   fade.InsertKeyFrame(1, show ? 1.0f : 0.0f,
                       Bezier(compositor, kMedia.note_fade_easing));
-  fade.Duration(Ms(kMedia.note_fade_ms));
+  fade.Duration(Ms(context.motion.Duration(kMedia.note_fade_ms)));
   if (!show) {
     notes_fade = compositor.CreateScopedBatch(
         composition::CompositionBatchTypes::Animation);
@@ -385,7 +387,7 @@ std::unique_ptr<NativeButton> MediaStack::Card::Button(
   button->control.Width(kMedia.button_size);
   button->control.Height(kMedia.button_size);
   button->control.Margin(UniformThickness(0));
-  button->control.CornerRadius(UniformCorners(kMedia.button_radius));
+  SetChromeCorners(button->control, UniformCorners(kMedia.button_radius));
   parent.Children().Append(button->control);
   return button;
 }
@@ -501,12 +503,12 @@ void MediaStack::Card::Reveal(bool expanded, bool animate) {
     fade.Target(L"Opacity");
     fade.InsertKeyFrame(0, 0);
     fade.InsertKeyFrame(1, 1, easing);
-    fade.Duration(Ms(kMedia.reveal_ms));
+    fade.Duration(Ms(context.motion.Duration(kMedia.reveal_ms)));
     auto rise = compositor.CreateVector3KeyFrameAnimation();
     rise.Target(L"Translation");
     rise.InsertKeyFrame(0, {0, kMedia.reveal_offset, 0});
     rise.InsertKeyFrame(1, {0, 0, 0}, easing);
-    rise.Duration(Ms(kMedia.reveal_ms));
+    rise.Duration(Ms(context.motion.Duration(kMedia.reveal_ms)));
     row.StartAnimation(fade);
     row.StartAnimation(rise);
   }
@@ -552,7 +554,8 @@ MediaStack::MediaStack(ViewContext& context) : context_(context) {
                  });
   Show(toolbar_button_->control, false);
   close_timer_ = root_.DispatcherQueue().CreateTimer();
-  close_timer_.Interval(Ms(kMedia.hover_close_delay_ms));
+  close_timer_.Interval(
+      Ms(context_.motion.Duration(kMedia.hover_close_delay_ms)));
   close_timer_.IsRepeating(false);
   close_tick_ = close_timer_.Tick(winrt::auto_revoke, [this](auto&&, auto&&) {
     if (dropdown_keyboard_ || PointerOverDropdown() ||
@@ -679,12 +682,12 @@ void MediaStack::Render(const ShellViewModel& vm) {
     fade.Target(L"Opacity");
     fade.InsertKeyFrame(0, 0);
     fade.InsertKeyFrame(1, 1);
-    fade.Duration(Ms(kMedia.reveal_ms));
+    fade.Duration(Ms(context_.motion.Duration(kMedia.reveal_ms)));
     auto rise = compositor.CreateVector3KeyFrameAnimation();
     rise.Target(L"Translation");
     rise.InsertKeyFrame(0, {0, kMedia.appear_offset, 0});
     rise.InsertKeyFrame(1, {0, 0, 0});
-    rise.Duration(Ms(kMedia.reveal_ms));
+    rise.Duration(Ms(context_.motion.Duration(kMedia.reveal_ms)));
     root_.StartAnimation(fade);
     root_.StartAnimation(rise);
   }
@@ -923,7 +926,7 @@ void MediaStack::OpenDropdown(bool keyboard, bool explicit_request) noexcept
                             : controls::Primitives::FlyoutShowMode::Transient);
   if (dropdown_.XamlRoot() != toolbar_button_->control.XamlRoot())
     dropdown_.XamlRoot(toolbar_button_->control.XamlRoot());
-  dropdown_.ShowAt(toolbar_button_->control, options);
+  ShowChromeFlyout(dropdown_, toolbar_button_->control, options);
   if (!dropdown_open_)
     return;
   UpdateClock();
@@ -1052,7 +1055,7 @@ void MediaStack::SetObscured(bool obscured) {
     root_.OpacityTransition(xaml::ScalarTransition());
   root_.OpacityTransition().Duration(
       Ms(context_.motion.Enabled(context_.brushes.high_contrast())
-             ? kMedia.reveal_ms
+             ? context_.motion.Duration(kMedia.reveal_ms)
              : 0));
   root_.IsHitTestVisible(!obscured);
   root_.Opacity(obscured ? 0 : 1);
@@ -1145,17 +1148,17 @@ void MediaStack::Restack(bool animate) {
     move.Target(L"Translation");
     move.InsertExpressionKeyFrame(0, L"this.StartingValue");
     move.InsertKeyFrame(1, {0, offset, 0}, easing);
-    move.Duration(Ms(kMedia.stack_ms));
+    move.Duration(Ms(context_.motion.Duration(kMedia.stack_ms)));
     auto size = compositor.CreateVector3KeyFrameAnimation();
     size.Target(L"Scale");
     size.InsertExpressionKeyFrame(0, L"this.StartingValue");
     size.InsertKeyFrame(1, {scale, scale, 1}, easing);
-    size.Duration(Ms(kMedia.stack_ms));
+    size.Duration(Ms(context_.motion.Duration(kMedia.stack_ms)));
     auto fade = compositor.CreateScalarKeyFrameAnimation();
     fade.Target(L"Opacity");
     fade.InsertExpressionKeyFrame(0, L"this.StartingValue");
     fade.InsertKeyFrame(1, opacity, easing);
-    fade.Duration(Ms(kMedia.reveal_ms));
+    fade.Duration(Ms(context_.motion.Duration(kMedia.reveal_ms)));
     root.Translation({0, offset, 0});
     root.Scale({scale, scale, 1});
     root.Opacity(opacity);

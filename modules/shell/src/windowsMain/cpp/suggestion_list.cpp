@@ -14,6 +14,7 @@
 
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -113,7 +114,7 @@ struct SuggestionList::Row {
                   tokens.row_padding_inline, tokens.row_padding_block});
     item.BorderThickness(UniformThickness(tokens.row_border_width));
     item.BorderBrush(context.brushes.transparent);
-    item.CornerRadius(UniformCorners(tokens.row_radius));
+    SetChromeCorners(item, UniformCorners(tokens.row_radius));
     AddColumn(content, 0, xaml::GridUnitType::Auto);
     AddColumn(content, 1, xaml::GridUnitType::Star);
     AddColumn(content, 0, xaml::GridUnitType::Auto);
@@ -121,7 +122,7 @@ struct SuggestionList::Row {
     const auto icon_host =
         content.FindName(L"SuggestionIcon").as<controls::Border>();
     icon_host.Padding(UniformThickness(tokens.icon_padding));
-    icon_host.CornerRadius(UniformCorners(tokens.icon_radius));
+    SetChromeCorners(icon_host, UniformCorners(tokens.icon_radius));
     icon_host.Margin({0, 0, tokens.icon_gap, 0});
     icon_host.VerticalAlignment(xaml::VerticalAlignment::Center);
     icon_host.Width(tokens.rich_image_size + tokens.icon_padding * 2);
@@ -137,7 +138,7 @@ struct SuggestionList::Row {
     glyph.VerticalAlignment(xaml::VerticalAlignment::Center);
     text = content.FindName(L"SuggestionText").as<controls::RichTextBlock>();
     BindInterfaceFont(text);
-    text.FontSize(kTokens.type.size);
+    SetChromeFontSize(text, kTokens.type.size);
     text.FontWeight(kMedium);
     text.TextWrapping(xaml::TextWrapping::Wrap);
     text.MaxLines(1);
@@ -155,14 +156,14 @@ struct SuggestionList::Row {
     action_text =
         content.FindName(L"SuggestionActionText").as<controls::TextBlock>();
     BindInterfaceFont(action_text);
-    action_text.FontSize(kTokens.type.size_small);
+    SetChromeFontSize(action_text, kTokens.type.size_small);
     action_text.FontWeight(kSemiBold);
     action_text.VerticalAlignment(xaml::VerticalAlignment::Center);
     const auto chip =
         content.FindName(L"SuggestionActionChip").as<controls::Border>();
     chip.Width(tokens.action_chip_size);
     chip.Height(tokens.action_chip_size);
-    chip.CornerRadius(UniformCorners(tokens.action_chip_radius));
+    SetChromeCorners(chip, UniformCorners(tokens.action_chip_radius));
     chip.Background(context.brushes.pill);
     chip.VerticalAlignment(xaml::VerticalAlignment::Center);
     action_glyph =
@@ -326,7 +327,7 @@ void SuggestionList::UpdateRow(Row& row) {
         run.FontWeight(style.Has(SuggestionTextStyle::kMatch) ? kBold
                                                               : kMedium);
         if (style.Has(SuggestionTextStyle::kToolbelt))
-          run.FontSize(kTokens.type.size_small);
+          SetChromeFontSize(run, kTokens.type.size_small);
         row.paragraph.Inlines().Append(run);
         row.runs.push_back({run, style, secondary});
       };
@@ -450,7 +451,8 @@ void SuggestionList::UpdateRemove(Row& row, const Record& record) {
     button.AllowFocusOnInteraction(false);
     button.Width(kTokens.overlay.action_chip_size);
     button.Height(kTokens.overlay.action_chip_size);
-    button.CornerRadius(UniformCorners(kTokens.overlay.action_chip_radius));
+    SetChromeCorners(button,
+                     UniformCorners(kTokens.overlay.action_chip_radius));
     button.Margin({kTokens.overlay.icon_gap, 0, 0, 0});
     controls::ToolTipService::SetToolTip(button,
                                          winrt::box_value(remove_tooltip_));

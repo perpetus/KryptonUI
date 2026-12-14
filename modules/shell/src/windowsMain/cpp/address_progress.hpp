@@ -18,7 +18,7 @@ namespace composition = winrt::Microsoft::UI::Composition;
 // Retained compositor visuals; navigation rules remain in commonMain.
 class AddressProgress {
  public:
-  explicit AddressProgress(controls::Grid root);
+  AddressProgress(controls::Grid root, const NativeMotion& motion);
   ~AddressProgress();
 
   void Render(const ShellViewModel::LoadingProgressVm& vm,
@@ -113,6 +113,8 @@ class AddressProgress {
   float target_ = 0, pending_progress_ = 0;
   bool requested_ = false, visible_ = false, finishing_ = false, ended_ = false;
   bool animations_ = true, shimmering_ = false, progress_running_ = false;
+  const NativeMotion& motion_;
+  float duration_scale_ = 1.0f;
   bool rtl_ = false, contrast_ = false, palette_ready_ = false;
   bool gradients_available_ = false, initialized_ = false;
   bool text_available_ = false, text_shining_ = false, text_finishing_ = false;

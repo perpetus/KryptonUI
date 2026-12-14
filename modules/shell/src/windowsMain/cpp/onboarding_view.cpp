@@ -16,6 +16,7 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/onboarding.hpp"
 #include "krypton/ui/presentation/theme_editor.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace composition = winrt::Microsoft::UI::Composition;
@@ -31,29 +32,29 @@ const auto& Onboarding() noexcept {
 float Gap() noexcept {
   return OnboardingRem(Onboarding().card_gap_rem);
 }
-SpringSpec RiseSpring() noexcept {
+SpringSpec RiseSpring(const NativeMotion& motion) noexcept {
   return {Onboarding().rise_spring_damping_ratio,
-          Onboarding().rise_spring_period_ms};
+          motion.Duration(Onboarding().rise_spring_period_ms)};
 }
-SpringSpec WordSpring() noexcept {
+SpringSpec WordSpring(const NativeMotion& motion) noexcept {
   return {Onboarding().word_spring_damping_ratio,
-          Onboarding().word_spring_period_ms};
+          motion.Duration(Onboarding().word_spring_period_ms)};
 }
-SpringSpec ActionSpring() noexcept {
+SpringSpec ActionSpring(const NativeMotion& motion) noexcept {
   return {Onboarding().action_spring_damping_ratio,
-          Onboarding().action_spring_period_ms};
+          motion.Duration(Onboarding().action_spring_period_ms)};
 }
-SpringSpec LandSpring() noexcept {
+SpringSpec LandSpring(const NativeMotion& motion) noexcept {
   return {Onboarding().land_spring_damping_ratio,
-          Onboarding().land_spring_period_ms};
+          motion.Duration(Onboarding().land_spring_period_ms)};
 }
-SpringSpec MorphSpring() noexcept {
+SpringSpec MorphSpring(const NativeMotion& motion) noexcept {
   return {Onboarding().morph_spring_damping_ratio,
-          Onboarding().morph_spring_period_ms};
+          motion.Duration(Onboarding().morph_spring_period_ms)};
 }
-SpringSpec PointSpring() noexcept {
+SpringSpec PointSpring(const NativeMotion& motion) noexcept {
   return {Onboarding().point_spring_damping_ratio,
-          Onboarding().point_spring_period_ms};
+          motion.Duration(Onboarding().point_spring_period_ms)};
 }
 composition::Compositor UiCompositor() {
   return xaml::Media::CompositionTarget::GetCompositorForCurrentThread();
@@ -374,7 +375,9 @@ void OnboardingView::BuildGhost() {
   ghost_stroke_ = compositor.CreateColorBrush();
   for (auto& geometry : ghost_shapes_) {
     geometry = compositor.CreateRoundedRectangleGeometry();
-    geometry.CornerRadius({kTokens.radius.card, kTokens.radius.card});
+    const auto corner =
+        static_cast<float>(ChromeRadius(ghost_host_, kTokens.radius.card));
+    geometry.CornerRadius({corner, corner});
     auto shape = compositor.CreateSpriteShape(geometry);
     shape.FillBrush(ghost_fill_);
     shape.StrokeBrush(ghost_stroke_);
@@ -384,7 +387,7 @@ void OnboardingView::BuildGhost() {
   hosting::ElementCompositionPreview::SetElementChildVisual(ghost_host_,
                                                             ghost_);
   ghost_spring_ = compositor.CreateSpringVector2Animation();
-  Configure(ghost_spring_, MorphSpring());
+  Configure(ghost_spring_, MorphSpring(context_.motion));
 }
 
 void OnboardingView::BuildCard() {
@@ -402,8 +405,8 @@ void OnboardingView::BuildCard() {
   // Keep the fill in the same layout as the header, body and actions.
   card_background_ = controls::Border();
   card_background_.IsHitTestVisible(false);
-  card_background_.CornerRadius(
-      UniformCorners(OnboardingRem(t.card_radius_rem)));
+  SetChromeCorners(card_background_,
+                   UniformCorners(OnboardingRem(t.card_radius_rem)));
   card_background_.BorderThickness(UniformThickness(1));
   card_background_.Background(style_.card);
   card_background_.BorderBrush(style_.border);
@@ -418,7 +421,8 @@ void OnboardingView::BuildCard() {
   surface_layer_ = compositor.CreateLayerVisual();
   surface_ = compositor.CreateShapeVisual();
   surface_shape_ = compositor.CreateRoundedRectangleGeometry();
-  const float radius = OnboardingRem(t.card_radius_rem);
+  const auto radius = static_cast<float>(
+      ChromeRadius(card_background_, OnboardingRem(t.card_radius_rem)));
   surface_shape_.CornerRadius({radius, radius});
   surface_fill_ = compositor.CreateColorBrush();
   surface_stroke_ = compositor.CreateColorBrush();
@@ -434,7 +438,7 @@ void OnboardingView::BuildCard() {
   card_.Children().Append(surface_host_);
   place_spring_ = compositor.CreateSpringVector3Animation();
   place_spring_.Target(L"Translation");
-  Configure(place_spring_, MorphSpring());
+  Configure(place_spring_, MorphSpring(context_.motion));
 
   const float block = OnboardingRem(t.card_padding_block_rem);
   const float inline_padding = OnboardingRem(t.card_padding_inline_rem);
@@ -446,7 +450,7 @@ void OnboardingView::BuildCard() {
   back_ = MakeOnboardingButton(style_, context_, false, [this] {
     context_.delegate.OnOnboardingAction(OnboardingAction::kBack);
   });
-  back_->label.FontSize(OnboardingRem(t.back_rem));
+  SetChromeFontSize(back_->label, OnboardingRem(t.back_rem));
   back_->control.Padding(UniformThickness(0));
   header_.Children().Append(back_->control);
   rail_ = controls::Grid();
@@ -459,7 +463,7 @@ void OnboardingView::BuildCard() {
   rail_indicator_ = controls::Border();
   rail_indicator_.Width(t.rail_active_width);
   rail_indicator_.Height(t.rail_dot);
-  rail_indicator_.CornerRadius(UniformCorners(t.rail_dot / 2));
+  SetChromeCorners(rail_indicator_, UniformCorners(t.rail_dot / 2));
   rail_indicator_.Background(style_.accent);
   rail_indicator_.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   rail_.Children().Append(rail_indicator_);
@@ -569,7 +573,7 @@ void OnboardingView::BuildFlight() {
   flight_ = controls::Border();
   flight_.Width(size);
   flight_.Height(size);
-  flight_.CornerRadius(UniformCorners(t.icon_radius));
+  SetChromeCorners(flight_, UniformCorners(t.icon_radius));
   flight_.Background(style_.tile);
   flight_.Opacity(0);
   flight_.CenterPoint({size / 2, size / 2, 0});
@@ -777,7 +781,7 @@ void OnboardingView::RenderBackdrops(const ShellViewModel& vm) {
   }
   const Rect page = layout_.card.empty() ? client_ : layout_.card;
   PlaceAt(page_, page);
-  page_.CornerRadius(UniformCorners(layout_.card_radius));
+  SetResolvedCorners(page_, UniformCorners(layout_.card_radius));
   Show(grain_, !style_.high_contrast());
   const bool starting_reveal = Animate() && onboarding.reveal.serial != 0 &&
                                onboarding.reveal.serial != reveal_serial_;
@@ -799,7 +803,7 @@ void OnboardingView::RenderBackdrops(const ShellViewModel& vm) {
     xaml::ScalarTransition transition;
     transition.Duration(std::chrono::duration_cast<foundation::TimeSpan>(
         std::chrono::duration<float, std::milli>(
-            Onboarding().content_fade_ms)));
+            context_.motion.Duration(Onboarding().content_fade_ms))));
     tint_.OpacityTransition(transition);
   } else if (!Animate() && tint_.OpacityTransition()) {
     tint_.OpacityTransition(nullptr);
@@ -817,7 +821,7 @@ void OnboardingView::RenderHeader(const OnboardingVm& vm) {
     controls::Border dot;
     dot.Width(t.rail_dot);
     dot.Height(t.rail_dot);
-    dot.CornerRadius(UniformCorners(t.rail_dot / 2));
+    SetChromeCorners(dot, UniformCorners(t.rail_dot / 2));
     dot.Background(style_.border);
     rail_dots_panel_.Children().Append(dot);
     rail_dots_.push_back(dot);
@@ -835,7 +839,7 @@ void OnboardingView::RenderHeader(const OnboardingVm& vm) {
         rail_spring_ =
             CompositorFor(rail_indicator_).CreateSpringVector3Animation();
         rail_spring_.Target(L"Translation");
-        Configure(rail_spring_, PointSpring());
+        Configure(rail_spring_, PointSpring(context_.motion));
       }
       rail_spring_.FinalValue(float3{x, 0, 0});
       rail_indicator_.StartAnimation(rail_spring_);
@@ -934,7 +938,7 @@ void OnboardingView::RenderField(const OnboardingVm& vm) {
       if (!point_spring_) {
         point_spring_ = CompositorFor(point).CreateSpringVector3Animation();
         point_spring_.Target(L"Translation");
-        Configure(point_spring_, PointSpring());
+        Configure(point_spring_, PointSpring(context_.motion));
       }
       point_spring_.FinalValue(target);
       point.StartAnimation(point_spring_);
@@ -988,7 +992,7 @@ void OnboardingView::RenderGhost(const ShellViewModel& vm) {
     if (Animate()) {
       auto fade = compositor.CreateScalarKeyFrameAnimation();
       fade.InsertKeyFrame(1, want ? 1.0f : 0.0f);
-      fade.Duration(Ms(kTokens.motion.fast_ms));
+      fade.Duration(Ms(context_.motion.Duration(kTokens.motion.fast_ms)));
       ghost_.StartAnimation(L"Opacity", fade);
     } else {
       ghost_.Opacity(want ? 1.0f : 0.0f);
@@ -1018,8 +1022,8 @@ void OnboardingView::Veil(bool on, float duration_ms, float delay_ms) {
   fade.InsertExpressionKeyFrame(0, L"this.StartingValue");
   fade.InsertKeyFrame(1, on ? 1.0f : 0.0f,
                       Bezier(compositor, Onboarding().ease_out));
-  fade.Duration(Ms(duration_ms));
-  fade.DelayTime(Ms(delay_ms));
+  fade.Duration(Ms(context_.motion.Duration(duration_ms)));
+  fade.DelayTime(Ms(context_.motion.Duration(delay_ms)));
   veil_.StartAnimation(fade);
 }
 
@@ -1056,7 +1060,7 @@ void OnboardingView::Reveal(const ShellViewModel& vm) {
   grow.InsertKeyFrame(0, {0, 0});
   grow.InsertKeyFrame(1, {radius, radius},
                       Bezier(compositor, kTokens.icon_packs.bezier));
-  grow.Duration(Ms(kTokens.motion.slow_ms));
+  grow.Duration(Ms(context_.motion.Duration(kTokens.motion.slow_ms)));
   reveal_batch_.Begin(compositor);
   reveal_shape_.StartAnimation(L"Radius", grow);
   reveal_batch_.End([this] {
@@ -1098,12 +1102,12 @@ void OnboardingView::Fly(const ShellViewModel& vm) {
   const auto& t = Onboarding();
   auto travel = compositor.CreateSpringVector3Animation();
   travel.Target(L"Translation");
-  Configure(travel, LandSpring());
+  Configure(travel, LandSpring(context_.motion));
   travel.InitialValue(float3{0, 0, 0});
   travel.FinalValue(float3{to.x - from.x, to.y - from.y, 0});
   auto shrink = compositor.CreateSpringVector3Animation();
   shrink.Target(L"Scale");
-  Configure(shrink, LandSpring());
+  Configure(shrink, LandSpring(context_.motion));
   const float landed =
       std::clamp(std::min(target.width, target.height) / size, 0.3f, 1.0f);
   shrink.InitialValue(float3{1, 1, 1});
@@ -1113,7 +1117,8 @@ void OnboardingView::Fly(const ShellViewModel& vm) {
   appear.InsertKeyFrame(0, 1);
   appear.InsertKeyFrame(0.7f, 1);
   appear.InsertKeyFrame(1, 0);
-  appear.Duration(Ms(t.land_spring_period_ms + kTokens.motion.fast_ms));
+  appear.Duration(Ms(context_.motion.Duration(t.land_spring_period_ms +
+                                              kTokens.motion.fast_ms)));
   flight_.StartAnimation(travel);
   flight_.StartAnimation(shrink);
   flight_.StartAnimation(appear);
@@ -1121,7 +1126,7 @@ void OnboardingView::Fly(const ShellViewModel& vm) {
   const float ring = std::max(1.0f, std::min(target.width, target.height));
   ring_.Width(ring);
   ring_.Height(ring);
-  ring_.CornerRadius(UniformCorners(ring / 2));
+  SetChromeCorners(ring_, UniformCorners(ring / 2));
   ring_.CenterPoint({ring / 2, ring / 2, 0});
   controls::Canvas::SetLeft(ring_, to.x - client_.x - ring / 2);
   controls::Canvas::SetTop(ring_, to.y - client_.y - ring / 2);
@@ -1130,16 +1135,17 @@ void OnboardingView::Fly(const ShellViewModel& vm) {
   spread.InsertKeyFrame(0, {1, 1, 1});
   spread.InsertKeyFrame(1, {t.ring_scale, t.ring_scale, 1},
                         Bezier(compositor, t.ease_out));
-  spread.Duration(Ms(kTokens.motion.slow_ms));
-  spread.DelayTime(Ms(t.land_spring_period_ms * 0.6f));
+  spread.Duration(Ms(context_.motion.Duration(kTokens.motion.slow_ms)));
+  spread.DelayTime(
+      Ms(context_.motion.Duration(t.land_spring_period_ms * 0.6f)));
   spread.DelayBehavior(
       composition::AnimationDelayBehavior::SetInitialValueBeforeDelay);
   auto fade = compositor.CreateScalarKeyFrameAnimation();
   fade.Target(L"Opacity");
   fade.InsertKeyFrame(0, 1);
   fade.InsertKeyFrame(1, 0, Bezier(compositor, t.ease_out));
-  fade.Duration(Ms(kTokens.motion.slow_ms));
-  fade.DelayTime(Ms(t.land_spring_period_ms * 0.6f));
+  fade.Duration(Ms(context_.motion.Duration(kTokens.motion.slow_ms)));
+  fade.DelayTime(Ms(context_.motion.Duration(t.land_spring_period_ms * 0.6f)));
   fade.DelayBehavior(
       composition::AnimationDelayBehavior::SetInitialValueBeforeDelay);
   ring_.StartAnimation(spread);
@@ -1177,17 +1183,18 @@ void OnboardingView::ShowMoment(const OnboardingVm& vm, bool first) {
         parts.push_back(word_blocks_[i]);
       parts.push_back(ignition_body_);
       parts.push_back(ignition_actions_);
-      choreography_.Recede(parts, {.duration_ms = t.exit_ms,
-                                   .stagger_ms = t.exit_stagger_ms,
-                                   .easing = t.ease_in,
-                                   .to = {0, t.exit_rise, 0}});
+      choreography_.Recede(
+          parts, {.duration_ms = context_.motion.Duration(t.exit_ms),
+                  .stagger_ms = context_.motion.Duration(t.exit_stagger_ms),
+                  .easing = t.ease_in,
+                  .to = {0, t.exit_rise, 0}});
       delay = t.exit_ms + t.exit_stagger_ms * static_cast<float>(parts.size());
     } else if (animate) {
       const std::array<xaml::UIElement, 1> leaving{previous};
-      choreography_.Recede(leaving,
-                           {.duration_ms = t.recede_ms,
-                            .easing = t.ease_in,
-                            .to = {-t.recede_shift * direction, 0, 0}});
+      choreography_.Recede(
+          leaving, {.duration_ms = context_.motion.Duration(t.recede_ms),
+                    .easing = t.ease_in,
+                    .to = {-t.recede_shift * direction, 0, 0}});
     }
   }
   content_batch_.End([this, previous, next] {
@@ -1214,14 +1221,16 @@ void OnboardingView::ShowMoment(const OnboardingVm& vm, bool first) {
   } else {
     const auto parts = moments_->Parts(vm.step);
     if (animate && parts.size() == 3) {
-      content_motion_.Rise(parts.first(2),
-                           {.spring = RiseSpring(),
-                            .delay_ms = delay,
-                            .stagger_ms = t.rise_stagger_ms,
-                            .from = {t.rise_shift * direction, 0, 0}});
       content_motion_.Rise(
-          parts.subspan(2),
-          {.spring = RiseSpring(), .delay_ms = delay + 2 * t.rise_stagger_ms});
+          parts.first(2),
+          {.spring = RiseSpring(context_.motion),
+           .delay_ms = context_.motion.Duration(delay),
+           .stagger_ms = context_.motion.Duration(t.rise_stagger_ms),
+           .from = {t.rise_shift * direction, 0, 0}});
+      content_motion_.Rise(parts.subspan(2),
+                           {.spring = RiseSpring(context_.motion),
+                            .delay_ms = context_.motion.Duration(
+                                delay + 2 * t.rise_stagger_ms)});
     } else {
       Choreography::Snap(parts, true);
     }
@@ -1257,8 +1266,8 @@ void OnboardingView::FadeSurface(bool on, float duration_ms, float delay_ms) {
   fade.InsertExpressionKeyFrame(0, L"this.StartingValue");
   fade.InsertKeyFrame(1, on ? 1.0f : 0.0f,
                       Bezier(compositor, Onboarding().ease_out));
-  fade.Duration(Ms(duration_ms));
-  fade.DelayTime(Ms(delay_ms));
+  fade.Duration(Ms(context_.motion.Duration(duration_ms)));
+  fade.DelayTime(Ms(context_.motion.Duration(delay_ms)));
   fade.Target(L"Opacity");
   card_background_.StartAnimation(fade);
 }
@@ -1280,17 +1289,19 @@ void OnboardingView::PlayIgnition() {
   }
   mark_.Reset();
   mark_.Draw(true);
-  choreography_.Rise(words, {.spring = WordSpring(),
-                             .delay_ms = t.word_delay_ms,
-                             .stagger_ms = t.word_stagger_ms,
-                             .from = {0, t.word_rise, 0}});
-  choreography_.Rise(
-      rest, {.spring = ActionSpring(),
-             .delay_ms = t.word_delay_ms +
-                         t.word_stagger_ms * static_cast<float>(words.size()) +
-                         t.action_delay_ms,
-             .stagger_ms = t.rise_stagger_ms,
-             .from = {0, t.action_rise, 0}});
+  choreography_.Rise(words,
+                     {.spring = WordSpring(context_.motion),
+                      .delay_ms = context_.motion.Duration(t.word_delay_ms),
+                      .stagger_ms = context_.motion.Duration(t.word_stagger_ms),
+                      .from = {0, t.word_rise, 0}});
+  choreography_.Rise(rest,
+                     {.spring = ActionSpring(context_.motion),
+                      .delay_ms = context_.motion.Duration(
+                          t.word_delay_ms +
+                          t.word_stagger_ms * static_cast<float>(words.size()) +
+                          t.action_delay_ms),
+                      .stagger_ms = context_.motion.Duration(t.rise_stagger_ms),
+                      .from = {0, t.action_rise, 0}});
   // The theme blooms out of the mark as its strokes finish.
   const auto compositor = UiCompositor();
   const auto visual =
@@ -1307,8 +1318,8 @@ void OnboardingView::PlayIgnition() {
   auto grow = compositor.CreateVector2KeyFrameAnimation();
   grow.InsertKeyFrame(0, {0, 0});
   grow.InsertKeyFrame(1, {radius, radius}, Bezier(compositor, t.ease_out));
-  grow.Duration(Ms(t.bloom_ms));
-  grow.DelayTime(Ms(t.word_delay_ms));
+  grow.Duration(Ms(context_.motion.Duration(t.bloom_ms)));
+  grow.DelayTime(Ms(context_.motion.Duration(t.word_delay_ms)));
   grow.DelayBehavior(
       composition::AnimationDelayBehavior::SetInitialValueBeforeDelay);
   bloom_batch_.Begin(compositor);
@@ -1347,8 +1358,8 @@ void OnboardingView::Finish(const OnboardingVm& vm) {
       auto fade = compositor.CreateScalarKeyFrameAnimation();
       fade.InsertExpressionKeyFrame(0, L"this.StartingValue");
       fade.InsertKeyFrame(1, 0, ease);
-      fade.Duration(Ms(t.finish_fade_ms));
-      fade.DelayTime(Ms(delay));
+      fade.Duration(Ms(context_.motion.Duration(t.finish_fade_ms)));
+      fade.DelayTime(Ms(context_.motion.Duration(delay)));
       fade.DelayBehavior(
           composition::AnimationDelayBehavior::SetInitialValueAfterDelay);
       return fade;
@@ -1357,10 +1368,11 @@ void OnboardingView::Finish(const OnboardingVm& vm) {
       // The card becomes the address field: its content lifts away while
       // the surface morphs into place, then everything melts into the page.
       std::array<xaml::UIElement, 3> parts{header_, scroll_, actions_};
-      choreography_.Recede(parts, {.duration_ms = t.exit_ms,
-                                   .stagger_ms = t.exit_stagger_ms,
-                                   .easing = t.ease_in,
-                                   .to = {0, t.exit_rise, 0}});
+      choreography_.Recede(
+          parts, {.duration_ms = context_.motion.Duration(t.exit_ms),
+                  .stagger_ms = context_.motion.Duration(t.exit_stagger_ms),
+                  .easing = t.ease_in,
+                  .to = {0, t.exit_rise, 0}});
       const float2 canvas{client_.width, client_.height};
       surface_.Size(canvas);
       surface_layer_.Size(canvas);
@@ -1375,9 +1387,9 @@ void OnboardingView::Finish(const OnboardingVm& vm) {
             std::pair{L"CornerRadius",
                       float2{vm.ready_radius, vm.ready_radius}}}) {
         auto morph = compositor.CreateSpringVector2Animation();
-        Configure(morph, MorphSpring());
+        Configure(morph, MorphSpring(context_.motion));
         morph.FinalValue(value);
-        morph.DelayTime(Ms(t.exit_ms));
+        morph.DelayTime(Ms(context_.motion.Duration(t.exit_ms)));
         surface_shape_.StartAnimation(property, morph);
       }
       const float settle = t.exit_ms + t.morph_spring_period_ms;

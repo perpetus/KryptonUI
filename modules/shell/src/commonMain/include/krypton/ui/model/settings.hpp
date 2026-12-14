@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "krypton/ui/core/result.hpp"
+#include "krypton/ui/model/appearance_controls.hpp"
 #include "krypton/ui/model/glass.hpp"
 #include "krypton/ui/model/model.hpp"
 
@@ -24,7 +25,8 @@ enum class SettingsSection : std::uint32_t {
   kWorkspaces,
   kKeyboardShortcuts = 10,
   kLinks = 11,
-  kBrowserIcon = 12
+  kBrowserIcon = 12,
+  kContainers = 13
 };
 
 struct ShortcutCommand {
@@ -68,10 +70,24 @@ enum class AppearanceFlag : std::uint32_t {
   // UI preferences stored in the existing opaque appearance flags word.
   kMonochromeIcons = 1u << 14,
   // Two-tone icons and switches use the Windows accent colour.
-  kWindowsAccent = 1u << 15
+  kWindowsAccent = 1u << 15,
+  kMinimalMenus = 1u << 16,
+  kNormalMenus = 1u << 17,
+  kHideDefaultContainerMarkers = 1u << 18
 };
 template <>
 inline constexpr bool kIsFlagEnum<AppearanceFlag> = true;
+
+enum class MenuDensity { kMinimal, kCompact, kNormal };
+
+[[nodiscard]] constexpr MenuDensity MenuDensityOf(
+    Flags<AppearanceFlag> flags) noexcept {
+  if (flags.Has(AppearanceFlag::kMinimalMenus))
+    return MenuDensity::kMinimal;
+  if (flags.Has(AppearanceFlag::kNormalMenus))
+    return MenuDensity::kNormal;
+  return MenuDensity::kCompact;
+}
 
 // Matches KrIconPack; the first is the default.
 enum class IconPack : std::uint32_t {
@@ -111,6 +127,7 @@ struct AppearancePrefs {
   GlassMode glass_mode = GlassMode::kOff;
   WindowMaterialKind window_material = WindowMaterialKind::kSolid;
   BrowserIcon browser_icon = BrowserIcon::kDefault;
+  AppearanceControls customization;
   friend bool operator==(const AppearancePrefs&,
                          const AppearancePrefs&) = default;
 };
@@ -132,7 +149,14 @@ enum class AppearanceOption {
   kBrowserIcon,
   kShortcutSymbols,
   kTwoToneIcons,
-  kWindowsAccent
+  kWindowsAccent,
+  kMenuDensity,
+  kCornerStyle,
+  kRowHeight,
+  kReduceMotion,
+  kAnimationSpeed,
+  kInterfaceFontSize,
+  kChromeOpacity
 };
 [[nodiscard]] constexpr bool IsNativeWindowMaterial(
     WindowMaterialKind material) noexcept {
@@ -196,6 +220,7 @@ enum class BrowserSetting : std::uint32_t {
   kStartup,
   kAskDownloadLocation,
   kReleaseNotes,
+  kArchiveInactiveTabs,
   kCount
 };
 enum class SettingsAction : std::uint32_t {
@@ -234,6 +259,7 @@ enum class SettingsControl : std::uint32_t {
   kVersion,
   kSearch,
   kReleaseNotes,
+  kArchiveInactiveTabs,
   kCount
 };
 constexpr SettingsControl ControlFor(BrowserSetting setting) noexcept {
@@ -244,6 +270,8 @@ constexpr SettingsControl ControlFor(BrowserSetting setting) noexcept {
       return SettingsControl::kAskDownloadLocation;
     case BrowserSetting::kReleaseNotes:
       return SettingsControl::kReleaseNotes;
+    case BrowserSetting::kArchiveInactiveTabs:
+      return SettingsControl::kArchiveInactiveTabs;
     default:
       return SettingsControl::kCount;
   }
@@ -262,6 +290,7 @@ struct BrowserSettingsSnapshot {
   std::string base_product, base_version, engine_product, engine_version,
       platform;
   bool show_release_notes = true;
+  std::uint32_t archive_inactive_tabs = 0;
 
   [[nodiscard]] std::uint32_t ValueOf(BrowserSetting setting) const noexcept {
     switch (setting) {
@@ -271,6 +300,8 @@ struct BrowserSettingsSnapshot {
         return ask_download_location;
       case BrowserSetting::kReleaseNotes:
         return show_release_notes;
+      case BrowserSetting::kArchiveInactiveTabs:
+        return archive_inactive_tabs;
       default:
         return 0;
     }

@@ -4,10 +4,20 @@
 
 #include <utility>
 
+#include "container_picker.hpp"
+#include "krypton/ui/model/containers.hpp"
 #include "krypton/ui/platform/platform.hpp"
 #include "native_input.hpp"
 
 namespace kr::win {
+
+WorkspaceEditor::WorkspaceEditor(
+    HWND parent,
+    ViewContext& context,
+    std::move_only_function<void(bool)> focus_blocked)
+    : context_(context),
+      island_(parent),
+      focus_blocked_(std::move(focus_blocked)) {}
 WorkspaceEditor::~WorkspaceEditor() {
   lifetime_.reset();
   loaded_.revoke();
@@ -32,27 +42,30 @@ void WorkspaceEditor::Submit(
   if (profiles_shown_) {
     const auto index = profile_.SelectedIndex();
     const bool create = CreatingProfile();
-    const auto profile = !create && index >= 0 &&
-                                 static_cast<std::size_t>(index) <
-                                     profile_ids_.size()
-                             ? profile_ids_[static_cast<std::size_t>(index)]
-                             : ProfileId{};
+    const auto profile =
+        !create && index >= 0 &&
+                static_cast<std::size_t>(index) < profile_ids_.size()
+            ? profile_ids_[static_cast<std::size_t>(index)]
+            : ProfileId{};
     std::string created;
     if (create)
       created = winrt::to_string(new_profile_.Text());
-    accepted = create && created.empty()
-                   ? false
-                   : context_.delegate
-                         .OnWorkspaceProfileSubmitted(
-                             WorkspaceEditKind::kUpsert, name, glyph, profile,
-                             created)
-                         .has_value();
+    accepted =
+        create && created.empty()
+            ? false
+            : context_.delegate
+                  .OnWorkspaceProfileSubmitted(WorkspaceEditKind::kUpsert, name,
+                                               glyph, profile, created)
+                  .has_value();
   } else {
-    accepted = context_.delegate
-                   .OnWorkspaceSubmitted(WorkspaceEditKind::kUpsert, name,
-                                         glyph)
-                   .has_value();
+    accepted =
+        context_.delegate
+            .OnWorkspaceSubmitted(WorkspaceEditKind::kUpsert, name, glyph)
+            .has_value();
   }
+  if (accepted && default_container_ && default_container_->Changed())
+    (void)context_.delegate.OnDefaultContainerChanged(
+        container_space_, container_profile_, default_container_->Selected());
   if (!accepted) {
     error_.Text(required_text_);
     error_.Visibility(xaml::Visibility::Visible);
@@ -66,8 +79,8 @@ void WorkspaceEditor::Submit(
 void WorkspaceEditor::RenderProfiles(const WorkspaceEditorVm& vm,
                                      UiTextView text) {
   profiles_shown_ = !vm.icon_tab && !vm.profiles.empty();
-  const auto visibility = profiles_shown_ ? xaml::Visibility::Visible
-                                          : xaml::Visibility::Collapsed;
+  const auto visibility =
+      profiles_shown_ ? xaml::Visibility::Visible : xaml::Visibility::Collapsed;
   profile_.Visibility(visibility);
   if (!profiles_shown_) {
     new_profile_.Visibility(xaml::Visibility::Collapsed);
@@ -94,8 +107,8 @@ void WorkspaceEditor::RenderProfiles(const WorkspaceEditorVm& vm,
       profile_names_.push_back(choice.name);
       profile_.Items().Append(winrt::box_value(winrt::to_hstring(choice.name)));
     }
-    profile_.Items().Append(
-        winrt::box_value(winrt::to_hstring(text[UiText::kWorkspaceNewProfile])));
+    profile_.Items().Append(winrt::box_value(
+        winrt::to_hstring(text[UiText::kWorkspaceNewProfile])));
     profile_.SelectedIndex(selected);
     new_profile_.Text(L"");
   }
@@ -109,9 +122,9 @@ void WorkspaceEditor::RenderProfiles(const WorkspaceEditorVm& vm,
   new_profile_.Visibility(CreatingProfile() ? xaml::Visibility::Visible
                                             : xaml::Visibility::Collapsed);
   const bool unavailable = vm.profile_status != SpaceProfileStatus::kReady;
-  profile_note_.Text(winrt::to_hstring(
-      text[unavailable ? UiText::kWorkspaceProfileUnavailable
-                       : UiText::kWorkspaceProfileLocked]));
+  profile_note_.Text(
+      winrt::to_hstring(text[unavailable ? UiText::kWorkspaceProfileUnavailable
+                                         : UiText::kWorkspaceProfileLocked]));
   profile_note_.Visibility(vm.profile_locked || unavailable
                                ? xaml::Visibility::Visible
                                : xaml::Visibility::Collapsed);
@@ -132,6 +145,8 @@ void WorkspaceEditor::Build() {
   error_.TextWrapping(xaml::TextWrapping::Wrap);
   error_.Visibility(xaml::Visibility::Collapsed);
   profile_ = controls::ComboBox();
+  default_container_ = std::make_unique<ContainerPicker>(context_);
+  default_container_->Root().Visibility(xaml::Visibility::Collapsed);
   BindInterfaceFont(profile_, InterfaceFontDefault::kSystem);
   profile_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
   profile_.Visibility(xaml::Visibility::Collapsed);
@@ -142,17 +157,19 @@ void WorkspaceEditor::Build() {
   profile_note_ = Label(L"", kTokens.type.size);
   profile_note_.TextWrapping(xaml::TextWrapping::Wrap);
   profile_note_.Visibility(xaml::Visibility::Collapsed);
-  profile_changed_ = profile_.SelectionChanged(
-      winrt::auto_revoke, [this](auto&&, auto&&) {
+  profile_changed_ =
+      profile_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         new_profile_.Visibility(CreatingProfile()
                                     ? xaml::Visibility::Visible
                                     : xaml::Visibility::Collapsed);
+        RefreshContainerPickerEnabled();
       });
   content.Children().Append(name_);
   content.Children().Append(glyph_->Root());
   content.Children().Append(profile_);
   content.Children().Append(new_profile_);
   content.Children().Append(profile_note_);
+  content.Children().Append(default_container_->Root());
   content.Children().Append(error_);
   dialog_.Content(content);
   dialog_.DefaultButton(controls::ContentDialogButton::Primary);
@@ -235,9 +252,19 @@ void WorkspaceEditor::FinishClose() {
   if (glyph_)
     glyph_->Close();
   island_.Hide();
+  context_.hover_changed();
   if (std::exchange(requested_, false))
     context_.delegate.OnWorkspaceEditorDismissed();
   focus_blocked_(false);
+}
+
+void WorkspaceEditor::RefreshContainerPickerEnabled() {
+  const auto index = profile_.SelectedIndex();
+  const bool matches =
+      !profiles_shown_ ||
+      (index >= 0 && static_cast<std::size_t>(index) < profile_ids_.size() &&
+       profile_ids_[static_cast<std::size_t>(index)] == container_profile_);
+  default_container_->Root().IsEnabled(container_catalog_available_ && matches);
 }
 
 void WorkspaceEditor::Close() noexcept {
@@ -267,6 +294,25 @@ void WorkspaceEditor::Render(const WorkspaceEditorVm& vm,
     return;
   }
   Build();
+  container_catalog_available_ = false;
+  const bool edit_default = vm.id && !vm.icon_tab && vm.containers;
+  default_container_->Root().Visibility(
+      edit_default ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
+  if (edit_default) {
+    const auto profile =
+        vm.profile ? vm.profile : vm.containers->primary_profile;
+    if (container_space_ != vm.id || container_profile_ != profile ||
+        serial_ != vm.serial) {
+      container_space_ = vm.id;
+      container_profile_ = profile;
+      default_container_->Reset();
+      context_.delegate.OnDefaultContainerRequested(vm.id);
+    }
+    const auto* catalog = vm.containers->Catalog(profile);
+    container_catalog_available_ = catalog && catalog->available;
+    default_container_->Render(
+        catalog, profile, vm.containers->Default(vm.id, profile), text, true);
+  }
   island_.Root().FlowDirection(text.right_to_left
                                    ? xaml::FlowDirection::RightToLeft
                                    : xaml::FlowDirection::LeftToRight);
@@ -303,6 +349,7 @@ void WorkspaceEditor::Render(const WorkspaceEditorVm& vm,
   name_.Visibility(vm.icon_tab ? xaml::Visibility::Collapsed
                                : xaml::Visibility::Visible);
   RenderProfiles(vm, text);
+  RefreshContainerPickerEnabled();
   requested_ = true;
   island_.Show(client, scale, theme);
   TryOpen();

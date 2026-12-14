@@ -26,7 +26,9 @@
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/folder_layout.hpp"
 #include "live_folder_editor.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 #include "tab_preview_surface.hpp"
 
 namespace kr::win {
@@ -156,7 +158,11 @@ void TabList::EnsureInlineTabRenameEditor() {
           return;
         if (args.Key() == VirtualKey::Enter) {
           args.Handled(true);
-          SubmitTabRename(winrt::to_string(inline_rename_.Text()));
+          const auto title = winrt::to_string(inline_rename_.Text());
+          if (rename_folder_)
+            SubmitFolderRename(title);
+          else
+            SubmitTabRename(title);
         } else if (args.Key() == VirtualKey::Escape) {
           args.Handled(true);
           CloseTabRenameEditor();
@@ -170,6 +176,38 @@ void TabList::EnsureInlineTabRenameEditor() {
   inline_composition_ended_ = inline_rename_.TextCompositionEnded(
       winrt::auto_revoke,
       [this](auto&&, auto&&) { inline_rename_composing_ = false; });
+}
+
+bool TabList::ShowInlineRename(TabRow& row,
+                               const winrt::hstring& title,
+                               const winrt::hstring& accessible_name) {
+  try {
+    EnsureInlineTabRenameEditor();
+    BindInterfaceFont(inline_rename_);
+    inline_rename_.FontSize(row.title.FontSize());
+    inline_rename_.FontWeight(row.title.FontWeight());
+    inline_rename_.Foreground(row.title.Foreground());
+    inline_rename_.Margin(row.title.Margin());
+    inline_rename_.Text(title);
+    Accessible(inline_rename_, accessible_name);
+    SetToolTip(inline_rename_, {});
+    Grid::SetColumn(inline_rename_, Grid::GetColumn(row.title));
+    Grid::SetColumnSpan(inline_rename_, Grid::GetColumnSpan(row.title));
+    inline_rename_host_ = row.grid;
+    inline_rename_label_ = row.title;
+    inline_rename_host_.Children().Append(inline_rename_);
+    inline_rename_label_.Visibility(Visibility::Collapsed);
+    if (inline_rename_.Focus(xaml::FocusState::Programmatic) &&
+        inline_rename_host_) {
+      inline_rename_.SelectAll();
+      return true;
+    }
+    CloseTabRenameEditor();
+    return false;
+  } catch (...) {
+    CloseTabRenameEditor();
+    throw;
+  }
 }
 
 bool TabList::ShowTabRenameEditor(TabId tab,
@@ -190,40 +228,16 @@ bool TabList::ShowTabRenameEditor(TabId tab,
       record->second.row->grid.Visibility() == Visibility::Visible &&
       record->second.row->title.Visibility() == Visibility::Visible) {
     auto& row = *record->second.row;
-    try {
-      EnsureInlineTabRenameEditor();
-      BindInterfaceFont(inline_rename_);
-      inline_rename_.FontSize(row.title.FontSize());
-      inline_rename_.FontWeight(row.title.FontWeight());
-      inline_rename_.Foreground(row.title.Foreground());
-      inline_rename_.Margin(row.title.Margin());
-      inline_rename_.Text(title.empty() ? row.title.Text()
-                                        : winrt::to_hstring(title));
-      SetToolTip(inline_rename_, {});
-      Grid::SetColumn(inline_rename_, Grid::GetColumn(row.title));
-      Grid::SetColumnSpan(inline_rename_, Grid::GetColumnSpan(row.title));
-      inline_rename_host_ = row.grid;
-      inline_rename_label_ = row.title;
-      inline_rename_host_.Children().Append(inline_rename_);
-      inline_rename_label_.Visibility(Visibility::Collapsed);
-      if (inline_rename_.Focus(xaml::FocusState::Programmatic) &&
-          inline_rename_host_) {
-        inline_rename_.SelectAll();
-        return true;
-      }
-      CloseTabRenameEditor();
-      return false;
-    } catch (...) {
-      CloseTabRenameEditor();
-      throw;
-    }
+    return ShowInlineRename(
+        row, title.empty() ? row.title.Text() : winrt::to_hstring(title),
+        rename_text_[0]);
   }
   EnsureTabRenameEditor();
   rename_title_.Text(winrt::to_hstring(title));
   rename_reset_.IsEnabled(!title.empty());
   rename_error_.Visibility(Visibility::Collapsed);
   try {
-    rename_editor_.ShowAt(anchor);
+    ShowChromeFlyout(rename_editor_, anchor);
   } catch (...) {
     rename_anchor_unloaded_.revoke();
     rename_open_ = false;
@@ -235,10 +249,11 @@ bool TabList::ShowTabRenameEditor(TabId tab,
 }
 
 void TabList::CloseTabRenameEditor(bool return_focus) noexcept {
-  if (!rename_tab_)
+  if (!rename_open_)
     return;
   rename_tab_ = {};
   rename_anchor_ = {};
+  rename_folder_ = {};
   rename_anchor_unloaded_.revoke();
   if (auto host = std::exchange(inline_rename_host_, nullptr)) {
     bool owned_focus = false;
@@ -297,6 +312,10 @@ TabList::~TabList() {
 }
 
 void TabList::Render(const ShellViewModel& vm) {
+  if (std::exchange(row_height_, vm.theme.customization.rows) != row_height_) {
+    for (const auto& [key, row] : rows_)
+      SizeHorizontalRow(*row);
+  }
   const auto& single = kTokens.single_sidebar;
   const auto padding =
       vm.layout.toolbar_layout == ToolbarLayout::kSingle
@@ -331,7 +350,8 @@ void TabList::Render(const ShellViewModel& vm) {
         record.row->folder_icon->Update(
             !record.row->folder_collapsed, record.contains_active,
             record.row->data.url, folder_theme_, context_.brushes,
-            context_.motion, rendered_, record.row->folder_live_kind);
+            context_.motion, rendered_ && !library_rows_,
+            record.row->folder_live_kind);
       }
     }
   }
@@ -362,6 +382,11 @@ void TabList::Render(const ShellViewModel& vm) {
                                     : vm.layout.sidebar_visible) ||
                       !TabRenameAnchor(rename_anchor_) ||
                       !context_.delegate.OnTabRequested(rename_tab_)))
+    CloseTabRenameEditor();
+  if (rename_folder_ &&
+      (!vm.header.window_active || !vm.layout.sidebar_visible || horizontal_ ||
+       icon_only_ || narrow_rail_ ||
+       !context_.delegate.OnFolderRequested(rename_folder_)))
     CloseTabRenameEditor();
   for (const auto& [key, row] : rows_) {
     row->preview->Configure(preview_metrics_);
@@ -464,7 +489,7 @@ void TabList::SetNewTabButton(const xaml::FrameworkElement& button) {
         const auto point = args.GetPosition(tabs_);
         const auto bounds = context_.bounds(tabs_);
         args.Handled(true);
-        context_.request_menu(MenuKind::kSidebar,
+        context_.request_menu(MenuKind::kNewTabContainers,
                               std::to_underlying(SidebarZone::kTabs),
                               {bounds.x + point.X, bounds.y + point.Y, 0, 0});
       });
@@ -478,8 +503,9 @@ void TabList::SetHovered(TabRow& row, bool hovered) {
   row.hovered = hovered;
   if (!row.id && !row.folder)
     return;
-  context_.motion.PrepareBackground(row.background,
-                                    context_.brushes.high_contrast());
+  if (!library_rows_)
+    context_.motion.PrepareBackground(row.background,
+                                      context_.brushes.high_contrast());
   row.background.Background(
       row.active && Attached(row) ? context_.brushes.transparent
       : row.active
@@ -531,7 +557,7 @@ void TabList::ShowClear(TabRow& row, bool today_header) {
     clear->control.VerticalAlignment(xaml::VerticalAlignment::Stretch);
     clear->control.Padding(UniformThickness(0));
     clear->control.BorderThickness(UniformThickness(0));
-    clear->control.CornerRadius(UniformCorners(0));
+    SetChromeCorners(clear->control, UniformCorners(0));
     clear->control.Background(context_.brushes.transparent);
     for (const auto* key :
          {L"ButtonBackgroundPointerOver", L"ButtonBackgroundPressed",
@@ -602,7 +628,7 @@ void TabList::UpdateClear(TabRow& row) {
                                     : Visibility::Collapsed);
   clear.content.OpacityTransition().Duration(
       Ms(context_.motion.Enabled(context_.brushes.high_contrast())
-             ? kTokens.clear_tabs.fade_ms
+             ? context_.motion.Duration(kTokens.clear_tabs.fade_ms)
              : 0));
   clear.content.Opacity(clear.hovered || clear.has_focus ? 1
                         : revealed ? kTokens.clear_tabs.sidebar_hover_opacity
@@ -768,7 +794,8 @@ void TabList::SizeHorizontalRow(TabRow& row) {
   const double pad = grouped ? h.group_padding : 0.0;
   const double pill =
       !horizontal_
-          ? (narrow_rail_ ? kTokens.sidebar.narrow_rail_tile : s.tab_height)
+          ? (narrow_rail_ ? kTokens.sidebar.narrow_rail_tile
+                          : ResolveRowHeight(s.tab_height, row_height_))
           : std::max(0.0, static_cast<double>(
                               HorizontalTabHeight(static_cast<float>(strip))) -
                               2 * pad);
@@ -785,7 +812,7 @@ void TabList::SizeHorizontalRow(TabRow& row) {
         row.slot.first ? radius : 0.0, row.slot.last ? radius : 0.0,
         row.slot.last ? radius : 0.0, row.slot.first ? radius : 0.0};
     if (row.group_fill.CornerRadius() != corners)
-      row.group_fill.CornerRadius(corners);
+      SetChromeCorners(row.group_fill, corners);
     if (row.group_fill.Height() != pill + 2 * pad)
       row.group_fill.Height(pill + 2 * pad);
     if (row.group_fill.Background() != context_.brushes.pill)
@@ -803,7 +830,7 @@ void TabList::SizeHorizontalRow(TabRow& row) {
       row.shape.Margin(shape_margin);
     const xaml::CornerRadius corners{radius, radius, 0, 0};
     if (row.shape.CornerRadius() != corners)
-      row.shape.CornerRadius(corners);
+      SetChromeCorners(row.shape, corners);
     const double height =
         std::max(pill, strip - std::max(0.0, (strip - pill) / 2));
     if (row.shape.Height() != height)
@@ -824,6 +851,7 @@ void TabList::SizeHorizontalRow(TabRow& row) {
     return;
   if (row.background.Height() != pill)
     row.background.Height(pill);
+  PlaceContainerMarker(row);
   const double button_height = std::min<double>(s.close_button_size, pill);
   if (row.close.control.Height() != button_height)
     row.close.control.Height(button_height);
@@ -927,7 +955,7 @@ float TabList::FolderChipWidth(const winrt::hstring& title) {
   if (!chip_measure_) {
     chip_measure_ = TextBlock();
     BindInterfaceFont(chip_measure_);
-    chip_measure_.FontSize(kTokens.type.size);
+    SetChromeFontSize(chip_measure_, kTokens.type.size);
   }
   const auto inherited = tabs_.DataContext();
   if (chip_measure_.DataContext() != inherited)
@@ -1172,7 +1200,7 @@ void TabList::BuildTabs() {
   tab_click_ = tabs_.ItemClick(
       winrt::auto_revoke, [this](auto&&, const ItemClickEventArgs& args) {
         if (const auto tab = TabOf(args.ClickedItem())) {
-          context_.delegate.OnTabActivated(tab);
+          ActivateRow(tab);
         } else if (const auto value =
                        args.ClickedItem().try_as<foundation::IPropertyValue>();
                    value && value.Type() == foundation::PropertyType::Int64) {
@@ -1243,7 +1271,8 @@ void TabList::BuildTabs() {
             row.rename_picker->Close();
           if (row.rename_flyout)
             row.rename_flyout.Hide();
-          if (rename_anchor_ == row.id)
+          if ((rename_anchor_ && rename_anchor_ == row.id) ||
+              (rename_folder_ && rename_folder_ == row.folder))
             CloseTabRenameEditor();
           if (row.essential_audio)
             row.essential_audio->Update({}, false, {});
@@ -1265,6 +1294,7 @@ void TabList::BuildTabs() {
             folder->second.row = nullptr;
           row.folder = {};
           row.id = {};
+          SetContainerMarker(row);
           if (row.folder_icon) {
             row.folder_icon->Reset();
             row.folder_icon->Root().Visibility(Visibility::Collapsed);
@@ -1310,6 +1340,7 @@ void TabList::BuildTabs() {
         }
       }
       row.id = {};
+      SetContainerMarker(row);
       UpdateSleepingTint(row);
       row.middle_target = {};
       if (value.Type() == foundation::PropertyType::Int64) {
@@ -1326,7 +1357,7 @@ void TabList::BuildTabs() {
         HideSplitRow(row);
         row.background.Background(context_.brushes.transparent);
         row.title.Text(L"");
-        row.title.FontSize(kTokens.type.size_small);
+        SetChromeFontSize(row.title, kTokens.type.size_small);
         row.title.Foreground(context_.brushes.muted);
         row.glyph.Visibility(Visibility::Collapsed);
         row.image.Visibility(Visibility::Collapsed);
@@ -1339,18 +1370,23 @@ void TabList::BuildTabs() {
         row.background.Padding(UniformThickness(0));
         row.divider.Visibility(Visibility::Visible);
         row.background.Height(kTokens.spacing.separator_height);
+        if (library_rows_)
+          StyleLibraryDivider(row);
         container.IsEnabled(false);
         container.IsTabStop(false);
-        ShowClear(row, SameItem(args.Item(), today_header_));
+        ShowClear(row, !library_rows_ && SameItem(args.Item(), today_header_));
       } else {
         const auto found = records_.find(tab_id);
         if (found == records_.end())
           return;
         auto& record = found->second;
-        const auto tab = context_.delegate.OnTabRequested(record.id);
+        auto tab = context_.delegate.OnTabRequested(record.id);
         if (!tab)
           return;
+        if (library_rows_)
+          tab->active = false;
         row.id = record.id;
+        SetContainerMarker(row);
         record.row = &row;
         container.IsEnabled(true);
         container.IsTabStop(true);
@@ -1418,7 +1454,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   container.MinWidth(0);
   container.MinHeight(0);
   container.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
-  row.background.CornerRadius(UniformCorners(kTokens.radius.tab));
+  SetChromeCorners(row.background, UniformCorners(kTokens.radius.tab));
   row.background.Height(kTokens.spacing.tab_height);
   row.background.Padding(Thickness{kTokens.spacing.tab_padding, 0, 0, 0});
   AddColumn(row.grid, kTokens.spacing.icon_size + kTokens.spacing.tab_icon_gap,
@@ -1458,7 +1494,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.close.control.Padding(UniformThickness(0));
   row.close.control.BorderThickness(UniformThickness(0));
   row.close.control.Background(context_.brushes.transparent);
-  row.close.control.CornerRadius(UniformCorners(kTokens.radius.button));
+  SetChromeCorners(row.close.control, UniformCorners(kTokens.radius.button));
   SetButtonText(row.close, close_text_);
   row.close.click = row.close.control.Click(
       winrt::auto_revoke,
@@ -1471,7 +1507,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
   row.audio.control.Padding(UniformThickness(0));
   row.audio.control.BorderThickness(UniformThickness(0));
   row.audio.control.Background(context_.brushes.transparent);
-  row.audio.control.CornerRadius(UniformCorners(kTokens.radius.button));
+  SetChromeCorners(row.audio.control, UniformCorners(kTokens.radius.button));
   row.audio.click = row.audio.control.Click(
       winrt::auto_revoke, [this, native = &row](auto&&, auto&&) {
         if (native->id)
@@ -1582,7 +1618,7 @@ std::unique_ptr<TabRow> TabList::CreateTabRow(const ListViewItem& container,
         }
         if (!native->data.active && buttons.IsLeftButtonPressed() &&
             !buttons.IsRightButtonPressed() && !buttons.IsMiddleButtonPressed())
-          context_.delegate.OnTabActivated(native->id);
+          ActivateRow(native->id);
       });
   // Resolve a completed middle click against the current tab and preferences.
   row.released = row.hit_target.PointerReleased(
@@ -1678,7 +1714,7 @@ void TabList::UpdateTabRow(TabRecord& record, bool animate_background) {
   row.divider.Visibility(Visibility::Collapsed);
   row.active = data.active;
   UpdateSleepingTint(row);
-  row.title.FontSize(kTokens.type.size);
+  SetChromeFontSize(row.title, kTokens.type.size);
   const auto foreground =
       data.active ? context_.brushes.text : context_.brushes.chrome_text;
   if (row.title.Foreground() != foreground)
@@ -1729,7 +1765,7 @@ void TabList::UpdatePinnedReset(TabRow& row, bool visible) {
     if (!visible)
       return;
     row.pinned_reset = Button();
-    auto slash = Label(L"/", row.title.FontSize());
+    auto slash = Label(L"/", kTokens.type.size);
     slash.Foreground(context_.brushes.text);
     slash.IsHitTestVisible(false);
     row.pinned_reset.Content(slash);
@@ -1939,6 +1975,7 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
                 previous != records_.end() && previous->second.row == &row)
               previous->second.row = nullptr;
             row.id = tab.id;
+            SetContainerMarker(row);
             record.row = &row;
           }
         }
@@ -1970,8 +2007,11 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
   const auto append_folders = [&] {
     for (const auto& value : vm.folder_rows) {
       if (value.tab) {
-        if (const auto tab = context_.delegate.OnTabRequested(value.tab))
+        if (auto tab = context_.delegate.OnTabRequested(value.tab)) {
+          if (library_rows_)
+            tab->active = false;
           append_tab(*tab, horizontal_ ? 0 : value.depth);
+        }
         continue;
       }
       const auto [entry, inserted] = folder_records_.try_emplace(value.folder);
@@ -2009,8 +2049,10 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
     AssignStripSlots();
   } else {
     append_folders();
-    append(vm.pinned, pinned_header_);
-    desired_.push_back(today_header_);
+    append(vm.pinned, library_rows_ ? nullptr : pinned_header_);
+    if (!library_rows_ ||
+        (!vm.today.empty() && (!vm.pinned.empty() || !vm.folder_rows.empty())))
+      desired_.push_back(today_header_);
     const bool show_new =
         new_tab_item_ && vm.layout.tabs == TabLayout::kVertical;
     if (show_new && !narrow_rail_)
@@ -2028,6 +2070,8 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
     items_.ReplaceAll(desired_);
     displayed_.assign(desired_.begin(), desired_.end());
   } else if (order_changed) {
+    if (library_rows_)
+      QueueLibraryReposition();
     // Remove obsolete keys before reconciling positions. Leaving a closed
     // tab in the sequence would move every following tab around that key.
     const auto retained = [this, &vm](const IInspectable& item) {
@@ -2038,7 +2082,9 @@ void TabList::ReconcileTabs(const ShellViewModel& vm) {
       if (item == new_tab_item_)
         return vm.layout.tabs == TabLayout::kVertical;
       if (item == today_header_)
-        return !horizontal_;
+        return !horizontal_ && (!library_rows_ || (!vm.today.empty() &&
+                                                   (!vm.pinned.empty() ||
+                                                    !vm.folder_rows.empty())));
       const auto value = item.as<foundation::IPropertyValue>();
       if (value.Type() == foundation::PropertyType::Int64) {
         const auto folder = folder_records_.find(

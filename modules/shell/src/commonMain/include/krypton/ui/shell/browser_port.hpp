@@ -21,6 +21,8 @@
 #include "krypton_ui/abi.h"
 
 namespace kr {
+struct Container;
+enum class ContainerEdit : std::uint32_t;
 struct ThemeVm;
 
 // Typed, null-safe access to the host's KrBrowser table: the only way
@@ -73,6 +75,14 @@ class BrowserPort {
   void SendLibraryCommand(LibrarySection section,
                           LibraryItemId item,
                           LibraryCommand command) const;
+  [[nodiscard]] LibraryCapabilities LibrarySupport() const noexcept;
+  [[nodiscard]] bool SetLibraryHistoryQuery(const KrLibraryHistoryQuery&) const;
+  [[nodiscard]] bool LoadMoreLibraryHistory(std::uint64_t generation) const;
+  void SetLibraryItemEnabled(LibrarySection section,
+                             LibraryItemId item,
+                             bool enabled) const;
+  void MoveLibrarySpace(SpaceId space, std::size_t index) const;
+  void MoveLibrarySpaceTab(TabId tab, SpaceId space, std::size_t index) const;
   [[nodiscard]] bool CanOnboard() const noexcept;
   [[nodiscard]] bool CanImport() const noexcept;
   [[nodiscard]] bool CanSetDefaultBrowser() const noexcept;
@@ -160,6 +170,25 @@ class BrowserPort {
   void CreateSpace(const Space& space,
                    ProfileId profile,
                    std::string_view new_profile) const;
+  [[nodiscard]] bool CanDraftSpace() const noexcept;
+  [[nodiscard]] bool BeginSpaceDraft(std::uint64_t request,
+                                     const Space& seed) const;
+  [[nodiscard]] bool FinishSpaceDraft(SpaceId space, bool commit) const;
+  [[nodiscard]] bool CanOpenContainerTab() const noexcept;
+  [[nodiscard]] bool CanEditContainers() const noexcept;
+  [[nodiscard]] bool CanSetDefaultContainer() const noexcept;
+  void RequestContainers(ProfileId profile) const;
+  void RequestDefaultContainer(SpaceId space) const;
+  [[nodiscard]] bool EditContainer(ContainerEdit edit,
+                                   ProfileId profile,
+                                   const Container& value,
+                                   std::size_t index) const;
+  [[nodiscard]] bool SetDefaultContainer(SpaceId space,
+                                         ProfileId profile,
+                                         std::string_view id) const;
+  void NewTabInContainer(SpaceId space,
+                         ProfileId profile,
+                         std::string_view id) const;
   void SetShellMetrics(float width, float height) const;
   void SetWindowBackdrop(const ThemeVm& theme) const;
   void AcceptSuggestion(std::uint32_t request_id,

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "native_appearance.hpp"
 #include "split_options.hpp"
 
 namespace kr::win {
@@ -63,7 +64,7 @@ void SplitChooser::Build() {
     for (std::size_t p = 0; p < kMaxSplitMembers; ++p) {
       auto& pane = layout_tiles_[i].panes[p];
       pane = controls::Border();
-      pane.CornerRadius(UniformCorners(snap.snap_pane_radius));
+      SetChromeCorners(pane, UniformCorners(snap.snap_pane_radius));
       pane.BorderThickness(UniformThickness(snap.snap_pane_stroke));
       auto& image = layout_tiles_[i].icons[p];
       image = controls::Image();
@@ -109,7 +110,7 @@ void SplitChooser::Build() {
         if (const auto tab = context_.delegate.OnSplitCandidateRequested(
                 TabId{item.GetUInt64()})) {
           root.Text(winrt::to_hstring(tab->title));
-          root.FontSize(kTokens.type.size);
+          SetChromeFontSize(root, kTokens.type.size);
           root.Foreground(context_.brushes.text);
           args.ItemContainer().MinHeight(kTokens.split_view.chooser_row_height);
           args.Handled(true);

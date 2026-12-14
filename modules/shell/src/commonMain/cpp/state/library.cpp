@@ -116,19 +116,23 @@ Result<void> LibraryState::UpsertItem(LibraryItem value, LibraryItemId before) {
   if (known != item_sections_.end() && known->second != value.section)
     return Fail(ErrorCode::kInvalidArgument, "Library item changed section");
   auto& list = items[SectionIndex(value.section)];
-  if (known != item_sections_.end()) {
-    *std::ranges::find(list, value.id, &LibraryItem::id) = std::move(value);
-    ++revision;
-    return {};
-  }
   auto at = list.end();
   if (before) {
     at = std::ranges::find(list, before, &LibraryItem::id);
     if (at == list.end())
       return Fail(ErrorCode::kNotFound, "Unknown library item");
   }
-  item_sections_.emplace(value.id, value.section);
-  list.insert(at, std::move(value));
+  if (known != item_sections_.end()) {
+    const auto item = std::ranges::find(list, value.id, &LibraryItem::id);
+    *item = std::move(value);
+    if (item < at && item + 1 != at)
+      std::rotate(item, item + 1, at);
+    else if (at < item)
+      std::rotate(at, item, item + 1);
+  } else {
+    item_sections_.emplace(value.id, value.section);
+    list.insert(at, std::move(value));
+  }
   ++revision;
   return {};
 }
@@ -153,8 +157,11 @@ void LibraryState::Open(std::optional<LibrarySection> requested) {
   if (requested && *requested != LibrarySection::kRouting)
     routing_editor.open = false;
   if (requested && SectionIndex(*requested) < kLibrarySectionCount &&
-      !Hidden(*requested))
+      !Hidden(*requested)) {
+    if (section != *requested)
+      confirmation.reset();
     section = *requested;
+  }
   if (Hidden(section)) {
     // Fall back to history, the one section every window has.
     section = LibrarySection::kHistory;
@@ -170,6 +177,7 @@ void LibraryState::Close() noexcept {
   if (!open)
     return;
   open = false;
+  confirmation.reset();
   routing_editor.open = false;
   ++revision;
 }

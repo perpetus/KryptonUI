@@ -17,6 +17,8 @@ class LiveFolderEditor {
   void Show(const xaml::FrameworkElement& anchor,
             const FolderVm& folder,
             std::optional<LiveFolderProvider> preset = std::nullopt);
+  [[nodiscard]] bool IsOpen() const { return flyout_ && flyout_.IsOpen(); }
+  void Close();
 
  private:
   void Save();

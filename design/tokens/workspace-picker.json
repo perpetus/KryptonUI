@@ -1,0 +1,15 @@
+{
+  "workspacePickerTabs": {
+    "width": 250,
+    "headerInline": 16,
+    "headerBlock": 6,
+    "tabGap": 4,
+    "tabPadding": 6,
+    "tabRadius": 4,
+    "tabTextSize": 12,
+    "tabMinHeight": 24,
+    "sideSlot": 24,
+    "pageSlideMs": 150,
+    "contrastFillOpacity": 0.1
+  }
+}

@@ -24,6 +24,7 @@
 #include "krypton/ui/presentation/menu_shortcut.hpp"
 #include "menu_item_style.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 #include "page_menu_header.hpp"
 
 namespace kr::win {
@@ -77,6 +78,7 @@ bool SameItem(const MenuItem& previous, const MenuItem& next) {
 struct RowRoleIcon {
   std::optional<MenuIcon> role;
   PathIcon icon{nullptr};
+  media::SolidColorBrush glyph_ink{nullptr};
 
   void Update(IconSet& icons, std::optional<MenuIcon> next) {
     if (role == next)
@@ -95,6 +97,7 @@ struct RowRoleIcon {
 
 template <typename Item>
 void SetIcon(IconSet& icons,
+             const Brushes& brushes,
              const Item& native,
              const MenuItem& item,
              const media::ImageSource& bitmap,
@@ -128,14 +131,25 @@ void SetIcon(IconSet& icons,
     const auto family = winrt::to_hstring(symbol ? kTokens.type.icon_family
                                                  : kTokens.type.family);
     auto icon = current.template try_as<FontIcon>();
-    if (!icon) {
+    if (!icon)
       icon = FontIcon();
-      native.Icon(icon);
-    }
     if (!icon.FontFamily() || icon.FontFamily().Source() != family)
       icon.FontFamily(media::FontFamily(family));
     if (icon.Glyph() != glyph)
       icon.Glyph(glyph);
+    auto ink = item.enabled ? brushes.text : brushes.muted;
+    if (item.glyph_color && item.enabled && !brushes.high_contrast()) {
+      const auto color = NativeColor(*item.glyph_color);
+      if (!mapped.glyph_ink)
+        mapped.glyph_ink = media::SolidColorBrush(color);
+      else if (mapped.glyph_ink.Color() != color)
+        mapped.glyph_ink.Color(color);
+      ink = mapped.glyph_ink;
+    }
+    if (icon.Foreground() != ink)
+      icon.Foreground(ink);
+    if (current != icon)
+      native.Icon(icon);
   } else if (reserve_icon) {
     if (const auto placeholder = current.template try_as<PathIcon>()) {
       if (placeholder.Data())
@@ -267,11 +281,11 @@ void MenuPresenter::RefreshNativeImages(
     if (item.icon) {
       const auto bitmap = Bitmap(item.icon);
       if (const auto submenu = row->element.try_as<MenuFlyoutSubItem>())
-        SetIcon(context_.icons, submenu, item, bitmap, row->mapped_icon,
-                row->reserve_icon);
+        SetIcon(context_.icons, context_.brushes, submenu, item, bitmap,
+                row->mapped_icon, row->reserve_icon);
       else if (const auto command = row->element.try_as<MenuFlyoutItem>())
-        SetIcon(context_.icons, command, item, bitmap, row->mapped_icon,
-                row->reserve_icon);
+        SetIcon(context_.icons, context_.brushes, command, item, bitmap,
+                row->mapped_icon, row->reserve_icon);
     }
     if (!row->children.empty())
       RefreshNativeImages(row->children);
@@ -489,6 +503,11 @@ void MenuPresenter::Show(std::uint32_t request,
   ShowMenu(request, tree, anchor, images, kind, layout, sidebar, toolbar);
 }
 
+void MenuPresenter::SetAppearance(Flags<AppearanceFlag> flags) {
+  shortcut_symbols_ = flags.Has(AppearanceFlag::kShortcutSymbols);
+  context_.menu_density = MenuDensityOf(flags);
+}
+
 void MenuPresenter::InstallStyle(const xaml::FrameworkElement& root) {
   root.Resources().Insert(
       winrt::box_value(winrt::xaml_typename<MenuFlyoutPresenter>()),
@@ -603,6 +622,7 @@ void MenuPresenter::OpenFlyout(std::uint32_t request_id,
   native_flyout_open_ = false;
   menu_rows_.clear();
   page_header_.reset();
+  menu_density_ = context_.menu_density;
   menu_ = MenuFlyout();
   // Keep the old native input window from outliving a menu handoff. The
   // separate windowed popup must finish closing before focus can return.
@@ -672,7 +692,7 @@ void MenuPresenter::OpenFlyout(std::uint32_t request_id,
   xaml::Controls::Primitives::FlyoutShowOptions options;
   options.Position(winrt::box_value(menu_position_)
                        .as<foundation::IReference<foundation::Point>>());
-  menu_.ShowAt(owner, options);
+  ShowChromeFlyout(menu_, owner, options);
 }
 
 std::unique_ptr<MenuPresenter::NativeItem> MenuPresenter::CreateItem(
@@ -683,9 +703,7 @@ std::unique_ptr<MenuPresenter::NativeItem> MenuPresenter::CreateItem(
   const auto kind = RowFor(item);
   if (kind == NativeRow::kSeparator) {
     MenuFlyoutSeparator separator;
-    const auto& t = kTokens.context_menu;
-    separator.Padding({t.separator_padding_inline, t.separator_padding_block,
-                       t.separator_padding_inline, t.separator_padding_block});
+    SetMenuSeparatorResources(separator, menu_density_);
     row->element = separator;
     return row;
   }
@@ -1047,8 +1065,8 @@ void MenuPresenter::SetSubmenu(const MenuFlyoutSubItem& submenu,
     submenu.AccessKey(access);
   if (submenu.IsEnabled() != item.enabled)
     submenu.IsEnabled(item.enabled);
-  SetIcon(context_.icons, submenu, item, Bitmap(item.icon), row.mapped_icon,
-          row.reserve_icon);
+  SetIcon(context_.icons, context_.brushes, submenu, item, Bitmap(item.icon),
+          row.mapped_icon, row.reserve_icon);
   const auto shortcut =
       winrt::to_hstring(MenuShortcutLabel(item.accelerator, shortcut_symbols_));
   if (winrt::unbox_value_or<winrt::hstring>(submenu.Tag(), L"") != shortcut)
@@ -1083,29 +1101,29 @@ void MenuPresenter::SetItem(const MenuFlyoutItem& native, NativeItem& row) {
   if (const auto toggle = native.try_as<ToggleMenuFlyoutItem>();
       toggle && toggle.IsChecked() != item.checked)
     toggle.IsChecked(item.checked);
-  SetIcon(context_.icons, native, item, Bitmap(item.icon), row.mapped_icon,
-          row.reserve_icon);
+  SetIcon(context_.icons, context_.brushes, native, item, Bitmap(item.icon),
+          row.mapped_icon, row.reserve_icon);
 }
 
 void MenuPresenter::StyleItem(const controls::Control& item, bool submenu) {
-  SetMenuItemResources(item);
+  SetMenuItemResources(item, menu_density_);
   item.Resources().Insert(
       winrt::box_value(L"MenuFlyoutItemKeyboardAcceleratorTextForeground"),
       context_.brushes.muted);
   const bool checkable = !!item.try_as<ToggleMenuFlyoutItem>();
   const auto index = submenu ? 2u : (checkable ? 1u : 0u);
-  if (item_template_failed_[index])
+  auto& entry = item_templates_[static_cast<std::size_t>(menu_density_)][index];
+  if (entry.failed)
     return;
   try {
-    auto& definition = item_templates_[index];
-    if (!definition)
-      definition = MenuItemTemplate(submenu, checkable);
-    item.Template(definition);
+    if (!entry.definition)
+      entry.definition = MenuItemTemplate(submenu, checkable, menu_density_);
+    item.Template(entry.definition);
     // Materialize here so a template failure can use the stock native menu
     // item instead of aborting the whole popup later during ShowAt.
     item.ApplyTemplate();
   } catch (const winrt::hresult_error& error) {
-    item_template_failed_[index] = true;
+    entry.failed = true;
     item.ClearValue(controls::Control::TemplateProperty());
     platform::WriteDefaultLog(
         LogLevel::kWarning,

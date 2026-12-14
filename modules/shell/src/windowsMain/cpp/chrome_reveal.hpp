@@ -17,6 +17,7 @@ class ChromeReveal {
             bool animate,
             Motion motion,
             float collapsed_bottom_inset,
+            float duration_scale,
             std::move_only_function<void()> complete = {});
   void Hide(bool animate, std::move_only_function<void()> complete);
   void FinishShowing();
@@ -37,6 +38,7 @@ class ChromeReveal {
   std::move_only_function<void()> complete_;
   winrt::Windows::Foundation::Numerics::float3 hidden_{};
   float collapsed_bottom_inset_ = 0;
+  float duration_scale_ = 1;
   std::uint64_t generation_ = 0;
   bool visible_ = false, hiding_ = false, listening_ = false;
   Motion motion_ = Motion::kClip;

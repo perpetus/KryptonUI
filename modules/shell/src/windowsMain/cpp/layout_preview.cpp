@@ -8,6 +8,7 @@
 
 #include "krypton/ui/layout/horizontal_layout.hpp"
 #include "krypton/ui/presentation/settings.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -25,7 +26,7 @@ void Block(const controls::Canvas& canvas,
   controls::Border shape;
   shape.Width(rect.width);
   shape.Height(rect.height);
-  shape.CornerRadius(UniformCorners(radius));
+  SetChromeCorners(shape, UniformCorners(radius));
   shape.Background(fill);
   if (stroke) {
     shape.BorderBrush(stroke);

@@ -24,6 +24,7 @@ void ChromeReveal::Show(const xaml::UIElement& root,
                         bool animate,
                         Motion motion,
                         float collapsed_bottom_inset,
+                        float duration_scale,
                         std::move_only_function<void()> complete) {
   hidden_ = hidden;
   if (motion_ != motion && visual_) {
@@ -32,6 +33,7 @@ void ChromeReveal::Show(const xaml::UIElement& root,
   }
   motion_ = motion;
   collapsed_bottom_inset_ = collapsed_bottom_inset;
+  duration_scale_ = duration_scale;
   if (visible_ && !hiding_) {
     if (!animate && animated_)
       FinishShowing();
@@ -96,7 +98,7 @@ void ChromeReveal::FinishShowing() {
 
 void ChromeReveal::Animate(bool show) {
   const auto compositor = visual_.Compositor();
-  const auto duration = Ms(kTokens.motion.compact_ms);
+  const auto duration = Ms(kTokens.motion.compact_ms * duration_scale_);
   if (motion_ == Motion::kClip) {
     if (!clip_) {
       clip_ = compositor.CreateInsetClip();
@@ -121,7 +123,7 @@ void ChromeReveal::Animate(bool show) {
     animation.InsertKeyFrame(
         1, show ? winrt::Windows::Foundation::Numerics::float3{} : hidden_,
         Bezier(compositor, kTokens.compact.top_slide_easing));
-    animation.Duration(Ms(kTokens.compact.top_slide_ms));
+    animation.Duration(Ms(kTokens.compact.top_slide_ms * duration_scale_));
   } else if (show) {
     const auto linear = compositor.CreateLinearEasingFunction();
     for (const auto& point : kTokens.compact.sidebar_spring)
@@ -132,7 +134,7 @@ void ChromeReveal::Animate(bool show) {
                 std::format("this.StartingValue * {}", 1 - point.progress)),
             linear);
     animation.InsertKeyFrame(1, {}, linear);
-    animation.Duration(Ms(kTokens.compact.sidebar_show_ms));
+    animation.Duration(Ms(kTokens.compact.sidebar_show_ms * duration_scale_));
   } else {
     animation.InsertKeyFrame(1, hidden_,
                              Bezier(compositor, kTokens.compact.easing));

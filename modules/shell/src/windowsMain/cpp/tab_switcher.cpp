@@ -8,6 +8,8 @@
 
 #include "krypton/ui/platform/platform.hpp"
 #include "krypton/ui/presentation/tab_switcher.hpp"
+#include "native_appearance.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 namespace {
@@ -42,7 +44,7 @@ void TabSwitcher::Ensure() {
   surface_ = controls::Border();
   surface_.HorizontalAlignment(xaml::HorizontalAlignment::Center);
   surface_.VerticalAlignment(xaml::VerticalAlignment::Center);
-  surface_.CornerRadius(UniformCorners(t.radius));
+  SetChromeCorners(surface_, UniformCorners(t.radius));
   surface_.Padding(UniformThickness(t.padding));
   controls::StackPanel content;
   content.Spacing(t.header_gap);
@@ -57,7 +59,7 @@ void TabSwitcher::Ensure() {
     card.button = controls::Button();
     card.button.MinWidth(0);
     card.button.Padding(UniformThickness(t.card_padding));
-    card.button.CornerRadius(UniformCorners(t.card_radius));
+    SetChromeCorners(card.button, UniformCorners(t.card_radius));
     card.button.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
     card.button.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
     card.button.BorderThickness(UniformThickness(t.border_width));
@@ -79,7 +81,7 @@ void TabSwitcher::Ensure() {
     header.Children().Append(card.title);
     body.Children().Append(header);
     card.image = controls::Grid();
-    card.image.CornerRadius(UniformCorners(t.card_radius));
+    SetChromeCorners(card.image, UniformCorners(t.card_radius));
     card.preview = controls::Image();
     card.preview.Stretch(media::Stretch::Uniform);
     card.preview.IsHitTestVisible(false);
@@ -246,7 +248,9 @@ void TabSwitcher::OpenWhenLoaded() {
   popup_.HorizontalOffset(bounds_.x);
   popup_.VerticalOffset(bounds_.y);
   if (!popup_.IsOpen())
-    popup_.IsOpen(true);
+    PreparePopupTypography(popup_,
+                           popup_.Child().try_as<xaml::FrameworkElement>());
+  popup_.IsOpen(true);
   if (focus_pending_ && selected_ < cards.size() &&
       cards[selected_].button.IsLoaded()) {
     if (cards[selected_].button.Focus(xaml::FocusState::Keyboard))

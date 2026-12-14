@@ -377,8 +377,15 @@ void Store::SetSuggestions(std::uint32_t request_id,
   MarkDirty(Dirty::kCommandBar);
 }
 
-void Store::OpenWorkspaceEditor(Space value, bool can_remove, TabId icon_tab) {
+void Store::OpenWorkspaceEditor(
+    Space value,
+    bool can_remove,
+    TabId icon_tab,
+    std::optional<SpaceCreationState> sidebar_creation) {
   auto& editor = ui_.workspace_editor;
+  if (editor.sidebar_creation || sidebar_creation)
+    MarkDirty(Dirty::kLayout);
+  editor.sidebar_creation = sidebar_creation;
   editor.value = std::move(value);
   editor.icon_tab = icon_tab;
   editor.can_remove = can_remove;
@@ -391,6 +398,18 @@ void Store::CloseWorkspaceEditor() {
   if (!ui_.workspace_editor.open)
     return;
   ui_.workspace_editor.open = false;
+  if (ui_.workspace_editor.sidebar_creation) {
+    ui_.workspace_editor.sidebar_creation.reset();
+    MarkDirty(Dirty::kLayout);
+  }
+  MarkDirty(Dirty::kWorkspaceEditor);
+}
+
+void Store::SetSpaceCreationAccent(Color accent) {
+  auto& editor = ui_.workspace_editor;
+  if (!editor.sidebar_creation || editor.value.color == accent)
+    return;
+  editor.value.color = accent;
   MarkDirty(Dirty::kWorkspaceEditor);
 }
 

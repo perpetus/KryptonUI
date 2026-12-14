@@ -12,6 +12,7 @@
 #include "browser_tools_icons.hpp"
 #include "icon_view.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 using namespace controls;
@@ -392,12 +393,12 @@ void BrowserToolWindow::Realize(const ContainerContentChangingEventArgs& args) {
     for (auto& cell : row.cells)
       if (cell) {
         BindInterfaceFont(cell);
-        cell.FontSize(kTokens.type.size_small);
+        SetChromeFontSize(cell, kTokens.type.size_small);
         cell.VerticalAlignment(xaml::VerticalAlignment::Center);
         cell.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
       }
     if (!tasks_)
-      row.cells[0].FontSize(kTokens.type.size);
+      SetChromeFontSize(row.cells[0], kTokens.type.size);
   }
   auto& row = *cached;
   if (const auto old = records_.find(row.id);

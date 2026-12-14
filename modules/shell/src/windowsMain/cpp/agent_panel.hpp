@@ -130,6 +130,8 @@ class AgentPanel {
     controls::MenuFlyoutItem resume{nullptr}, archive{nullptr}, remove{nullptr};
     controls::Button::Click_revoker clicked;
     controls::MenuFlyoutItem::Click_revoker resumed, archived, removed;
+    controls::Primitives::FlyoutBase::Opening_revoker menu_opening;
+    std::optional<MenuDensity> menu_density;
   };
   struct PickerRow {
     controls::Button button{nullptr};

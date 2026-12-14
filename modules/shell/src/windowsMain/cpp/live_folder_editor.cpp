@@ -7,6 +7,7 @@
 
 #include "krypton/ui/model/ui_text.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 #include "xaml_factory.hpp"
 
 namespace kr::win {
@@ -137,6 +138,11 @@ LiveFolderEditor::~LiveFolderEditor() {
   }
 }
 
+void LiveFolderEditor::Close() {
+  if (IsOpen())
+    flyout_.Hide();
+}
+
 void LiveFolderEditor::Show(const xaml::FrameworkElement& anchor,
                             const FolderVm& folder,
                             std::optional<LiveFolderProvider> preset) {
@@ -199,7 +205,7 @@ void LiveFolderEditor::Show(const xaml::FrameworkElement& anchor,
                      context_.brushes.menu_border));
     flyout_.FlyoutPresenterStyle(style);
   }
-  flyout_.ShowAt(anchor);
+  ShowChromeFlyout(flyout_, anchor);
 }
 
 void LiveFolderEditor::UpdateProvider() {

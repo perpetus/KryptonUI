@@ -16,6 +16,7 @@ class DownloadArrival {
             float scale,
             xaml::ElementTheme theme,
             Brushes& brushes,
+            const NativeMotion& motion,
             Color accent);
   void Stop() noexcept;
 

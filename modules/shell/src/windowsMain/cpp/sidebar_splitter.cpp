@@ -104,13 +104,15 @@ void SidebarSplitter::RefreshHover(bool active) {
     suppress_hover_ = false;
   handle_.Show(
       active && (dragging_ || (over && !suppress_hover_)),
-      active && context_.motion.Enabled(context_.brushes.high_contrast()));
+      active && context_.motion.Enabled(context_.brushes.high_contrast()),
+      context_.motion.Duration(1.0f));
 }
 
 // A compact reveal resizes too. Its capture keeps the reveal open during the
 // drag, and the revealed and docked sidebars share one width.
 bool SidebarSplitter::Resizable() const noexcept {
-  return layout_.sidebar_visible && !layout_.sidebar_icon_only;
+  return layout_.sidebar_visible && !layout_.sidebar_icon_only &&
+         !layout_.sidebar_creating_space;
 }
 
 void SidebarSplitter::SetLayout(const ShellLayout& layout, float scale) {

@@ -23,6 +23,10 @@ class NativeMotion {
   NativeMotion(const NativeMotion&) = delete;
   NativeMotion& operator=(const NativeMotion&) = delete;
   [[nodiscard]] bool Enabled(bool high_contrast) const noexcept;
+  void SetPolicy(ReduceMotion reduce, AnimationSpeed speed);
+  [[nodiscard]] float Duration(float milliseconds) const noexcept {
+    return milliseconds * scale_;
+  }
   void RefreshContrast() noexcept;
   void PrepareBackground(const controls::Border& target, bool high_contrast);
 
@@ -41,6 +45,8 @@ class NativeMotion {
   winrt::event_token changed_{};
   bool listening_ = false;
   xaml::BrushTransition hover_{nullptr};
+  ReduceMotion reduce_ = ReduceMotion::kSystem;
+  float scale_ = 1;
 };
 
 // Retained, passive affordance for a native drag band or a sidebar splitter.
@@ -49,7 +55,7 @@ class HoverHandle {
   explicit HoverHandle(bool vertical = false);
   void Place(Rect zone);
   void SetBrush(const xaml::Media::SolidColorBrush& brush);
-  void Show(bool shown, bool animate);
+  void Show(bool shown, bool animate, float duration_scale = 1.0f);
   [[nodiscard]] const controls::Border& Root() const noexcept { return root_; }
 
  private:

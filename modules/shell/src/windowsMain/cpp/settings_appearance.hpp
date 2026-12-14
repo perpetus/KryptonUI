@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "native_typography.hpp"
+#include "settings_appearance_options.hpp"
 #include "settings_style.hpp"
 #include "view_context.hpp"
 
@@ -66,8 +67,11 @@ class AppearanceSettings {
   void ReflowRows();
   ViewContext& context_;
   const SettingsStyle& style_;
+  AppearanceOptions options_;
   enum Section {
     kTheme,
+    kIcons,
+    kCorners,
     kFont,
     kLayout,
     kSidebar,
@@ -82,13 +86,19 @@ class AppearanceSettings {
   controls::TextBlock seamless_detail_{nullptr};
   controls::TextBlock pin_top_detail_{nullptr},
       frameless_margins_detail_{nullptr};
-  controls::ComboBox scheme_, material_, icon_pack_, search_bar_, new_tab_,
-      middle_click_, page_margins_, window_material_;
-  controls::ComboBox font_picker_{nullptr};
+  controls::ComboBox scheme_, material_, search_bar_, new_tab_, middle_click_,
+      page_margins_, window_material_;
+  controls::ComboBox archive_tabs_;
+  std::array<controls::ComboBoxItem, 5> archive_choices_{};
+  controls::ComboBox::SelectionChanged_revoker archive_changed_;
+  controls::ComboBox font_picker_;
+  controls::Grid opacity_row_{nullptr}, font_row_{nullptr},
+      row_height_row_{nullptr}, reduce_motion_row_{nullptr},
+      animation_speed_row_{nullptr};
   controls::ComboBoxItem default_font_{nullptr}, bundled_fonts_{nullptr},
       installed_fonts_{nullptr};
   std::vector<FontChoice> fonts_;
-  std::shared_ptr<int> font_lifetime_ = std::make_shared<int>();
+  std::shared_ptr<int> lifetime_ = std::make_shared<int>();
   std::string selected_font_;
   winrt::hstring font_default_label_, font_bundled_label_,
       font_installed_label_;
@@ -114,6 +124,12 @@ class AppearanceSettings {
   controls::ToggleSwitch::Toggled_revoker gray_sleeping_changed_;
   controls::ToggleSwitch show_shadows_;
   controls::ToggleSwitch::Toggled_revoker shadows_changed_;
+  controls::ComboBox menu_density_;
+  std::array<controls::ComboBoxItem, 3> menu_densities_{nullptr, nullptr,
+                                                        nullptr};
+  controls::ComboBox::SelectionChanged_revoker menu_density_changed_;
+  controls::ComboBox::DropDownClosed_revoker menu_density_closed_;
+  controls::ComboBox::DropDownClosed_revoker archive_closed_;
   controls::ToggleSwitch two_tone_icons_;
   controls::ToggleSwitch::Toggled_revoker two_tone_changed_;
   controls::ToggleSwitch windows_accent_;
@@ -133,11 +149,9 @@ class AppearanceSettings {
   std::array<controls::ComboBoxItem, 3> schemes_{nullptr, nullptr, nullptr};
   std::array<controls::ComboBoxItem, 5> materials_{nullptr, nullptr, nullptr,
                                                    nullptr, nullptr};
-  std::array<controls::ComboBoxItem, kIconPackCount> icon_packs_{
-      nullptr, nullptr, nullptr, nullptr, nullptr};
   bool reconciling_ = false, reflowing_rows_ = false, text_ready_ = false;
   controls::Primitives::Selector::SelectionChanged_revoker scheme_changed_,
-      material_changed_, icon_pack_changed_;
+      material_changed_;
   controls::NumberBox::ValueChanged_revoker width_changed_;
   controls::ToggleSwitch::Toggled_revoker images_changed_, memory_changed_,
       search_bar_backdrop_changed_, glow_changed_;

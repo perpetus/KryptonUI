@@ -29,13 +29,13 @@ PageMenuHeader::PageMenuHeader(
     : context_(context), execute_(std::move(execute)) {
   root_.MaxWidth(kMenu.command_max_width);
   root_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
-  root_.Margin({0, 0, 0, kMenu.separator_padding_block});
+  root_.Margin({0, 0, 0, kMenu.command_inset_block});
   AddRow(root_, 0, xaml::GridUnitType::Auto);
   AddRow(root_, kMenu.command_divider_width, xaml::GridUnitType::Pixel);
   Border separator;
   separator.Background(context_.brushes.menu_border);
   separator.Margin(
-      {kMenu.separator_padding_inline, 0, kMenu.separator_padding_inline, 0});
+      {kMenu.command_inset_inline, 0, kMenu.command_inset_inline, 0});
   Grid::SetRow(separator, 1);
   Grid::SetColumnSpan(separator, static_cast<int>(cells_.size()));
   root_.Children().Append(separator);
@@ -70,10 +70,10 @@ PageMenuHeader::PageMenuHeader(
     content.Spacing(kMenu.command_icon_gap);
     content.HorizontalAlignment(xaml::HorizontalAlignment::Center);
     content.VerticalAlignment(xaml::VerticalAlignment::Center);
-    cell.icon = context_.icons.Path(IconRole::kMore, kMenu.icon_size, false,
-                                    IconSurface::kMenu);
+    cell.icon = context_.icons.Path(IconRole::kMore, kMenu.command_icon_size,
+                                    false, IconSurface::kMenu);
     cell.icon.HorizontalAlignment(xaml::HorizontalAlignment::Center);
-    cell.label = kr::win::Label(L"", kMenu.font_size);
+    cell.label = kr::win::Label(L"", kMenu.command_font_size);
     cell.label.HorizontalAlignment(xaml::HorizontalAlignment::Center);
     cell.label.TextAlignment(xaml::TextAlignment::Center);
     cell.label.TextWrapping(xaml::TextWrapping::WrapWholeWords);
@@ -152,8 +152,9 @@ void PageMenuHeader::Update(const PageMenuCells& cells,
       cell.icon.Foreground(ink);
     if (cell.label.Foreground() != ink)
       cell.label.Foreground(ink);
-    context_.icons.SetPathRole(cell.icon, next->icon.role, kMenu.icon_size,
-                               next->icon.mirror, IconSurface::kMenu);
+    context_.icons.SetPathRole(cell.icon, next->icon.role,
+                               kMenu.command_icon_size, next->icon.mirror,
+                               IconSurface::kMenu);
     context_.icons.SetPathEnabled(cell.icon, next->enabled);
   }
   const double width = kMenu.command_cell_min_width * count;

@@ -4,6 +4,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 
 #include "menu_material.hpp"
+#include "native_appearance.hpp"
 #include "theme_backdrop.hpp"
 
 namespace kr::win {
@@ -133,8 +134,9 @@ void FloatingChrome::Update(Rect surface,
   // Flush chrome follows the native window's upper corner clipping.
   const float radius = floating && !flush ? kTokens.compact.radius : 0;
   const auto corners = UniformCorners(radius);
-  if (surface_.CornerRadius() != corners)
-    surface_.CornerRadius(corners);
+  SetChromeCorners(surface_, corners);
+  const auto effective_radius =
+      static_cast<float>(ChromeRadius(surface_, radius));
   surface_.BorderThickness(
       UniformThickness(floating && !flush ? kTokens.compact.border_width : 0));
   if (flush_floor_) {
@@ -180,7 +182,7 @@ void FloatingChrome::Update(Rect surface,
       flush_fill_.Color(floor_color);
   }
   clip_.Size({surface.width, surface.height});
-  clip_.CornerRadius({radius, radius});
+  clip_.CornerRadius({effective_radius, effective_radius});
   hosting::ElementCompositionPreview::GetElementVisual(surface_).Clip(
       surface_clip_);
   if (IsNativeWindowMaterial(theme.window_material) && !backdrop_) {
@@ -215,7 +217,7 @@ void FloatingChrome::Update(Rect surface,
   layer_.Offset({surface.x - island.x, surface.y - island.y, 0});
   shape_.Size({surface.width, surface.height});
   outline_.Size({surface.width, surface.height});
-  outline_.CornerRadius({radius, radius});
+  outline_.CornerRadius({effective_radius, effective_radius});
   if (show_shadows && !high_contrast) {
     if (!shadow_) {
       shadow_ = layer_.Compositor().CreateDropShadow();

@@ -661,6 +661,18 @@ enum class UiText : std::size_t {
   kMenuPaste,
   kSettingsWindowsAccent,
   kSettingsWindowsAccentDescription,
+#define KR_APPEARANCE_TEXT(id, key, value) id,
+#include "krypton/ui/model/text/appearance.inc"
+#undef KR_APPEARANCE_TEXT
+#define KR_SPACE_CREATION_TEXT(id, key, value) id,
+#include "krypton/ui/model/text/space_creation.inc"
+#undef KR_SPACE_CREATION_TEXT
+#define KR_CONTAINER_TEXT(id, key, value) id,
+#include "krypton/ui/model/text/containers.inc"
+#undef KR_CONTAINER_TEXT
+#define KR_LIBRARY_TEXT(id, key, text) id,
+#include "krypton/ui/model/text/library.inc"
+#undef KR_LIBRARY_TEXT
   kCount,
 };
 
@@ -1448,6 +1460,18 @@ inline constexpr std::array<UiTextDefault,
         {"settings_windows_accent", "Use Windows accent colour"},
         {"settings_windows_accent_description",
          "Two-tone icons and switches use your Windows accent colour"},
+#define KR_APPEARANCE_TEXT(id, key, value) {key, value},
+#include "krypton/ui/model/text/appearance.inc"
+#undef KR_APPEARANCE_TEXT
+#define KR_SPACE_CREATION_TEXT(id, key, value) UiTextDefault{key, value},
+#include "krypton/ui/model/text/space_creation.inc"
+#undef KR_SPACE_CREATION_TEXT
+#define KR_CONTAINER_TEXT(id, key, value) UiTextDefault{key, value},
+#include "krypton/ui/model/text/containers.inc"
+#undef KR_CONTAINER_TEXT
+#define KR_LIBRARY_TEXT(id, key, text) UiTextDefault{key, text},
+#include "krypton/ui/model/text/library.inc"
+#undef KR_LIBRARY_TEXT
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

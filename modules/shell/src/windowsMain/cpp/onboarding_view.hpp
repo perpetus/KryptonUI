@@ -166,7 +166,7 @@ class OnboardingView {
   std::unique_ptr<OnboardingButton> skip_, next_;
   // Ignition: the mark, the title's words, the body and three actions.
   controls::StackPanel ignition_{nullptr};
-  OnboardingMark mark_;
+  OnboardingMark mark_{context_.motion};
   controls::Canvas words_{nullptr};
   std::vector<controls::TextBlock> word_blocks_;
   controls::TextBlock ignition_body_{nullptr};

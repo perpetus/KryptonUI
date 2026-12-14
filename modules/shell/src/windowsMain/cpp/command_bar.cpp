@@ -18,7 +18,10 @@
 #include "krypton/ui/layout/search_box_layout.hpp"
 #include "krypton/ui/model/address_key.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
+#include "search_input_style.hpp"
 
 namespace kr::win {
 using namespace controls;
@@ -270,7 +273,7 @@ void CommandBar::EnsureCommandBar() {
   surface_.Background(context_.brushes.search_background);
   surface_.BorderBrush(context_.brushes.search_border);
   surface_.BorderThickness(UniformThickness(kTokens.overlay.border_width));
-  surface_.CornerRadius(UniformCorners(kTokens.radius.overlay));
+  SetChromeCorners(surface_, UniformCorners(kTokens.radius.overlay));
   Grid content;
   AddRow(content, 0, xaml::GridUnitType::Auto);
   AddRow(content, 0, xaml::GridUnitType::Auto);
@@ -285,7 +288,7 @@ void CommandBar::EnsureCommandBar() {
   voice_.Attach(voice_host_);
   input_row_ = Grid();
   input_row_.MinHeight(kTokens.overlay.input_height);
-  input_row_.Padding(UniformThickness(kTokens.overlay.input_padding));
+  input_row_.Padding(SearchInputPadding(false));
   input_row_.Margin(
       {kTokens.overlay.input_margin, 0, kTokens.overlay.input_margin, 0});
   AddColumn(input_row_, 0, xaml::GridUnitType::Auto);
@@ -298,33 +301,8 @@ void CommandBar::EnsureCommandBar() {
   input_row_.Children().Append(search);
   command_input_ = TextBox();
   command_input_.PlaceholderText(placeholder_);
-  command_input_.MinHeight(0);
-  command_input_.MinWidth(0);
-  command_input_.BorderThickness(UniformThickness(0));
-  command_input_.Padding(UniformThickness(0));
-  command_input_.Background(context_.brushes.transparent);
-  command_input_.Foreground(context_.brushes.search_input);
-  command_input_.PlaceholderForeground(context_.brushes.search_description);
-  command_input_.VerticalAlignment(xaml::VerticalAlignment::Center);
-  command_input_.IsSpellCheckEnabled(false);
-  command_input_.IsTextPredictionEnabled(false);
-  BindInterfaceFont(command_input_);
-  command_input_.FontSize(kTokens.type.size * kTokens.overlay.input_font_scale);
-  command_input_.FontWeight(kMedium);
-  const auto set = [&](std::wstring_view key, const auto& brush) {
-    command_input_.Resources().Insert(winrt::box_value(winrt::hstring(key)),
-                                      brush);
-  };
-  for (const auto key :
-       {L"TextControlBackground", L"TextControlBackgroundPointerOver",
-        L"TextControlBackgroundFocused", L"TextControlBorderBrush",
-        L"TextControlBorderBrushPointerOver", L"TextControlBorderBrushFocused"})
-    set(key, context_.brushes.transparent);
-  for (const auto key :
-       {L"TextControlForeground", L"TextControlForegroundPointerOver",
-        L"TextControlForegroundFocused", L"TextBoxForegroundThemeBrush",
-        L"TextFillColorPrimaryBrush"})
-    set(key, context_.brushes.search_input);
+  StyleSearchInput(command_input_, context_.brushes);
+  SetChromeFontSize(command_input_, SearchInputFontSize(false));
   Accessible(command_input_, placeholder_);
   Grid::SetColumn(command_input_, 1);
   input_row_.Children().Append(command_input_);
@@ -574,6 +552,9 @@ void CommandBar::OpenWhenLoaded() noexcept {
         return;
       popup_open_requested_ = true;
       try {
+        PreparePopupTypography(
+            command_popup_,
+            command_popup_.Child().try_as<xaml::FrameworkElement>());
         command_popup_.IsOpen(true);
       } catch (...) {
         popup_open_requested_ = false;
@@ -673,7 +654,7 @@ void CommandBar::Reposition() noexcept {
       surface_.Background(background);
     const auto corners = UniformCorners(radius);
     if (surface_.CornerRadius() != corners)
-      surface_.CornerRadius(corners);
+      SetChromeCorners(surface_, corners);
     const auto border = menu_backdrop_ ? context_.brushes.menu_border
                                        : context_.brushes.search_border;
     if (surface_.BorderBrush() != border)
@@ -690,20 +671,16 @@ void CommandBar::Reposition() noexcept {
             : kTokens.overlay.input_height;
     if (input_row_.MinHeight() != input_height)
       input_row_.MinHeight(input_height);
-    const auto padding = attached
-                             ? Thickness{kTokens.spacing.field_padding, 0,
-                                         kTokens.spacing.field_padding, 0}
-                             : UniformThickness(kTokens.overlay.input_padding);
+    const auto padding = SearchInputPadding(attached);
     if (input_row_.Padding() != padding)
       input_row_.Padding(padding);
     const float margin = attached ? 0 : kTokens.overlay.input_margin;
     const Thickness input_margin{margin, 0, margin, 0};
     if (input_row_.Margin() != input_margin)
       input_row_.Margin(input_margin);
-    const double input_font =
-        kTokens.type.size * (attached ? 1 : kTokens.overlay.input_font_scale);
+    const double input_font = SearchInputFontSize(attached);
     if (command_input_.FontSize() != input_font)
-      command_input_.FontSize(input_font);
+      SetChromeFontSize(command_input_, input_font);
     const float factor = static_cast<float>(text_settings_.TextScaleFactor());
     const auto bounds =
         address_only_ ? anchor

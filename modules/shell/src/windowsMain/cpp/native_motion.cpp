@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace composition = winrt::Microsoft::UI::Composition;
@@ -76,8 +77,20 @@ void NativeMotion::RefreshContrast() noexcept {
 
 bool NativeMotion::Enabled(bool high_contrast) const noexcept {
   return kTokens.motion.enabled && preferences_ && !high_contrast &&
-         preferences_->animations.load(std::memory_order_relaxed) &&
-         !preferences_->contrast.load(std::memory_order_relaxed);
+         !preferences_->contrast.load(std::memory_order_relaxed) &&
+         (reduce_ == ReduceMotion::kNever ||
+          (reduce_ == ReduceMotion::kSystem &&
+           preferences_->animations.load(std::memory_order_relaxed)));
+}
+
+void NativeMotion::SetPolicy(ReduceMotion reduce, AnimationSpeed speed) {
+  reduce_ = reduce;
+  const auto next_scale = ResolveMotionScale(speed);
+  if (scale_ != next_scale) {
+    scale_ = next_scale;
+    if (hover_)
+      hover_.Duration(Ms(Duration(kTokens.motion.fast_ms)));
+  }
 }
 
 void NativeMotion::PrepareBackground(const controls::Border& target,
@@ -87,7 +100,8 @@ void NativeMotion::PrepareBackground(const controls::Border& target,
     hover_ = xaml::BrushTransition();
     hover_.Duration(
         std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
-            std::chrono::duration<float, std::milli>(kTokens.motion.fast_ms)));
+            std::chrono::duration<float, std::milli>(
+                Duration(kTokens.motion.fast_ms))));
   }
   const auto transition = animate ? hover_ : nullptr;
   if (target.BackgroundTransition() != transition)
@@ -100,7 +114,7 @@ HoverHandle::HoverHandle(bool vertical) : vertical_(vertical) {
       root_, xaml::Automation::Peers::AccessibilityView::Raw);
   root_.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   root_.VerticalAlignment(xaml::VerticalAlignment::Top);
-  root_.CornerRadius(UniformCorners(kTokens.window_handles.thickness / 2));
+  SetChromeCorners(root_, UniformCorners(kTokens.window_handles.thickness / 2));
   root_.Opacity(0);
 }
 
@@ -128,13 +142,14 @@ void HoverHandle::SetBrush(const xaml::Media::SolidColorBrush& brush) {
     root_.Background(brush);
 }
 
-void HoverHandle::Show(bool shown, bool animate) {
+void HoverHandle::Show(bool shown, bool animate, float duration_scale) {
   shown = shown && !bounds_.empty();
   if (shown == shown_ && (!fade_ || animate == animated_))
     return;
-  if (animate && !fade_) {
-    fade_ = xaml::ScalarTransition();
-    fade_.Duration(Ms(kTokens.motion.fast_ms));
+  if (animate) {
+    if (!fade_)
+      fade_ = xaml::ScalarTransition();
+    fade_.Duration(Ms(kTokens.motion.fast_ms * duration_scale));
   }
   if (animate != animated_) {
     root_.OpacityTransition(animate ? fade_ : nullptr);
@@ -169,9 +184,7 @@ void ContentFade::Play(const xaml::UIElement& target,
       fade_.InsertKeyFrame(1, 1, easing);
       fade_.StopBehavior(composition::AnimationStopBehavior::SetToFinalValue);
     }
-    fade_.Duration(
-        std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
-            std::chrono::duration<float, std::milli>(milliseconds)));
+    fade_.Duration(Ms(motion.Duration(milliseconds)));
     started_ = true;
     visual_.StartAnimation(L"Opacity", fade_);
   } catch (...) {
@@ -374,8 +387,11 @@ void EdgeShimmer::Play(float radius,
     return;
   try {
     Ensure();
+    sweep_.Duration(Ms(motion.Duration(kTokens.overlay.shimmer_duration_ms)));
+    fade_.Duration(Ms(motion.Duration(kTokens.overlay.shimmer_duration_ms)));
     // Corner radii are small next to the bar, so no size clamp is needed.
-    const float outer = std::max(0.0f, radius);
+    const auto outer =
+        static_cast<float>(ChromeRadius(host_, std::max(0.0f, radius)));
     const float inner =
         std::max(0.0f, outer - kTokens.overlay.shimmer_line_width / 2);
     clip_.TopLeftRadius({outer, outer});

@@ -14,6 +14,8 @@
 #include <numbers>
 #include <utility>
 
+#include "native_appearance.hpp"
+
 namespace kr::win {
 namespace {
 constexpr auto& kStack = design::kTokens.download_stack;
@@ -108,8 +110,8 @@ DownloadBadge::DownloadBadge(ViewContext& context) : context_(context) {
 
   picture_.Width(picture_size);
   picture_.Height(picture_size);
-  picture_.CornerRadius(
-      UniformCorners(kStack.badge_radius * kStack.badge_scale));
+  SetChromeCorners(picture_,
+                   UniformCorners(kStack.badge_radius * kStack.badge_scale));
   picture_brush_.Stretch(media::Stretch::Uniform);
   picture_.Background(picture_brush_);
   picture_.UseLayoutRounding(true);
@@ -255,7 +257,7 @@ DownloadEntry::DownloadEntry(
     std::function<Rect(const xaml::FrameworkElement&)> bounds)
     : context_(context), bounds_(std::move(bounds)), badge_(context) {
   root_.Height(kStack.entry_height);
-  root_.CornerRadius(UniformCorners(kStack.entry_radius));
+  SetChromeCorners(root_, UniformCorners(kStack.entry_radius));
   root_.Padding(
       {kStack.entry_padding_inline, 0, kStack.entry_padding_inline, 0});
   root_.Background(context_.brushes.transparent);
@@ -449,6 +451,12 @@ DownloadEntry::DownloadEntry(
   if (library_row)
     root_.Margin({0, 0, 0, kStack.entry_gap});
   SetText({});
+}
+
+void DownloadEntry::SetLibraryRowHeight(RowHeight height) {
+  const auto value = ResolveRowHeight(kStack.entry_height, height);
+  if (root_.Height() != value)
+    root_.Height(value);
 }
 
 DownloadEntry::~DownloadEntry() {

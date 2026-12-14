@@ -12,6 +12,8 @@
 
 namespace kr::win {
 
+class SidebarSpaceCreation;
+
 class SidebarChrome {
  public:
   SidebarChrome(ViewContext& context,
@@ -35,6 +37,13 @@ class SidebarChrome {
   void SetLibraryIcon(const ThemeVm& theme, float scale);
   void SetIncognito(bool incognito);
   void SetText(UiTextView text);
+  void RenderSpaceCreation(const WorkspaceEditorVm& vm,
+                           UiTextView text,
+                           bool text_changed);
+  void CloseSpaceCreation();
+  [[nodiscard]] bool SpaceCreationOwnsInput() const noexcept;
+  [[nodiscard]] bool FocusSpaceCreation(std::uint32_t serial);
+  [[nodiscard]] std::optional<std::uint64_t> TakeSpaceCreationCompletion();
   [[nodiscard]] bool FocusNative(Element target);
   void AppendAnchors(std::vector<Anchor>& anchors, bool visible) const;
   void AppendLibraryAnchor(std::vector<Anchor>& anchors, bool visible) const;
@@ -44,6 +53,8 @@ class SidebarChrome {
  private:
   ViewContext& context_;
   xaml::UIElement tabs_;
+  std::unique_ptr<SidebarSpaceCreation> space_creation_;
+  bool space_creation_visible_ = false;
   controls::Grid media_slot_;
   controls::Grid root_, footer_, library_cell_;
   bool horizontal_library_ = false;

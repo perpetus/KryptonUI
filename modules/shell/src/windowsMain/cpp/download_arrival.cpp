@@ -11,6 +11,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "native_appearance.hpp"
 #include "native_theme.hpp"
 
 namespace kr::win {
@@ -50,12 +51,12 @@ void DownloadArrival::Ensure() {
   outer_ = controls::Border();
   outer_.Width(kArrival.size);
   outer_.Height(kArrival.size);
-  outer_.CornerRadius(UniformCorners(kArrival.size / 2));
+  SetChromeCorners(outer_, UniformCorners(kArrival.size / 2));
   outer_.Padding(UniformThickness(kArrival.ring));
   outer_.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   outer_.VerticalAlignment(xaml::VerticalAlignment::Top);
   inner_ = controls::Border();
-  inner_.CornerRadius(UniformCorners(kArrival.size / 2 - kArrival.ring));
+  SetChromeCorners(inner_, UniformCorners(kArrival.size / 2 - kArrival.ring));
   arrow_ = Glyph(L"\uE896", kArrival.size * kArrival.icon_ratio);
   arrow_.HorizontalAlignment(xaml::HorizontalAlignment::Center);
   arrow_.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -76,8 +77,9 @@ void DownloadArrival::Play(Rect client,
                            float scale,
                            xaml::ElementTheme theme,
                            Brushes& brushes,
+                           const NativeMotion& motion,
                            Color accent) {
-  if (client.empty())
+  if (client.empty() || !motion.Enabled(brushes.high_contrast()))
     return;
   batch_.Cancel();
   Ensure();
@@ -102,10 +104,11 @@ void DownloadArrival::Play(Rect client,
   const auto sizing = compositor.CreateVector3KeyFrameAnimation();
   const auto opacity = compositor.CreateScalarKeyFrameAnimation();
   const auto rotation = compositor.CreateScalarKeyFrameAnimation();
-  translation.Duration(Ms(kArrival.duration_ms));
-  sizing.Duration(Ms(kArrival.duration_ms));
-  opacity.Duration(Ms(kArrival.duration_ms));
-  rotation.Duration(Ms(kArrival.duration_ms));
+  const auto duration = Ms(motion.Duration(kArrival.duration_ms));
+  translation.Duration(duration);
+  sizing.Duration(duration);
+  opacity.Duration(duration);
+  rotation.Duration(duration);
   float angle = 0;
   const auto steps = static_cast<int>(kArrival.steps);
   for (int step = 0; step <= steps; ++step) {

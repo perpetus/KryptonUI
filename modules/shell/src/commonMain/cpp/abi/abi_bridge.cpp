@@ -16,6 +16,7 @@
 
 #include "agent_abi.hpp"
 #include "browser_tools_abi.hpp"
+#include "containers_abi.hpp"
 #include "folder_abi.hpp"
 #include "glass_abi.hpp"
 #include "krypton/ui/core/log.hpp"
@@ -834,6 +835,24 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
       if (interface_font->contains('\0'))
         return KR_ERR_INVALID_ARGUMENT;
     }
+    const auto corner = KR_HAS_FIELD(input, KrAppearancePrefs, corner_style)
+                            ? input->corner_style
+                            : 0u;
+    const auto rows = KR_HAS_FIELD(input, KrAppearancePrefs, row_height)
+                          ? input->row_height
+                          : 0u;
+    const auto motion = KR_HAS_FIELD(input, KrAppearancePrefs, reduce_motion)
+                            ? input->reduce_motion
+                            : 0u;
+    const auto speed = KR_HAS_FIELD(input, KrAppearancePrefs, animation_speed)
+                           ? input->animation_speed
+                           : 0u;
+    const auto font_size =
+        KR_HAS_FIELD(input, KrAppearancePrefs, interface_font_size)
+            ? input->interface_font_size
+            : 0u;
+    const bool customization_available =
+        KR_HAS_FIELD(input, KrAppearancePrefs, chrome_opacity);
     Guard("set_appearance_prefs", [&] {
       const auto changed = AsShell(self).SetAppearancePrefs(
           {.scheme = static_cast<ColorScheme>(input->color_scheme),
@@ -853,18 +872,41 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
                 KR_APPEARANCE_BROWSER_ICON_AVAILABLE |
                 KR_APPEARANCE_SHORTCUT_SYMBOLS |
                 std::to_underlying(AppearanceFlag::kMonochromeIcons) |
-                std::to_underlying(AppearanceFlag::kWindowsAccent))),
+                std::to_underlying(AppearanceFlag::kWindowsAccent) |
+                std::to_underlying(AppearanceFlag::kMinimalMenus) |
+                std::to_underlying(AppearanceFlag::kNormalMenus) |
+                std::to_underlying(
+                    AppearanceFlag::kHideDefaultContainerMarkers))),
            .icon_pack = static_cast<IconPack>(icon_pack),
            .glass_mode = static_cast<GlassMode>(glass_mode),
            .window_material = static_cast<WindowMaterialKind>(window_material),
-           .browser_icon = static_cast<BrowserIcon>(browser_icon)},
+           .browser_icon = static_cast<BrowserIcon>(browser_icon),
+           .customization =
+               {.corners = corner <= KR_CORNER_STYLE_ROUND
+                               ? static_cast<CornerStyle>(corner)
+                               : CornerStyle::kRounded,
+                .rows = rows <= KR_ROW_HEIGHT_SPACIOUS
+                            ? static_cast<RowHeight>(rows)
+                            : RowHeight::kRegular,
+                .reduce_motion = motion <= KR_REDUCE_MOTION_NEVER
+                                     ? static_cast<ReduceMotion>(motion)
+                                     : ReduceMotion::kSystem,
+                .animation_speed = speed <= KR_ANIMATION_SPEED_QUICK
+                                       ? static_cast<AnimationSpeed>(speed)
+                                       : AnimationSpeed::kStandard,
+                .font_size = ClampAppearanceValue(
+                    font_size, kMinimumInterfaceFont, kMaximumInterfaceFont),
+                .opacity = ClampAppearanceValue(
+                    customization_available ? input->chrome_opacity : 0u,
+                    kMinimumChromeOpacity, kMaximumChromeOpacity),
+                .available = customization_available}},
           icon_pack_supplied, interface_font);
       result = changed ? KR_OK : KR_ERR_INVALID_ARGUMENT;
     });
     return result;
   };
   ui.show_settings = [](void* self, std::uint32_t section) noexcept {
-    if (section > KR_SETTINGS_BROWSER_ICON)
+    if (section > KR_SETTINGS_CONTAINERS)
       return KR_ERR_INVALID_ARGUMENT;
     KrResult result = KR_ERR_PLATFORM;
     Guard("show_settings", [&] {
@@ -984,6 +1026,17 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
   abi::FillSettingsUi(ui);
   abi::FillMultiPageUi(ui);
   abi::FillGlassUi(ui);
+  ui.space_draft_ready = [](void* self, std::uint64_t request, KrSpaceId space,
+                            KrResult result) noexcept {
+    try {
+      if (!self || !request || ((result == KR_OK) != (space != 0)))
+        return KR_ERR_INVALID_ARGUMENT;
+      AsShell(self).SpaceDraftReady(request, SpaceId{space}, result == KR_OK);
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
+  };
   abi::FillFolderUi(ui);
   abi::FillAgentUi(ui);
   ui.dismiss_site_permissions = [](void* self) noexcept {
@@ -1123,6 +1176,7 @@ void FillShellUi(Shell* shell, KrShellUI& output) {
     });
     return result;
   };
+  abi::InstallContainerSlots(ui);
   std::memcpy(&output, &ui, ui.struct_size);
 }
 

@@ -270,6 +270,13 @@ void TabList::OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args) {
     return;
   args.Handled(true);
   const auto drag = drag_;
+  const auto point =
+      library_drop && drag.tab ? LibraryDragPoint(args) : Point{};
+  if (library_drop && drag.tab && library_drop(drag.tab, point, false)) {
+    EndDrag(false);
+    (void)library_drop(drag.tab, point, true);
+    return;
+  }
   const auto target = DragTarget(args);
   // Read the drop from the state shown, then end the drag before the host
   // answers.
@@ -318,7 +325,7 @@ void TabList::OnDragReleased(const xaml::Input::PointerRoutedEventArgs& args) {
     (void)context_.delegate.OnFolderCommand(*folder_command);
   } else if (move_tab) {
     context_.delegate.OnTabDropped(tab, neighbours.first, neighbours.second,
-                                   section);
+                                   section, library_space_);
   }
 }
 
@@ -367,6 +374,8 @@ bool TabList::BeginDrag(const xaml::Input::PointerRoutedEventArgs& args) {
     favorites_.BeginDrag(
         drag_.source == DragSource::kEssential ? drag_.tab : TabId{},
         drag_.source == DragSource::kTab && !horizontal_);
+  if (library_drop)
+    library_drag_origin_ = context_.bounds(tabs_);
   if (!drag_visuals_)
     drag_visuals_ = std::make_unique<TabDragVisuals>(tabs_);
   TabDragVisuals::Row row;
@@ -409,6 +418,11 @@ void TabList::UpdateDrag(const xaml::Input::PointerRoutedEventArgs& args) {
     drag_visuals_->DetachRow();
   }
   ScrollForDrag(pointer);
+  if (library_drop && drag_.tab &&
+      library_drop(drag_.tab, LibraryDragPoint(args), false)) {
+    ShowDropTarget({}, false);
+    return;
+  }
   const bool refresh = drag_slots_dirty_;
   const auto previous = drag_.target.kind;
   const auto target = DragTarget(args);
@@ -464,6 +478,8 @@ void TabList::WatchScroll() {
           DismissHover();
           anchors_dirty_ = true;
           drag_slots_dirty_ = true;
+          if (library_scrolled)
+            library_scrolled();
         });
 }
 
@@ -826,6 +842,8 @@ void TabList::EndDrag(bool dropped) {
   drag_slots_.clear();
   drag_slots_dirty_ = true;
   if (dragging) {
+    if (clear_library_drop)
+      clear_library_drop();
     tabs_.ReleasePointerCaptures();
     context_.hover_changed();
   }

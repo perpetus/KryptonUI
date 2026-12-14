@@ -198,6 +198,7 @@ struct ThemeVm {
   // Two-tone icons and switches: the Windows accent when the user chose it
   // and the platform knows it, otherwise `accent`.
   Color control_accent;
+  AppearanceControls customization;
 };
 
 // The docked Agent panel and its settings. `state` is the Store's record.
@@ -230,6 +231,7 @@ struct AgentVm {
 };
 
 struct ShellViewModel {
+  const ContainerState* containers = nullptr;
   TabId active_tab_row;
   AgentVm agent;
   struct SplitChooserVm {
@@ -259,6 +261,8 @@ struct ShellViewModel {
     const LocalModelsState* local_models = nullptr;
     const BrowserServicesState* services = nullptr;
     std::span<const Space> workspaces;
+    std::span<const SpaceProfile> workspace_profiles;
+    const ContainerState* containers = nullptr;
     SpaceId active_workspace;
     bool can_edit_workspaces = false;
     bool can_choose_search = false, can_make_default = false;

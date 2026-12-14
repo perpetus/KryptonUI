@@ -9,6 +9,7 @@
 
 #include "krypton/ui/presentation/menu_shortcut.hpp"
 #include "krypton/ui/presentation/settings.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -75,10 +76,10 @@ ShortcutSettings::ShortcutSettings(ViewContext& context,
   AddColumn(display, 0, xaml::GridUnitType::Auto);
   controls::StackPanel labels;
   labels.Spacing(tokens.label_gap);
-  symbols_title_.FontSize(tokens.body_size);
+  SetChromeFontSize(symbols_title_, tokens.body_size);
   symbols_title_.Foreground(style_.text);
   symbols_title_.TextWrapping(xaml::TextWrapping::Wrap);
-  symbols_help_.FontSize(tokens.description_size);
+  SetChromeFontSize(symbols_help_, tokens.description_size);
   symbols_help_.Foreground(style_.secondary);
   symbols_help_.TextWrapping(xaml::TextWrapping::Wrap);
   labels.Children().Append(symbols_title_);

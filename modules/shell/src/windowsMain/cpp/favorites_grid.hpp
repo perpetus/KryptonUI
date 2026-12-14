@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "container_marker.hpp"
 #include "icon_view.hpp"
 #include "tab_hover_card.hpp"
 #include "view_context.hpp"
@@ -47,6 +48,7 @@ class FavoritesGrid {
   ~FavoritesGrid();
   // Returns whether the Essentials changed order or membership.
   bool Render(const ShellViewModel& vm);
+  void UpdateContainerMarker(TabId tab);
   void SetText(UiTextView text);
   void ClosePreviews(std::uint32_t request = 0);
   void ResetPointerState();
@@ -77,6 +79,7 @@ class FavoritesGrid {
  private:
   struct Tile {
     controls::Grid cell;
+    ContainerMarker container_marker;
     std::unique_ptr<NativeButton> button;
     std::unique_ptr<TabHoverCard> preview;
     std::unique_ptr<EssentialAudioBadge> audio;

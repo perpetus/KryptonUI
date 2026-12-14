@@ -11,6 +11,7 @@
 
 #include "krypton/ui/design/icon_roles.generated.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 controls::TextBlock AppearanceSettings::Text(UiText key, bool heading) {
@@ -38,7 +39,7 @@ controls::Grid AppearanceSettings::Row(UiText key,
   row.MinHeight(kTokens.settings.row_min_height);
   row.BorderBrush(style_.border);
   if (const auto native = control.try_as<controls::Control>()) {
-    native.FontSize(kTokens.settings.body_size);
+    SetChromeFontSize(native, kTokens.settings.body_size);
     BindInterfaceFont(native, InterfaceFontDefault::kSettings);
   }
   auto label = Text(key);
@@ -51,7 +52,7 @@ controls::Grid AppearanceSettings::Row(UiText key,
   controls::TextBlock help{nullptr};
   if (description != UiText::kCount) {
     help = Text(description);
-    help.FontSize(kTokens.settings.description_size);
+    SetChromeFontSize(help, kTokens.settings.description_size);
     help.Foreground(style_.secondary);
     labels.Children().Append(help);
   }
@@ -77,10 +78,11 @@ controls::Grid AppearanceSettings::Row(UiText key,
 
 AppearanceSettings::AppearanceSettings(ViewContext& context,
                                        const SettingsStyle& style)
-    : context_(context), style_(style) {
+    : context_(context), style_(style), options_(context, style) {
   root_.Spacing(kTokens.settings.section_gap);
   constexpr std::array headings{
-      UiText::kSettingsTheme,        UiText::kSettingsFont,
+      UiText::kSettingsTheme,        UiText::kAppearanceIcons,
+      UiText::kAppearanceCorners,    UiText::kAppearanceInterface,
       UiText::kSettingsLayout,       UiText::kSettingsSidebarGroup,
       UiText::kSettingsAddressGroup, UiText::kSettingsTabsGroup,
       UiText::kSettingsWindowGroup,  UiText::kSettingsTabPreviewsGroup};
@@ -104,23 +106,47 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
   tab_behavior_.Children().Append(tab_heading);
   tab_behavior_.Children().Append(style_.Card(behavior_rows_));
   for (auto& item : schemes_) {
-    item = controls::ComboBoxItem();
+    item = style_.DropdownItem();
     scheme_.Items().Append(item);
   }
   for (auto& item : materials_) {
-    item = controls::ComboBoxItem();
+    item = style_.DropdownItem();
     material_.Items().Append(item);
   }
   groups_[kTheme].Children().Append(Row(UiText::kSettingsColorScheme, scheme_));
   groups_[kTheme].Children().Append(
       Row(UiText::kSettingsMenuMaterial, material_, UiText::kSettingsMenuHelp));
+  for (auto& item : menu_densities_) {
+    item = style_.DropdownItem();
+    menu_density_.Items().Append(item);
+  }
+  groups_[kTheme].Children().Append(Row(UiText::kSettingsMenuDensity,
+                                        menu_density_,
+                                        UiText::kSettingsMenuDensityDetail));
+  menu_density_changed_ = menu_density_.SelectionChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) {
+        const auto index = menu_density_.SelectedIndex();
+        if (!reconciling_ && index >= 0)
+          context_.delegate.OnAppearanceEdited(
+              {AppearanceOption::kMenuDensity,
+               static_cast<std::uint32_t>(index)});
+      });
+  menu_density_closed_ = menu_density_.DropDownClosed(
+      winrt::auto_revoke,
+      [this, weak = std::weak_ptr(lifetime_)](auto&&, auto&&) {
+        if (!weak.expired())
+          context_.hover_changed();
+      });
   for (auto& choice : window_material_choices_) {
-    choice = controls::ComboBoxItem();
+    choice = style_.DropdownItem();
     window_material_.Items().Append(choice);
   }
-  groups_[kTheme].Children().Append(Row(UiText::kSettingsWindowMaterial,
-                                        window_material_,
-                                        UiText::kSettingsWindowMaterialDetail));
+  groups_[kWindow].Children().Append(
+      Row(UiText::kSettingsWindowMaterial, window_material_,
+          UiText::kSettingsWindowMaterialDetail));
+  opacity_row_ = Row(UiText::kAppearanceOpacity, options_.opacity,
+                     UiText::kAppearanceOpacityDescription);
+  groups_[kWindow].Children().Append(opacity_row_);
   window_material_changed_ = window_material_.SelectionChanged(
       winrt::auto_revoke, [this](auto&&, auto&&) {
         const int index = window_material_.SelectedIndex();
@@ -140,16 +166,20 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
           context_.delegate.OnAppearanceEdited(
               {AppearanceOption::kShowShadows, show_shadows_.IsOn() ? 1u : 0u});
       });
-  // Pack names are product names and stay untranslated.
-  for (std::size_t index = 0; index < icon_packs_.size(); ++index) {
-    icon_packs_[index] = controls::ComboBoxItem();
-    icon_packs_[index].Content(winrt::box_value(
-        winrt::to_hstring(design::icon_packs::kPackNames[index])));
-    icon_pack_.Items().Append(icon_packs_[index]);
-  }
-  groups_[kTheme].Children().Append(Row(UiText::kSettingsIcons, icon_pack_,
-                                        UiText::kSettingsIconsDescription));
-  groups_[kTheme].Children().Append(
+  groups_[kIcons].Children().Append(options_.packs);
+  groups_[kCorners].Children().Append(options_.corners);
+  style_.Dropdown(font_picker_);
+  font_picker_.IsEnabled(false);
+  options_.font.Children().Append(font_picker_);
+  font_row_ = Row(UiText::kAppearanceFont, options_.font,
+                  UiText::kSettingsInterfaceFontDetail);
+  row_height_row_ = Row(UiText::kAppearanceRowHeight, options_.rows);
+  reduce_motion_row_ = Row(UiText::kAppearanceReduceMotion, options_.motion);
+  animation_speed_row_ = Row(UiText::kAppearanceAnimationSpeed, options_.speed);
+  for (const auto& row :
+       {font_row_, row_height_row_, reduce_motion_row_, animation_speed_row_})
+    groups_[kFont].Children().Append(row);
+  groups_[kIcons].Children().Append(
       Row(UiText::kSettingsTwoToneIcons, two_tone_icons_,
           UiText::kSettingsTwoToneIconsDescription));
   two_tone_changed_ =
@@ -169,13 +199,6 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
               {AppearanceOption::kWindowsAccent,
                windows_accent_.IsOn() ? 1u : 0u});
       });
-  icon_pack_changed_ =
-      icon_pack_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
-        if (!reconciling_ && icon_pack_.SelectedIndex() >= 0)
-          context_.delegate.OnAppearanceEdited(
-              {AppearanceOption::kIconPack,
-               static_cast<std::uint32_t>(icon_pack_.SelectedIndex())});
-      });
   scheme_changed_ =
       scheme_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         if (!reconciling_ && scheme_.SelectedIndex() >= 0)
@@ -191,7 +214,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
                static_cast<std::uint32_t>(material_.SelectedIndex())});
       });
   for (auto& item : search_bar_choices_) {
-    item = controls::ComboBoxItem();
+    item = style_.DropdownItem();
     search_bar_.Items().Append(item);
   }
   const auto search_row = Row(UiText::kSettingsSearchBarBehavior, search_bar_);
@@ -215,7 +238,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
                search_bar_menu_backdrop_.IsOn() ? 1u : 0u});
       });
   for (auto& item : new_tab_choices_) {
-    item = controls::ComboBoxItem();
+    item = style_.DropdownItem();
   }
   new_tab_.Items().Append(new_tab_choices_[0]);
   new_tab_.Items().Append(new_tab_choices_[1]);
@@ -227,6 +250,27 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
           context_.delegate.OnAppearanceEdited(
               {AppearanceOption::kNewTabBehavior,
                static_cast<std::uint32_t>(new_tab_.SelectedIndex())});
+      });
+  style_.Dropdown(archive_tabs_);
+  archive_closed_ = archive_tabs_.DropDownClosed(
+      winrt::auto_revoke,
+      [this, weak = std::weak_ptr(lifetime_)](auto&&, auto&&) {
+        if (!weak.expired())
+          context_.hover_changed();
+      });
+  for (auto& choice : archive_choices_) {
+    choice = style_.DropdownItem();
+    archive_tabs_.Items().Append(choice);
+  }
+  behavior_rows_.Children().Append(Row(UiText::kArchiveInactiveTabs,
+                                       archive_tabs_,
+                                       UiText::kArchiveInactiveTabsHelp));
+  archive_changed_ = archive_tabs_.SelectionChanged(
+      winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_ && archive_tabs_.SelectedIndex() >= 0)
+          context_.delegate.OnBrowserSettingEdited(
+              BrowserSetting::kArchiveInactiveTabs,
+              static_cast<std::uint32_t>(archive_tabs_.SelectedIndex()));
       });
   middle_click_row_ = Row(UiText::kMiddleClickPinned, middle_click_);
   behavior_rows_.Children().Append(middle_click_row_);
@@ -327,14 +371,15 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
     toggles_.push_back(std::move(entry));
   }
   for (auto& choice : page_margin_choices_) {
-    choice = controls::ComboBoxItem();
+    choice = style_.DropdownItem();
     page_margins_.Items().Append(choice);
   }
   groups_[kWindow].Children().Append(Row(UiText::kSettingsPageMargins,
                                          page_margins_,
                                          UiText::kSettingsPageMarginsDetail));
   frameless_margins_detail_ = Text(UiText::kSettingsPageMarginsFrameless);
-  frameless_margins_detail_.FontSize(kTokens.settings.description_size);
+  SetChromeFontSize(frameless_margins_detail_,
+                    kTokens.settings.description_size);
   frameless_margins_detail_.Foreground(style_.secondary);
   rows_.back().labels.Children().Append(frameless_margins_detail_);
   page_margins_changed_ = page_margins_.SelectionChanged(
@@ -409,7 +454,7 @@ void AppearanceSettings::BuildLayouts(bool horizontal, controls::Grid group) {
     tile.frame = controls::Border();
     const auto& preview_style = kTokens.settings_layout_preview;
     tile.frame.MaxWidth(preview_style.card_width);
-    tile.frame.CornerRadius(UniformCorners(kTokens.radius.tab));
+    SetChromeCorners(tile.frame, UniformCorners(kTokens.radius.tab));
     tile.frame.Padding(UniformThickness(kTokens.spacing.tab_padding));
     tile.frame.BorderThickness(UniformThickness(kTokens.menu.border_width));
     controls::StackPanel content;
@@ -472,11 +517,6 @@ void AppearanceSettings::ReflowRows() {
 void AppearanceSettings::RequestFonts() {
   fonts_requested_ = true;
   text_ready_ = false;
-  font_picker_ = controls::ComboBox();
-  font_picker_.IsEnabled(false);
-  groups_[kFont].Children().Append(Row(UiText::kSettingsInterfaceFont,
-                                       font_picker_,
-                                       UiText::kSettingsInterfaceFontDetail));
   font_changed_ =
       font_picker_.SelectionChanged(winrt::auto_revoke, [this](auto&&, auto&&) {
         const auto choice = font_picker_.SelectedIndex();
@@ -492,16 +532,16 @@ void AppearanceSettings::RequestFonts() {
       });
   font_closed_ = font_picker_.DropDownClosed(
       winrt::auto_revoke,
-      [this, weak = std::weak_ptr(font_lifetime_)](auto&&, auto&&) {
+      [this, weak = std::weak_ptr(lifetime_)](auto&&, auto&&) {
         if (!weak.expired())
           context_.hover_changed();
       });
-  RequestFontChoices(root_.DispatcherQueue(),
-                     [this, weak = std::weak_ptr(font_lifetime_)](
-                         std::vector<FontChoice> choices) {
-                       if (!weak.expired())
-                         SetFontChoices(std::move(choices));
-                     });
+  RequestFontChoices(
+      root_.DispatcherQueue(),
+      [this, weak = std::weak_ptr(lifetime_)](std::vector<FontChoice> choices) {
+        if (!weak.expired())
+          SetFontChoices(std::move(choices));
+      });
 }
 
 void AppearanceSettings::SetFontChoices(std::vector<FontChoice> choices) {
@@ -512,9 +552,9 @@ void AppearanceSettings::SetFontChoices(std::vector<FontChoice> choices) {
             LR"(<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><TextBlock Text="{Binding [Label]}" AutomationProperties.Name="{Binding [Label]}" FontFamily="{Binding [Family]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DataTemplate>)")
             .as<xaml::DataTemplate>());
     auto items = winrt::single_threaded_observable_vector<IInspectable>();
-    default_font_ = controls::ComboBoxItem();
-    bundled_fonts_ = controls::ComboBoxItem();
-    installed_fonts_ = controls::ComboBoxItem();
+    default_font_ = style_.DropdownItem();
+    bundled_fonts_ = style_.DropdownItem();
+    installed_fonts_ = style_.DropdownItem();
     bundled_fonts_.IsEnabled(false);
     installed_fonts_.IsEnabled(false);
     default_font_.Content(winrt::box_value(font_default_label_));
@@ -589,10 +629,18 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   const bool appearance = vm.state.appearance_editable;
   const bool layout = vm.state.layout_editable;
   const bool vertical = TabLayoutOf(vm.layout.flags) == TabLayout::kVertical;
+  const bool advanced = appearance && vm.appearance.customization.available;
   show(sections_[kTheme], appearance);
+  show(sections_[kIcons], appearance);
+  show(sections_[kCorners], advanced);
   const bool show_fonts =
       vm.appearance_visible && appearance && vm.interface_font.has_value();
-  show(sections_[kFont], show_fonts);
+  show(sections_[kFont], advanced || show_fonts);
+  show(font_row_, advanced || show_fonts);
+  show(font_picker_, show_fonts);
+  show(row_height_row_, advanced);
+  show(reduce_motion_row_, advanced);
+  show(animation_speed_row_, advanced);
   if (show_fonts && !fonts_requested_)
     RequestFonts();
   if (show_fonts && selected_font_ != *vm.interface_font) {
@@ -603,7 +651,9 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   show(sections_[kSidebar], layout && vertical);
   show(sections_[kAddress], layout || appearance);
   show(sections_[kTabs], appearance);
-  show(sections_[kWindow], layout);
+  show(sections_[kWindow], layout || appearance);
+  show(opacity_row_, advanced && vm.appearance.window_material ==
+                                     WindowMaterialKind::kAcrylic);
   show(sections_[kTabPreviews], appearance);
   const bool text_changed = !text_ready_ || refresh_text;
   if (text_changed) {
@@ -626,6 +676,12 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
       schemes_[i].Content(winrt::box_value(NativeText(schemes[i], text)));
     for (std::size_t i = 0; i < materials.size(); ++i)
       materials_[i].Content(winrt::box_value(NativeText(materials[i], text)));
+    constexpr std::array densities{UiText::kSettingsMenuDensityMinimal,
+                                   UiText::kSettingsMenuDensityCompact,
+                                   UiText::kSettingsMenuDensityNormal};
+    for (std::size_t i = 0; i < densities.size(); ++i)
+      menu_densities_[i].Content(
+          winrt::box_value(NativeText(densities[i], text)));
     text_ready_ = true;
   }
   constexpr std::array search_bar_labels{UiText::kSearchBarNormal,
@@ -682,6 +738,30 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   if (new_tab_.SelectedIndex() != new_tab)
     new_tab_.SelectedIndex(new_tab);
   Accessible(new_tab_, NativeText(UiText::kSettingsNewTabBehavior, text));
+  constexpr std::array archive_labels{
+      UiText::kArchiveNever, UiText::kArchiveAfter12Hours,
+      UiText::kArchiveAfter24Hours, UiText::kArchiveAfter7Days,
+      UiText::kArchiveAfter30Days};
+  if (text_changed) {
+    for (std::size_t i = 0; i < archive_labels.size(); ++i)
+      archive_choices_[i].Content(
+          winrt::box_value(NativeText(archive_labels[i], text)));
+    Accessible(archive_tabs_, NativeText(UiText::kArchiveInactiveTabs, text));
+  }
+  constexpr auto archive_control = SettingsControl::kArchiveInactiveTabs;
+  constexpr auto archive_setting = BrowserSetting::kArchiveInactiveTabs;
+  const auto* browser = vm.browser;
+  const bool show_archive = browser && browser->Supports(archive_control);
+  show_row(archive_tabs_, show_archive);
+  if (show_archive) {
+    archive_tabs_.IsEnabled(browser->editable &&
+                            !browser->Managed(archive_control) &&
+                            !browser->Pending(archive_setting));
+    const auto value =
+        static_cast<int>(browser->value.ValueOf(archive_setting));
+    if (archive_tabs_.SelectedIndex() != value)
+      archive_tabs_.SelectedIndex(value);
+  }
   switcher_awake_.IsEnabled(vm.state.appearance_editable);
   switcher_awake_.IsOn(
       vm.appearance.flags.Has(AppearanceFlag::kSwitcherAwakeOnly));
@@ -695,10 +775,12 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   Accessible(show_shadows_, NativeText(UiText::kSettingsShowShadows, text));
   scheme_.IsEnabled(vm.state.appearance_editable);
   material_.IsEnabled(vm.state.appearance_editable);
-  icon_pack_.IsEnabled(vm.state.icon_pack_editable);
-  if (icon_pack_.SelectedIndex() != static_cast<int>(vm.appearance.icon_pack))
-    icon_pack_.SelectedIndex(static_cast<int>(vm.appearance.icon_pack));
-  Accessible(icon_pack_, NativeText(UiText::kSettingsIcons, text));
+  menu_density_.IsEnabled(appearance);
+  const int density = static_cast<int>(MenuDensityOf(vm.appearance.flags));
+  if (menu_density_.SelectedIndex() != density)
+    menu_density_.SelectedIndex(density);
+  options_.Render(vm.appearance, text, text_changed,
+                  vm.state.icon_pack_editable);
   two_tone_icons_.IsEnabled(vm.state.appearance_editable);
   const bool two_tone =
       !vm.appearance.flags.Has(AppearanceFlag::kMonochromeIcons);
@@ -843,6 +925,12 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
     ReflowRows();
 }
 bool AppearanceSettings::Focus(UiText key) {
+  if (key == UiText::kSettingsInterfaceFont && fonts_ready_) {
+    font_picker_.StartBringIntoView();
+    return font_picker_.Focus(xaml::FocusState::Programmatic);
+  }
+  if (options_.Focus(key))
+    return true;
   if (key == UiText::kSettingsLayout && !tiles_.empty()) {
     tiles_.front().control.StartBringIntoView();
     return tiles_.front().control.Focus(xaml::FocusState::Programmatic);

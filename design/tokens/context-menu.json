@@ -1,0 +1,47 @@
+{
+  "$comment": "Minimal, Compact, Normal. Compact retains the released sizes. Text scaling can grow rows above their minimum hit height.",
+  "levels": [
+    {
+      "$type": "MenuDensityMetrics",
+      "rowMinHeight": 24,
+      "rowPaddingInline": 10,
+      "rowPaddingTop": 4,
+      "rowPaddingBottom": 4,
+      "rowMarginInline": 0,
+      "rowMarginBlock": 0,
+      "fontSize": 12,
+      "iconSize": 14,
+      "iconGap": 7,
+      "separatorPaddingInline": 8,
+      "separatorPaddingBlock": 3
+    },
+    {
+      "$type": "MenuDensityMetrics",
+      "rowMinHeight": 24,
+      "rowPaddingInline": 12,
+      "rowPaddingTop": 6,
+      "rowPaddingBottom": 6,
+      "rowMarginInline": 0,
+      "rowMarginBlock": 0,
+      "fontSize": 12,
+      "iconSize": 16,
+      "iconGap": 8,
+      "separatorPaddingInline": 8,
+      "separatorPaddingBlock": 4
+    },
+    {
+      "$type": "MenuDensityMetrics",
+      "rowMinHeight": 32,
+      "rowPaddingInline": 13,
+      "rowPaddingTop": 8,
+      "rowPaddingBottom": 9,
+      "rowMarginInline": 4,
+      "rowMarginBlock": 2,
+      "fontSize": 14,
+      "iconSize": 18,
+      "iconGap": 8,
+      "separatorPaddingInline": 8,
+      "separatorPaddingBlock": 5
+    }
+  ]
+}

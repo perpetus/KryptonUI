@@ -7,8 +7,11 @@
 #include <limits>
 #include <utility>
 
+#include "container_picker.hpp"
 #include "icon_view.hpp"
+#include "krypton/ui/model/containers.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "workspace_icon_picker.hpp"
 
 namespace kr::win {
@@ -509,6 +512,9 @@ void BrowserSettingsPanel::DismissDialog() {
   try {
     if (dialog_)
       dialog_.Hide();
+    default_container_.reset();
+    default_container_space_ = {};
+    default_container_profile_ = {};
   } catch (...) {
     platform::WriteDefaultLog(LogLevel::kWarning,
                               "Settings dialog could not close");
@@ -620,7 +626,7 @@ BrowserSettingsPanel::Row& BrowserSettingsPanel::Build(
   }
   r.control.VerticalAlignment(xaml::VerticalAlignment::Center);
   if (const auto control = r.control.try_as<controls::Control>()) {
-    control.FontSize(kTokens.settings.body_size);
+    SetChromeFontSize(control, kTokens.settings.body_size);
     BindInterfaceFont(control, InterfaceFontDefault::kSettings);
   }
   controls::Grid::SetColumn(r.control, 1);
@@ -675,6 +681,23 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
                                   UiTextView text,
                                   bool refresh_text,
                                   bool refresh_workspaces) {
+  if (refresh_workspaces)
+    workspace_profiles_.assign(vm.workspace_profiles.begin(),
+                               vm.workspace_profiles.end());
+  primary_container_profile_ =
+      vm.containers ? vm.containers->primary_profile : ProfileId{};
+  if (default_container_ && default_container_space_ && vm.containers) {
+    const auto mapping = std::ranges::find(
+        vm.workspace_profiles, default_container_space_, &SpaceProfile::space);
+    const auto actual =
+        mapping == vm.workspace_profiles.end() ? primary_container_profile_
+        : mapping->status == SpaceProfileStatus::kReady ? mapping->profile
+                                                        : ProfileId{};
+    const bool matches = actual == default_container_profile_;
+    default_container_->Render(
+        matches ? vm.containers->Catalog(actual) : nullptr, actual,
+        vm.containers->Default(default_container_space_, actual), text, true);
+  }
   if (text_ready_ && !refresh_text && !refresh_workspaces &&
       section_ == vm.state.section && layout_ == vm.layout &&
       browser_revision_ == vm.browser->revision &&
@@ -1019,6 +1042,8 @@ void BrowserSettingsPanel::Workspaces(const ShellViewModel::SettingsVm& vm) {
 void BrowserSettingsPanel::EditWorkspace(Space value, bool remove) {
   if (dialog_)
     dialog_.Hide();
+  default_container_.reset();
+  default_container_space_ = {};
   controls::ContentDialog dialog;
   dialog.XamlRoot(root_.XamlRoot());
   dialog.RequestedTheme(root_.ActualTheme());
@@ -1051,6 +1076,21 @@ void BrowserSettingsPanel::EditWorkspace(Space value, bool remove) {
   } else {
     content.Children().Append(name);
     content.Children().Append(glyph->Root());
+    const auto mapping =
+        std::ranges::find(workspace_profiles_, value.id, &SpaceProfile::space);
+    default_container_profile_ =
+        mapping == workspace_profiles_.end() ? primary_container_profile_
+        : mapping->status == SpaceProfileStatus::kReady ? mapping->profile
+                                                        : ProfileId{};
+    if (value.id && primary_container_profile_) {
+      default_container_space_ = value.id;
+      default_container_ = std::make_shared<ContainerPicker>(context_);
+      default_container_->Root().IsEnabled(false);
+      default_container_->Root().Header(
+          winrt::box_value(Text(UiText::kContainerDefault)));
+      content.Children().Append(default_container_->Root());
+      context_.delegate.OnDefaultContainerRequested(value.id);
+    }
   }
   content.Children().Append(error);
   dialog.Content(content);
@@ -1058,11 +1098,15 @@ void BrowserSettingsPanel::EditWorkspace(Space value, bool remove) {
   // The coroutine owns both dialog and token; no callback outlives its view.
   const auto weak = std::weak_ptr<int>(lifetime_);
   const auto required = Text(UiText::kWorkspaceNameRequired);
+  const auto container_error = Text(UiText::kContainerError);
   auto* delegate = &context_.delegate;
   const std::weak_ptr<WorkspaceIconPicker> weak_glyph = glyph;
+  const auto picker = default_container_;
+  const auto profile = default_container_profile_;
   auto clicked = dialog.PrimaryButtonClick(
       winrt::auto_revoke,
-      [weak, delegate, value, remove, name, weak_glyph, error, required](
+      [weak, delegate, value, remove, name, weak_glyph, error, required, picker,
+       profile, container_error](
           auto&&, const controls::ContentDialogButtonClickEventArgs& args) {
         if (weak.expired()) {
           args.Cancel(true);
@@ -1079,6 +1123,11 @@ void BrowserSettingsPanel::EditWorkspace(Space value, bool remove) {
         if (!result) {
           args.Cancel(true);
           error.Text(required);
+        } else if (!remove && picker && picker->Changed() &&
+                   !delegate->OnDefaultContainerChanged(value.id, profile,
+                                                        picker->Selected())) {
+          error.Text(container_error);
+          args.Cancel(true);
         }
       });
   const auto run = [](controls::ContentDialog retained,

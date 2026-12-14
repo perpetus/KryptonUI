@@ -124,7 +124,8 @@ const ShellViewModel& Presenter::Present(const Store& store,
                                          const ShellLayout& layout,
                                          Flags<Dirty> changed,
                                          bool snap_layouts,
-                                         bool folders) {
+                                         bool folders,
+                                         const ContainerState* containers) {
   const auto* page =
       layout.seamless_toolbar ? store.FindTab(store.active_tab()) : nullptr;
   vm_.toolbar_page_color = page ? page->page_color : Color{};
@@ -133,6 +134,7 @@ const ShellViewModel& Presenter::Present(const Store& store,
     return vm_;
   }
   vm_.can_folders = folders;
+  vm_.containers = containers;
   vm_.changed = {};
   const bool new_source = source_ != &store;
   if (new_source || changed.Has(Dirty::kPrivacyFeatures))
@@ -188,14 +190,17 @@ const ShellViewModel& Presenter::Present(const Store& store,
       changed.HasAny(Dirty::kCommandBar | Dirty::kTheme | Dirty::kActions))
     PresentCommandBar(store);
   const auto& address = store.ui().command_bar;
-  if (address.open && address.automatic_focus) {
+  if (address.open) {
     const bool visible = layout.toolbar_layout == ToolbarLayout::kSingle
                              ? layout.sidebar_visible
                              : layout.toolbar_visible;
+    const auto behavior = SelectedSearchBarBehavior(store.appearance_prefs());
+    // An automatic new-tab editor stays out of the page until typing starts.
     vm_.command_bar.floating =
         address.launcher || !visible ||
-        (address.typed && SelectedSearchBarBehavior(store.appearance_prefs()) !=
-                              SearchBarBehavior::kNormal);
+        (behavior != SearchBarBehavior::kNormal &&
+         (address.typed || (behavior == SearchBarBehavior::kAlwaysFloating &&
+                            !address.automatic_focus)));
   }
   PresentTabPreview(store);
   if (new_source || changed.HasAny(Dirty::kTabSwitcher | Dirty::kTabs |
@@ -225,7 +230,12 @@ const ShellViewModel& Presenter::Present(const Store& store,
                           workspace.serial,     workspace.value.id,
                           workspace.value.name, workspace.value.glyph,
                           workspace.icon_tab};
+  if (workspace.sidebar_creation) {
+    vm_.workspace_editor.sidebar_creation = SpaceCreationVm{
+        workspace.sidebar_creation->interaction, workspace.value.color};
+  }
   if (!workspace.icon_tab) {
+    vm_.workspace_editor.containers = containers;
     vm_.workspace_editor.profiles = store.profile_choices();
     if (const auto* profile = store.FindSpaceProfile(workspace.value.id)) {
       vm_.workspace_editor.profile = profile->profile;
@@ -265,15 +275,17 @@ const ShellViewModel& Presenter::Present(const Store& store,
 
   const NavState& nav = store.nav();
   const WindowState& window = store.window();
-  if (new_source ||
-      changed.HasAny(Dirty::kSettings | Dirty::kOnboarding | Dirty::kSpaces |
-                     Dirty::kLayout | Dirty::kPrivacyFeatures))
-    PresentSettings(store);
+  if (new_source || changed.HasAny(Dirty::kSettings | Dirty::kOnboarding |
+                                   Dirty::kSpaces | Dirty::kContainers |
+                                   Dirty::kLayout | Dirty::kPrivacyFeatures))
+    PresentSettings(store, containers);
   vm_.settings = {.entries = settings_entries_,
                   .browser = &store.browser_settings(),
                   .local_models = &store.local_models(),
                   .services = &store.browser_services(),
                   .workspaces = store.spaces(),
+                  .workspace_profiles = store.space_profiles(),
+                  .containers = containers,
                   .active_workspace = store.active_space(),
                   .can_edit_workspaces = store.ui().settings.workspace_editable,
                   .can_choose_search = store.ui().settings.search_editable,
@@ -765,6 +777,13 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
         Mix(base, workspace->points[0].color, tokens.color_mix)
             .WithAlpha(static_cast<std::uint8_t>(std::lround(opacity * 255)));
   }
+  const auto& customization = store.appearance_prefs().customization;
+  if (native && selected == WindowMaterialKind::kAcrylic &&
+      customization.opacity) {
+    const auto tint_color = window_tint.a() ? window_tint : base;
+    window_tint = tint_color.WithAlpha(static_cast<std::uint8_t>(
+        std::lround(customization.opacity * 255.0 / 100.0)));
+  }
   if (customized && workspace->point_count)
     tint = workspace->points[0].color;
   const bool windows_accent =
@@ -800,6 +819,7 @@ ThemeVm Presenter::PresentTheme(const Store& store) {
       .accent = tint,
       .system_accent = theme.accent,
       .control_accent = windows_accent ? store.ui().system_accent : tint,
+      .customization = customization,
   };
 }
 

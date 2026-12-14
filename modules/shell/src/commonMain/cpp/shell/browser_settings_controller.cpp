@@ -108,9 +108,10 @@ Result<void> Shell::CompleteSettingsOperation(std::uint64_t request,
 }
 void Shell::OnBrowserSettingEdited(BrowserSetting setting,
                                    std::uint32_t value) {
-  constexpr std::array sections{SettingsSection::kGeneral,
-                                SettingsSection::kDownloads,
-                                SettingsSection::kAbout};
+  constexpr std::array sections{
+      SettingsSection::kGeneral, SettingsSection::kDownloads,
+      SettingsSection::kAbout, SettingsSection::kGeneral};
+  constexpr std::array maxima{2u, 1u, 1u, 4u};
   static_assert(sections.size() == std::to_underlying(BrowserSetting::kCount));
   const auto index = std::to_underlying(setting);
   const auto& settings = store_.ui().settings;
@@ -120,8 +121,7 @@ void Shell::OnBrowserSettingEdited(BrowserSetting setting,
   const auto control = ControlFor(setting);
   auto& state = store_.EditBrowserSettings();
   if (!state.Supports(control) || !state.editable || state.Managed(control) ||
-      state.Pending(setting) ||
-      value > (setting == BrowserSetting::kStartup ? 2u : 1u))
+      state.Pending(setting) || value > maxima[index])
     return;
   if (value == state.value.ValueOf(setting))
     return;

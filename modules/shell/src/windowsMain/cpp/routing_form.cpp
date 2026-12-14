@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "native_appearance.hpp"
+
 namespace kr::win {
 namespace {
 constexpr auto& kLibrary = design::kTokens.library;
@@ -31,10 +33,10 @@ RoutingForm::RoutingForm(ViewContext& context) : context_(context) {
     AddColumn(matches, 1, xaml::GridUnitType::Star);
     auto button = matches_[i];
     button.MinWidth(0);
-    button.FontSize(kLibrary.group_size);
+    SetChromeFontSize(button, kLibrary.group_size);
     button.Padding({kLibrary.row_padding_inline, kLibrary.tab_gap,
                     kLibrary.row_padding_inline, kLibrary.tab_gap});
-    button.CornerRadius(UniformCorners(kLibrary.tab_radius));
+    SetChromeCorners(button, UniformCorners(kLibrary.tab_radius));
     button.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
     controls::Grid::SetColumn(button, static_cast<int>(i));
     match_clicks_[i] =

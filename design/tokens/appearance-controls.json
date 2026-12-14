@@ -1,0 +1,24 @@
+{
+  "appearanceControls": {
+    "squareRadiusScale": 0,
+    "subtleRadiusScale": 0.5,
+    "roundRadiusScale": 1.6,
+    "compactRowDelta": -4,
+    "spaciousRowDelta": 6,
+    "slowMotionScale": 1.5,
+    "quickMotionScale": 0.67,
+    "cardHeight": 85,
+    "cardRadius": 12,
+    "controlResourceRadius": 4,
+    "overlayResourceRadius": 8,
+    "cardOutline": 2,
+    "cardGap": 8,
+    "previewIconSize": 20,
+    "previewCornerSize": 28,
+    "segmentedRadius": 8,
+    "segmentPadding": 8,
+    "stepButtonSize": 30,
+    "sliderWidth": 168,
+    "defaultOpacityPercent": 80
+  }
+}

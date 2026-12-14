@@ -18,7 +18,9 @@
 #include "krypton/ui/presentation/browser_tools.hpp"
 #include "krypton/ui/presentation/menu_shortcut.hpp"
 #include "menu_item_style.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 using namespace controls;
@@ -90,7 +92,7 @@ AppMenuPresenter::AppMenuPresenter(HWND parent,
   surface_.Background(context_.brushes.menu_background);
   surface_.BorderBrush(context_.brushes.menu_border);
   surface_.BorderThickness(UniformThickness(kTokens.menu.border_width));
-  surface_.CornerRadius(UniformCorners(kTokens.menu.radius));
+  SetChromeCorners(surface_, UniformCorners(kTokens.menu.radius));
   scroll_.MinWidth(0);
   scroll_.MinHeight(0);
   popup_.Child(surface_);
@@ -293,7 +295,7 @@ Button AppMenuPresenter::Command(const MenuItem& item,
                     ? UniformThickness(0)
                     : xaml::Thickness{t.row_margin_inline, t.row_margin_block,
                                       t.row_margin_inline, t.row_margin_block});
-  button.CornerRadius(UniformCorners(t.row_radius));
+  SetChromeCorners(button, UniformCorners(t.row_radius));
   button.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
   button.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
   button.IsEnabled(item.enabled && item.type != MenuItemType::kTitle);
@@ -442,7 +444,7 @@ Button AppMenuPresenter::Command(const MenuItem& item,
       icon.as<xaml::FrameworkElement>().VerticalAlignment(
           xaml::VerticalAlignment::Top);
       Outline(button, context_.brushes);
-      button.CornerRadius(UniformCorners(tr.callout_radius));
+      SetChromeCorners(button, UniformCorners(tr.callout_radius));
       button.Padding(UniformThickness(tr.callout_padding));
       button.Margin({t.row_margin_inline, tr.callout_gap, t.row_margin_inline,
                      tr.callout_gap});
@@ -452,7 +454,8 @@ Button AppMenuPresenter::Command(const MenuItem& item,
         Border circle;
         circle.Width(kTokens.site_data_menu.status_icon_size);
         circle.Height(kTokens.site_data_menu.status_icon_size);
-        circle.CornerRadius(
+        SetChromeCorners(
+            circle,
             UniformCorners(kTokens.site_data_menu.status_icon_size / 2));
         circle.Background(context_.brushes.pill);
         icon.as<xaml::FrameworkElement>().HorizontalAlignment(
@@ -779,7 +782,7 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
                                 /*icon_only=*/true);
     button.Padding(UniformThickness(0));
     button.Height(t.tile_height);
-    button.CornerRadius(UniformCorners(t.radius));
+    SetChromeCorners(button, UniformCorners(t.radius));
     button.Background(context_.brushes.pill);
     if (child.submenu >= 0 &&
         static_cast<std::size_t>(child.submenu) < tree_.menus.size()) {
@@ -824,7 +827,7 @@ void AppMenuPresenter::Tiles(const MenuItem& item) {
       Border badge;
       badge.MinWidth(t.badge_size);
       badge.Height(t.badge_size);
-      badge.CornerRadius(UniformCorners(t.section_padding));
+      SetChromeCorners(badge, UniformCorners(t.section_padding));
       badge.Background(
           context_.brushes.high_contrast()
               ? context_.brushes.text
@@ -961,7 +964,7 @@ void AppMenuPresenter::Footer(const MenuItem& item) {
       button.Padding({kTokens.translation.button_padding_inline, 0,
                       kTokens.translation.button_padding_inline, 0});
       button.Margin(UniformThickness(0));
-      button.CornerRadius(UniformCorners(t.radius));
+      SetChromeCorners(button, UniformCorners(t.radius));
       Outline(button, context_.brushes);
       if (&child == &children.back())
         if (auto label = button.Content().try_as<TextBlock>())
@@ -992,7 +995,7 @@ void AppMenuPresenter::Footer(const MenuItem& item) {
     button.Height(t.tile_height);
     button.Padding({t.gap, 0, t.gap, 0});
     button.Margin(UniformThickness(0));
-    button.CornerRadius(UniformCorners(t.radius));
+    SetChromeCorners(button, UniformCorners(t.radius));
     button.Background(context_.brushes.pill);
     Grid::SetColumn(button, column++);
     row.Children().Append(button);
@@ -1706,9 +1709,10 @@ void AppMenuPresenter::Show(std::uint32_t request,
       std::ranges::any_of(tree_.menus.front(), [](const MenuItem& item) {
         return item.type == MenuItemType::kControls && item.label.empty();
       });
-  surface_.CornerRadius(UniformCorners(tiled_ || (navigation && !app_)
-                                           ? kTokens.site_data_menu.panel_radius
-                                           : kTokens.menu.radius));
+  SetChromeCorners(surface_,
+                   UniformCorners(tiled_ || (navigation && !app_)
+                                      ? kTokens.site_data_menu.panel_radius
+                                      : kTokens.menu.radius));
   surface_.Padding(UniformThickness(app_ ? kTokens.app_menu.app_frame_padding
                                     : tiled_ ? kTokens.site_data_menu.gap
                                              : kTokens.menu.padding));
@@ -1881,7 +1885,9 @@ void AppMenuPresenter::OpenWhenLoaded() noexcept {
       return;
     Reposition();
     if (open_ && !popup_.IsOpen())
-      popup_.IsOpen(true);
+      PreparePopupTypography(popup_,
+                             popup_.Child().try_as<xaml::FrameworkElement>());
+    popup_.IsOpen(true);
     if (open_)
       island_.Raise();
   } catch (...) {

@@ -25,6 +25,15 @@ enum KrDownloadFlags {
   KR_DOWNLOAD_BLOCKED = 1u << 3, /* blocked by reputation or policy */
   KR_DOWNLOAD_STARTED = 1u << 4  /* one-shot; not restored inventory */
 };
+typedef enum KrDownloadFileGroup {
+  KR_DOWNLOAD_FILE_OTHER = 0,
+  KR_DOWNLOAD_FILE_IMAGE = 1,
+  KR_DOWNLOAD_FILE_VIDEO = 2,
+  KR_DOWNLOAD_FILE_AUDIO = 3,
+  KR_DOWNLOAD_FILE_DOCUMENT = 4,
+  KR_DOWNLOAD_FILE_ARCHIVE = 5,
+  KR_DOWNLOAD_FILE_APP = 6
+} KrDownloadFileGroup;
 typedef struct KrDownload {
   size_t struct_size;
   KrDownloadId id;
@@ -36,6 +45,9 @@ typedef struct KrDownload {
   KrImageId icon;  /* file icon, or a finished picture's preview; 0: none */
   KrStr file_path; /* Full path of a finished file that is still present and
                       is neither dangerous nor insecure. Empty otherwise. */
+  uint32_t file_group; /* KrDownloadFileGroup */
+  int64_t time_ms; /* Unix milliseconds, zero if unknown */
+  KrStr source_host;
 } KrDownload;
 typedef enum KrDownloadCommand {
   /* Finished: open. In progress: toggle open-when-done. Failed: retry when
@@ -124,14 +136,60 @@ typedef struct KrLibraryItem {
   KrStr subtitle;
   KrStr group;
   KrImageId image; /* picture, file icon or favicon; 0: none */
+  int64_t time_ms; /* Unix milliseconds, zero if unknown */
+  KrStr site; /* Canonical URL host for History and Archive */
+  KrStr folder_key; /* Opaque stable folder identity for Media */
+  KrStr folder_name;
 } KrLibraryItem;
 typedef enum KrLibraryCommand {
   KR_LIBRARY_OPEN = 0,   /* open or reopen the item */
   KR_LIBRARY_ENABLE = 1, /* media opt-in; item is 0 */
   KR_LIBRARY_TOGGLE = 2, /* boosts: switch on or off */
   KR_LIBRARY_REMOVE = 3, /* history: forget the page */
-  KR_LIBRARY_CREATE = 4  /* routing/boosts: create a record; item is 0 */
+  KR_LIBRARY_CREATE = 4, /* routing/boosts: create a record; item is 0 */
+  KR_LIBRARY_MORE_FROM_SITE = 5,
+  KR_LIBRARY_FORGET_SITE = 6,
+  KR_LIBRARY_CLEAR_DOWNLOADS = 7,
+  KR_LIBRARY_EDIT_BOOST = 8,
+  KR_LIBRARY_COPY_BOOST = 9,
+  KR_LIBRARY_OPEN_BACKGROUND = 10
 } KrLibraryCommand;
+
+typedef enum KrLibraryHistorySource {
+  KR_LIBRARY_HISTORY_SOURCE_HISTORY = 0,
+  KR_LIBRARY_HISTORY_SOURCE_ARCHIVE = 1
+} KrLibraryHistorySource;
+
+typedef enum KrLibraryHistorySort {
+  KR_LIBRARY_HISTORY_SORT_DATE = 0,
+  KR_LIBRARY_HISTORY_SORT_SITE = 1,
+  KR_LIBRARY_HISTORY_SORT_MOST_VISITED = 2,
+  KR_LIBRARY_HISTORY_SORT_LAST_VISITED = 3
+} KrLibraryHistorySort;
+
+typedef struct KrLibraryHistoryQuery {
+  size_t struct_size;
+  uint64_t generation;
+  uint32_t source; /* KrLibraryHistorySource */
+  uint32_t sort; /* KrLibraryHistorySort */
+  int64_t start_time_ms; /* Inclusive, 0 for unbounded */
+  int64_t end_time_ms; /* Exclusive, 0 for unbounded */
+  KrStr text;
+  KrStr site; /* Exact canonical URL host, empty for any site. */
+} KrLibraryHistoryQuery;
+
+enum KrLibraryHistoryStateFlags {
+  KR_LIBRARY_HISTORY_LOADING = 1u << 0,
+  KR_LIBRARY_HISTORY_HAS_MORE = 1u << 1,
+  KR_LIBRARY_HISTORY_QUERY_FAILED = 1u << 2
+};
+
+typedef struct KrLibraryHistoryState {
+  size_t struct_size;
+  uint64_t generation;
+  uint32_t flags;
+  KrStr site; /* Accepted canonical filter, or empty. */
+} KrLibraryHistoryState;
 
 #ifdef __cplusplus
 } /* extern "C" */

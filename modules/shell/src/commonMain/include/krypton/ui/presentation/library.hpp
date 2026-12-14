@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "krypton/ui/core/color.hpp"
@@ -12,6 +14,9 @@
 
 namespace kr {
 class Store;
+class LibrarySpacesPresenter;
+struct LibrarySpaceVm;
+struct LibrarySpaceRowVm;
 struct ThemeVm;
 
 struct DownloadVm {
@@ -27,6 +32,12 @@ struct DownloadVm {
   bool can_remove = false;
   bool can_open = false;
   std::string_view drag_path;
+  DownloadFileGroup file_group = DownloadFileGroup::kOther;
+  std::int64_t time_ms = 0;
+  std::string_view source_host;
+};
+struct LibraryMediaFolderVm {
+  std::string_view key, name;
 };
 
 struct MediaCardVm {
@@ -97,7 +108,17 @@ struct LibraryVm {
   bool media_opt_in = false;            // media section asks to be enabled
   bool loading = false;
   UiText empty = UiText::kCount;  // kCount: the section has content
-  std::string_view routing_query;
+  std::string_view query;
+  const LibraryHistoryState* history = nullptr;
+  const LibraryConfirmation* confirmation = nullptr;
+  LibraryCapabilities capabilities;
+  LibraryWhen when = LibraryWhen::kAnyTime;
+  std::optional<DownloadFileGroup> download_group;
+  std::string_view media_folder;
+  std::span<const LibraryMediaFolderVm> media_folders;
+  std::span<const LibrarySpaceVm> spaces;
+  std::span<const LibrarySpaceRowVm> space_rows;
+  float spaces_width = 0;
   const RoutingEditorState* routing_editor = nullptr;
   float routing_form_max_height = 0;
   LibraryPaletteVm palette;
@@ -121,6 +142,8 @@ struct LibraryChanges {
 
 class LibraryPresenter {
  public:
+  LibraryPresenter();
+  ~LibraryPresenter();
   void Present(const Store& store,
                const ThemeVm& theme,
                LibraryChanges changed,
@@ -135,6 +158,10 @@ class LibraryPresenter {
   std::vector<MediaCardVm> media_;
   std::vector<LibraryRowVm> rows_, tiles_;
   std::vector<LibrarySection> sections_;
+  std::vector<LibraryMediaFolderVm> media_folders_;
+  std::unordered_map<std::int64_t, std::string> date_labels_;
+  std::int64_t today_ = 0;
+  std::unique_ptr<LibrarySpacesPresenter> spaces_;
   std::uint64_t revision_ = ~std::uint64_t{0};
   bool horizontal_ = false;
 };

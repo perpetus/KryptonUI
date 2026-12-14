@@ -184,6 +184,7 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
     options_.dark = options_.appearance.scheme == ThemeScheme::kDark;
   table_.struct_size = sizeof(KrBrowser);
   table_.self = this;
+  InitContainers();
   InitPrivacyFeatures();
   InitLibrary();
   InitAgent();
@@ -537,6 +538,21 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
     });
     return result;
   };
+  table_.begin_space_draft = [](void* self, std::uint64_t request,
+                                const KrSpace* seed) noexcept {
+    KrResult result = KR_ERR_INVALID_ARGUMENT;
+    AtBoundary([&] {
+      if (seed && KR_HAS_FIELD(seed, KrSpace, color))
+        result = Self(self).BeginSpaceDraft(request, *seed);
+    });
+    return result;
+  };
+  table_.finish_space_draft = [](void* self, KrSpaceId space,
+                                 bool commit) noexcept {
+    KrResult result = KR_ERR_INVALID_ARGUMENT;
+    AtBoundary([&] { result = Self(self).FinishSpaceDraft(space, commit); });
+    return result;
+  };
   table_.start_dictation = [](void* self, uint32_t request) noexcept {
     AtBoundary([&] {
       auto& mock = Self(self);
@@ -771,6 +787,30 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
           mock.options_.appearance.interface_font.assign(
               font.data ? font.data : "", font.size);
       }
+      auto& appearance = mock.options_.appearance;
+      appearance.corner_style =
+          KR_HAS_FIELD(prefs, KrAppearancePrefs, corner_style)
+              ? prefs->corner_style
+              : 0u;
+      appearance.row_height = KR_HAS_FIELD(prefs, KrAppearancePrefs, row_height)
+                                  ? prefs->row_height
+                                  : 0u;
+      appearance.reduce_motion =
+          KR_HAS_FIELD(prefs, KrAppearancePrefs, reduce_motion)
+              ? prefs->reduce_motion
+              : 0u;
+      appearance.animation_speed =
+          KR_HAS_FIELD(prefs, KrAppearancePrefs, animation_speed)
+              ? prefs->animation_speed
+              : 0u;
+      appearance.interface_font_size =
+          KR_HAS_FIELD(prefs, KrAppearancePrefs, interface_font_size)
+              ? prefs->interface_font_size
+              : 0u;
+      appearance.chrome_opacity =
+          KR_HAS_FIELD(prefs, KrAppearancePrefs, chrome_opacity)
+              ? prefs->chrome_opacity
+              : 0u;
       mock.options_.appearance.appearance_flags =
           prefs->flags &
           (KR_APPEARANCE_HIDE_HOVER_IMAGES | KR_APPEARANCE_HIDE_HOVER_MEMORY |
@@ -803,7 +843,7 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
   table_.folder_command = [](void* self,
                              const KrFolderCommand* command) noexcept {
     try {
-      return command ? Self(self).ExecuteFolderCommand(*command)
+      return command ? Self(self).ExecuteFolderCommand(*command, true)
                      : KR_ERR_INVALID_ARGUMENT;
     } catch (...) {
       return KR_ERR_PLATFORM;
@@ -912,6 +952,19 @@ void MockBrowser::Detach() {
   CancelTabPreview(preview_request_);
   attached_ = false;
   ui_ = {};
+  if (space_draft_) {
+    const auto draft = space_draft_;
+    if (active_space_ == draft)
+      active_space_ = space_before_draft_;
+    std::erase_if(spaces_,
+                  [draft](const auto& space) { return space.id == draft; });
+    std::erase_if(extra_workspace_themes_,
+                  [draft](const auto& theme) { return theme.space == draft; });
+    default_containers_.erase(draft);
+    space_draft_ = 0;
+    space_before_draft_ = 0;
+    space_draft_edited_ = false;
+  }
 }
 
 bool MockBrowser::SetUiText(std::string_view key, std::string_view text) {
@@ -943,6 +996,7 @@ void MockBrowser::PushAll() {
   PushLayout();
   PushThemeSwatches();
   PushSpaces();
+  PushContainers(kCurrentProfile);
   for (const MockTab& tab : tabs_)
     PushFavicon(tab);
   for (std::size_t i = 0; i < tabs_.size(); ++i) {
@@ -956,6 +1010,7 @@ void MockBrowser::PushAll() {
                     .favicon = t.id,
                     .folder = t.folder};
     ui_.tab_inserted(ui_.self, i, &tab);
+    PushContainerTab(t.id);
   }
   ui_.set_active_tab(ui_.self, active_tab_);
   PushNav();

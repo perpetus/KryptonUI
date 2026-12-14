@@ -12,6 +12,7 @@
 #include "krypton/ui/layout/horizontal_layout.hpp"
 #include "krypton/ui/presentation/chrome_layout.hpp"
 #include "krypton/ui/presentation/menu_glyph_roles.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 using namespace controls;
@@ -30,7 +31,7 @@ void QuickButtonStyle(const Button& button,
   button.Height(height);
   button.Padding(padding);
   button.BorderThickness(UniformThickness(0));
-  button.CornerRadius(UniformCorners(radius));
+  SetChromeCorners(button, UniformCorners(radius));
   button.VerticalAlignment(xaml::VerticalAlignment::Center);
 }
 
@@ -53,6 +54,8 @@ bool ChromeHeader::FocusNative(Anchor target) {
   };
   if (target.kind == AnchorKind::kAction) {
     for (auto* buttons : {&page_buttons_, &toolbar_buttons_}) {
+      if (address_hidden_for_creation_ && buttons == &page_buttons_)
+        continue;
       const auto found = buttons->find(ActionId{target.id});
       if (found != buttons->end())
         return focus(found->second->control);
@@ -63,7 +66,7 @@ bool ChromeHeader::FocusNative(Anchor target) {
     return false;
   auto element = static_cast<Element>(target.id);
   if (element == Element::kAddress)
-    return focus(address_);
+    return !address_hidden_for_creation_ && focus(address_);
   if (element == Element::kToolbar) {
     if (single_ && focus(app_menu_->control))
       return true;
@@ -74,7 +77,7 @@ bool ChromeHeader::FocusNative(Anchor target) {
     return (quick_spaces_ && focus(quick_spaces_->control)) ||
            focus(promote_quick_) || focus(back_->control) ||
            focus(forward_->control) || focus(reload_->control) ||
-           focus(address_);
+           (!address_hidden_for_creation_ && focus(address_));
   }
   const NativeButton* button = nullptr;
   switch (element) {
@@ -88,6 +91,8 @@ bool ChromeHeader::FocusNative(Anchor target) {
       button = reload_.get();
       break;
     case Element::kSecurityChip:
+      if (address_hidden_for_creation_)
+        return false;
       button = security_button_.get();
       break;
     case Element::kAppMenu:
@@ -105,7 +110,7 @@ bool ChromeHeader::FocusNative(Anchor target) {
 ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
     : context_(context),
       anchors_dirty_(anchors_dirty),
-      progress_(progress_layer_) {
+      progress_(progress_layer_, context.motion) {
   for (const auto& panel : {leading_, navigation_, window_controls_, end_group_,
                             toolbar_, page_actions_}) {
     panel.Orientation(Orientation::Horizontal);
@@ -285,6 +290,7 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   address_content_.Children().Append(address_);
   address_content_.Children().Append(page_actions_);
   address_.Content(address_text_);
+  address_.AllowFocusOnInteraction(false);
   address_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
   address_.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
   address_.Height(kTokens.spacing.pill_height);
@@ -296,10 +302,10 @@ ChromeHeader::ChromeHeader(ViewContext& context, bool& anchors_dirty)
   address_host_.Margin(Thickness{kTokens.spacing.urlbar_margin, 0,
                                  kTokens.spacing.urlbar_margin, 0});
   address_.BorderThickness(UniformThickness(0));
-  address_.CornerRadius(UniformCorners(kTokens.radius.pill));
+  SetChromeCorners(address_, UniformCorners(kTokens.radius.pill));
   address_.Background(context_.brushes.transparent);
   address_host_.Background(context_.brushes.chrome_pill);
-  address_host_.CornerRadius(UniformCorners(kTokens.radius.pill));
+  SetChromeCorners(address_host_, UniformCorners(kTokens.radius.pill));
   Accessible(address_, NativeText(UiText::kAddress));
   address_click_ = address_.Click(winrt::auto_revoke, [this](auto&&, auto&&) {
     if (address_.FocusState() == xaml::FocusState::Keyboard)
@@ -413,8 +419,8 @@ void ChromeHeader::SetSingleToolbar(bool single) {
   address_content_.Padding(
       {outer, single ? outer : 0, outer, single ? outer : 0});
   const auto radius = UniformCorners(kTokens.radius.button);
-  address_.CornerRadius(radius);
-  address_host_.CornerRadius(radius);
+  SetChromeCorners(address_, radius);
+  SetChromeCorners(address_host_, radius);
   address_.Height(single ? kTokens.spacing.pill_height
                          : kTokens.spacing.field_height);
   address_host_.Height(address_.Height());
@@ -460,6 +466,10 @@ void ChromeHeader::PlaceNavigation(bool neutral_ink) {
 
 void ChromeHeader::SetLayout(const ShellLayout& layout) {
   SetSingleToolbar(layout.toolbar_layout == ToolbarLayout::kSingle);
+  if (toggle_->control.IsEnabled() == layout.sidebar_creating_space)
+    toggle_->control.IsEnabled(!layout.sidebar_creating_space);
+  SetSpaceCreationAddressHidden(single_ && layout.sidebar_creating_space,
+                                single_ && layout.sidebar_visible);
   const bool toggle_in_toolbar = layout.vertical_top_toolbar();
   const bool docked_sidebar =
       layout.sidebar_visible && !layout.sidebar_overlays;
@@ -551,10 +561,9 @@ void ChromeHeader::SetLayout(const ShellLayout& layout) {
         button->control.Height(layout.toolbar_controls.height);
     const xaml::CornerRadius corner{
         0, neutral_captions ? 0 : layout.card_radius, 0, 0};
-    if (close_->control.CornerRadius() != corner)
-      close_->control.CornerRadius(corner);
+    SetResolvedCorners(close_->control, corner);
   } else if (caption_mode_changed) {
-    close_->control.CornerRadius(UniformCorners(0));
+    SetChromeCorners(close_->control, UniformCorners(0));
     for (const auto* button : {minimize_.get(), maximize_.get(), close_.get()})
       button->control.Height(single_ ? kTokens.spacing.single_header_height
                                      : kTokens.spacing.header_height);
@@ -633,9 +642,9 @@ void ChromeHeader::EnsureQuickBar() {
   back_->control.Visibility(Visibility::Collapsed);
   window_controls_.Visibility(Visibility::Visible);
   address_host_.VerticalAlignment(xaml::VerticalAlignment::Center);
-  address_host_.CornerRadius(UniformCorners(kQuick.radius));
+  SetChromeCorners(address_host_, UniformCorners(kQuick.radius));
   address_content_.Padding(UniformThickness(0));
-  address_.CornerRadius(UniformCorners(kQuick.radius));
+  SetChromeCorners(address_, UniformCorners(kQuick.radius));
   address_text_.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
   address_text_.TextAlignment(xaml::TextAlignment::Center);
   address_text_.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
@@ -703,7 +712,7 @@ void ChromeHeader::EnsureQuickBar() {
   quick_split_.Height(split_height);
   quick_split_.VerticalAlignment(xaml::VerticalAlignment::Center);
   quick_split_.BorderThickness(UniformThickness(kQuick.open_stroke));
-  quick_split_.CornerRadius(UniformCorners(kQuick.radius));
+  SetChromeCorners(quick_split_, UniformCorners(kQuick.radius));
   Grid split;
   AddColumn(split, 0, xaml::GridUnitType::Auto);
   AddColumn(split, 0, xaml::GridUnitType::Auto);
@@ -755,7 +764,7 @@ void ChromeHeader::EnsureQuickBar() {
   quick_chip_.Padding(
       {kQuick.shortcut_padding_inline, kQuick.shortcut_padding_block,
        kQuick.shortcut_padding_inline, kQuick.shortcut_padding_block});
-  quick_chip_.CornerRadius(UniformCorners(kQuick.shortcut_radius));
+  SetChromeCorners(quick_chip_, UniformCorners(kQuick.shortcut_radius));
   quick_chip_.VerticalAlignment(xaml::VerticalAlignment::Center);
   quick_shortcut_ = Label(L"", kTokens.type.size * kQuick.shortcut_scale);
   quick_chip_.Child(quick_shortcut_);
@@ -791,8 +800,11 @@ void ChromeHeader::PlaceQuickAddress() {
                     : 0});
   const auto pad = std::min(gutter, width / 2);
   const Thickness padding{pad, 0, pad, 0};
-  if (address_.Padding() != padding)
+  if (address_.Padding() != padding) {
     address_.Padding(padding);
+    // The padding bounds the field's drag gutters.
+    anchors_dirty_ = true;
+  }
 }
 
 void ChromeHeader::SetQuickBarPalette() {
@@ -849,7 +861,7 @@ void ChromeHeader::SetQuickLoading(bool loading) {
     const auto easing = compositor.CreateCubicBezierEasingFunction(
         {curve[0], curve[1]}, {curve[2], curve[3]});
     const auto slide = compositor.CreateVector3KeyFrameAnimation();
-    slide.Duration(Ms(kQuick.loading_motion_ms));
+    slide.Duration(Ms(context_.motion.Duration(kQuick.loading_motion_ms)));
     slide.InsertKeyFrame(1, target, easing);
     quick_address_visual_.StartAnimation(L"Translation", slide);
   } else {
@@ -1251,13 +1263,14 @@ void ChromeHeader::AppendAnchors(std::vector<Anchor>& anchors,
   };
   const bool navigation_visible =
       navigation_in_sidebar_ ? sidebar_visible : visible;
-  add(Element::kAddress, address_host_, visible);
-  add(Element::kSecurityChip, security_button_->control, visible);
+  const bool address_visible = visible && !address_hidden_for_creation_;
+  add(Element::kAddress, address_host_, address_visible);
+  add(Element::kSecurityChip, security_button_->control, address_visible);
   add(Element::kBack, back_->control, navigation_visible);
   for (const auto& [id, button] : page_buttons_)
     anchors.push_back(
         {AnchorKind::kAction, id.value, context_.bounds(button->control),
-         visible && page_actions_.Visibility() == Visibility::Visible &&
+         address_visible && page_actions_.Visibility() == Visibility::Visible &&
              button->control.Visibility() == Visibility::Visible});
   if (quick_bar_)
     return;
@@ -1281,7 +1294,21 @@ void ChromeHeader::AppendDragExclusions(std::vector<Rect>& controls,
   if (navigation_in_sidebar_ ? layout.sidebar_visible : layout.toolbar_visible)
     add(navigation_);
   if (single_ ? layout.sidebar_visible : layout.toolbar_visible) {
-    add(address_host_);
+    if (quick_bar_) {
+      // The quick field's gutters are empty bar space and drag the window.
+      // Its centred text, site and profile buttons and page tools take input.
+      add(quick_leading_);
+      add(page_actions_);
+      if (address_host_.Visibility() == Visibility::Visible) {
+        const auto field = context_.bounds(address_host_);
+        const auto pad = static_cast<float>(address_.Padding().Left);
+        controls.push_back({field.x + pad, field.y,
+                            std::max(0.0f, field.width - 2 * pad),
+                            field.height});
+      }
+    } else if (!address_hidden_for_creation_) {
+      add(address_host_);
+    }
     if (toggle_in_toolbar_)
       add(toggle_->control);
     if (single_) {
@@ -1328,6 +1355,9 @@ void ChromeHeader::ReconcileHeaderActions(const ShellViewModel& vm) {
   toolbar_extensions_.clear();
   ReconcileActions(vm.toolbar_actions, toolbar_, toolbar_buttons_);
   ReconcileActions(vm.page_actions, page_actions_, page_buttons_);
+  for (const auto& [id, button] : page_buttons_)
+    if (button->control.IsTabStop() == address_hidden_for_creation_)
+      button->control.IsTabStop(!address_hidden_for_creation_);
   page_action_kinds_.clear();
   for (const auto& action : vm.page_actions)
     page_action_kinds_.push_back(action.kind);
@@ -1689,7 +1719,7 @@ void ChromeHeader::ShowActionIcon(NativeButton& button,
       created.badge.MaxWidth(t.max_width);
     created.badge.Padding(
         {t.padding_inline, 0, t.padding_inline, t.padding_bottom});
-    created.badge.CornerRadius(UniformCorners(t.radius));
+    SetChromeCorners(created.badge, UniformCorners(t.radius));
     created.badge.HorizontalAlignment(xaml::HorizontalAlignment::Right);
     created.badge.VerticalAlignment(xaml::VerticalAlignment::Top);
     // The offsets are from the 16 DIP icon, centred in the icon box.

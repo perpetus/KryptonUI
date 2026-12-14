@@ -32,6 +32,13 @@ TopChrome::TopChrome(ViewContext& context,
                         NativeText(UiText::kNewTab),
                         [this] { context_.delegate.OnNewTab(); });
   new_tab_->control.AllowFocusOnInteraction(false);
+  new_tab_->right_tapped = new_tab_->control.RightTapped(
+      winrt::auto_revoke,
+      [this](auto&&, const xaml::Input::RightTappedRoutedEventArgs& args) {
+        args.Handled(true);
+        context_.request_menu(MenuKind::kNewTabContainers, 0,
+                              context_.bounds(new_tab_->control));
+      });
   controls::Grid::SetColumn(new_tab_->control, 1);
   new_tab_->control.VerticalAlignment(xaml::VerticalAlignment::Center);
   new_tab_->control.RenderTransform(new_tab_position_);

@@ -15,15 +15,12 @@
 #include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace hosting = xaml::Hosting;
 
 namespace {
-auto Duration(float milliseconds) {
-  return std::chrono::milliseconds(static_cast<int>(milliseconds));
-}
-
 Color Opacity(Color color, float opacity) {
   return color.WithAlpha(static_cast<std::uint8_t>(
       std::lround(color.a() * std::clamp(opacity, 0.0f, 1.0f))));
@@ -31,7 +28,9 @@ Color Opacity(Color color, float opacity) {
 
 }  // namespace
 
-AddressProgress::AddressProgress(controls::Grid root) : root_(std::move(root)) {
+AddressProgress::AddressProgress(controls::Grid root,
+                                 const NativeMotion& motion)
+    : root_(std::move(root)), motion_(motion) {
   root_.IsHitTestVisible(false);
   root_.FlowDirection(xaml::FlowDirection::LeftToRight);
   root_.Visibility(xaml::Visibility::Collapsed);
@@ -105,9 +104,10 @@ void AddressProgress::UpdateClip() noexcept {
     const float width = std::max(0.0f, static_cast<float>(root_.ActualWidth()));
     const float height =
         std::max(0.0f, static_cast<float>(root_.ActualHeight()));
+    const auto corner =
+        static_cast<float>(ChromeRadius(root_, kTokens.radius.pill));
     const winrt::Windows::Foundation::Numerics::float2 radius{
-        std::min(kTokens.radius.pill, width / 2),
-        std::min(kTokens.radius.pill, height / 2)};
+        std::min(corner, width / 2), std::min(corner, height / 2)};
     clip_.Right(width);
     clip_.Bottom(height);
     clip_.TopLeftRadius(radius);
@@ -128,7 +128,8 @@ void AddressProgress::Initialize() {
   metrics_ = compositor_.CreatePropertySet();
   metrics_.InsertScalar(L"Progress", 0);
   metrics_.InsertScalar(L"Shimmer", 0);
-  metrics_.InsertScalar(L"Radius", kTokens.radius.pill);
+  metrics_.InsertScalar(
+      L"Radius", static_cast<float>(ChromeRadius(root_, kTokens.radius.pill)));
   metrics_.InsertScalar(L"Bar", t.bar_height);
   metrics_.InsertScalar(L"WaveStart", t.wave_start);
   metrics_.InsertScalar(L"WaveEnd", t.wave_end);
@@ -259,20 +260,20 @@ void AddressProgress::Initialize() {
   progress_animation_ = compositor_.CreateScalarKeyFrameAnimation();
   progress_animation_.InsertExpressionKeyFrame(0, L"this.StartingValue");
   progress_animation_.InsertKeyFrame(1, 1, progress_easing_);
-  progress_animation_.Duration(Duration(t.progress_duration_ms));
+  progress_animation_.Duration(Ms(motion_.Duration(t.progress_duration_ms)));
   progress_animation_.StopBehavior(
       composition::AnimationStopBehavior::SetToFinalValue);
   fade_animation_ = compositor_.CreateScalarKeyFrameAnimation();
   fade_animation_.InsertExpressionKeyFrame(0, L"this.StartingValue");
   fade_animation_.InsertKeyFrame(1, 1, fade_easing_);
-  fade_animation_.Duration(Duration(t.fade_duration_ms));
+  fade_animation_.Duration(Ms(motion_.Duration(t.fade_duration_ms)));
   fade_animation_.StopBehavior(
       composition::AnimationStopBehavior::SetToFinalValue);
   shimmer_animation_ = compositor_.CreateScalarKeyFrameAnimation();
   shimmer_animation_.InsertKeyFrame(0, 0);
   shimmer_animation_.InsertKeyFrame(1, 1,
                                     compositor_.CreateLinearEasingFunction());
-  shimmer_animation_.Duration(Duration(t.shimmer_duration_ms));
+  shimmer_animation_.Duration(Ms(motion_.Duration(t.shimmer_duration_ms)));
   shimmer_animation_.IterationBehavior(
       composition::AnimationIterationBehavior::Forever);
   hosting::ElementCompositionPreview::SetElementChildVisual(root_, visual_);
@@ -420,7 +421,7 @@ void AddressProgress::InitializeStreak() {
   streak_pulse_.InsertKeyFrame(0, 0);
   streak_pulse_.InsertKeyFrame(0.5f, 1, pulse_easing);
   streak_pulse_.InsertKeyFrame(1, 0, pulse_easing);
-  streak_pulse_.Duration(Duration(2 * s.pulse_duration_ms));
+  streak_pulse_.Duration(Ms(motion_.Duration(2 * s.pulse_duration_ms)));
   streak_pulse_.IterationBehavior(
       composition::AnimationIterationBehavior::Forever);
   const auto& exit = s.exit_bezier;
@@ -429,7 +430,7 @@ void AddressProgress::InitializeStreak() {
   streak_exit_.InsertKeyFrame(1, 1,
                               compositor_.CreateCubicBezierEasingFunction(
                                   {exit[0], exit[1]}, {exit[2], exit[3]}));
-  streak_exit_.Duration(Duration(s.exit_duration_ms));
+  streak_exit_.Duration(Ms(motion_.Duration(s.exit_duration_ms)));
   streak_exit_.StopBehavior(
       composition::AnimationStopBehavior::SetToFinalValue);
   visual_.Children().InsertAtTop(streak_);
@@ -495,7 +496,7 @@ void AddressProgress::InitializeText() {
   text_sweep_ = compositor_.CreateScalarKeyFrameAnimation();
   text_sweep_.InsertKeyFrame(0, 0);
   text_sweep_.InsertKeyFrame(1, 1, linear);
-  text_sweep_.Duration(Duration(t.shimmer_duration_ms));
+  text_sweep_.Duration(Ms(motion_.Duration(t.shimmer_duration_ms)));
   text_sweep_.IterationBehavior(
       composition::AnimationIterationBehavior::Forever);
   // Completes the pass in progress at the same speed once the page loads.
@@ -616,7 +617,8 @@ void AddressProgress::TextFinish() noexcept {
   if (!text_shining_ || text_finishing_)
     return;
   try {
-    const float period = kTokens.loading_progress.shimmer_duration_ms;
+    const float period =
+        motion_.Duration(kTokens.loading_progress.shimmer_duration_ms);
     const float elapsed = std::chrono::duration<float, std::milli>(
                               std::chrono::steady_clock::now() - text_started_)
                               .count();
@@ -632,7 +634,7 @@ void AddressProgress::TextFinish() noexcept {
           if (!weak.expired() && generation == text_generation_)
             TextStop();
         });
-    text_last_pass_.Duration(Duration(remaining));
+    text_last_pass_.Duration(Ms(remaining));
     metrics_.StartAnimation(L"TextSweep", text_last_pass_);
     text_completion_.batch.End();
     text_finishing_ = true;
@@ -664,7 +666,6 @@ void AddressProgress::Palette(const ShellViewModel::LoadingProgressVm& vm,
                               bool high_contrast) {
   const auto& t = kTokens.loading_progress;
   const winrt::Windows::UI::ViewManagement::UISettings settings;
-  animations_ = settings.AnimationsEnabled() && !high_contrast;
   const auto accent = settings.GetColorValue(
       winrt::Windows::UI::ViewManagement::UIColorType::Accent);
   Color primary = vm.primary;
@@ -856,8 +857,17 @@ void AddressProgress::Render(const ShellViewModel::LoadingProgressVm& vm,
                              bool rtl,
                              bool high_contrast,
                              bool refresh) {
-  if (refresh || contrast_ != high_contrast || primary_ != vm.primary ||
-      secondary_ != vm.secondary || foreground_ != vm.foreground)
+  const bool enabled = motion_.Enabled(high_contrast);
+  const auto scale = motion_.Duration(1.0f);
+  const bool policy_changed =
+      enabled != animations_ || scale != duration_scale_;
+  animations_ = enabled;
+  duration_scale_ = scale;
+  if (policy_changed && visual_)
+    Stop();
+  if (policy_changed || refresh || contrast_ != high_contrast ||
+      primary_ != vm.primary || secondary_ != vm.secondary ||
+      foreground_ != vm.foreground)
     palette_ready_ = false;
   if (last_ && *last_ == vm.state && requested_ == vm.visible && rtl_ == rtl &&
       contrast_ == high_contrast && palette_ready_)
@@ -886,6 +896,16 @@ void AddressProgress::Render(const ShellViewModel::LoadingProgressVm& vm,
     return;
   if (palette_changed)
     Palette(vm, high_contrast);
+  if (policy_changed || refresh)
+    UpdateClip();
+  if (policy_changed) {
+    const auto& t = kTokens.loading_progress;
+    progress_animation_.Duration(Ms(motion_.Duration(t.progress_duration_ms)));
+    fade_animation_.Duration(Ms(motion_.Duration(t.fade_duration_ms)));
+    shimmer_animation_.Duration(Ms(motion_.Duration(t.shimmer_duration_ms)));
+    if (text_sweep_)
+      text_sweep_.Duration(Ms(motion_.Duration(t.shimmer_duration_ms)));
+  }
   visual_.Scale({rtl ? -1.0f : 1.0f, 1, 1});
   if (vm.state.phase == LoadPhase::kLoading) {
     if (!visible_ || new_session || finishing_) {

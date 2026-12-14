@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "krypton/ui/core/geometry.hpp"
 #include "krypton/ui/core/ids.hpp"
@@ -18,6 +19,8 @@
 #include "krypton/ui/presentation/view_model.hpp"
 
 namespace kr {
+struct Container;
+enum class ContainerEdit : std::uint32_t;
 
 using Task = std::move_only_function<void()>;
 
@@ -76,6 +79,19 @@ class ShellViewDelegate {
   virtual void OnLibrarySectionSelected(LibrarySection section) = 0;
   virtual void OnLibraryDismissed() = 0;
   virtual void OnLibrarySearchChanged(std::string_view query) = 0;
+  virtual void OnLibraryFilterChanged(LibraryFilter,
+                                      std::uint32_t,
+                                      std::string_view) {}
+  virtual void OnLibraryNextPage(std::uint64_t) {}
+  virtual void OnLibraryItemEnabled(LibraryItemId, bool) {}
+  virtual void OnLibraryCommandConfirmed(std::uint64_t, bool) {}
+  virtual void OnLibrarySpaceEdit(SpaceId, std::string_view, std::string_view) {
+  }
+  virtual void OnLibrarySpaceCreate() {}
+  virtual void OnLibrarySpaceTheme(SpaceId) {}
+  virtual void OnLibrarySpaceMove(SpaceId, std::size_t) {}
+  virtual void OnLibrarySpaceTabMove(TabId, SpaceId, std::size_t) {}
+  virtual void OnLibraryViewportChanged() {}
   [[nodiscard]] virtual bool OnRoutingSubmitted(const RoutingDraft& value) = 0;
   virtual void OnRoutingCancelled() = 0;
   virtual void OnLibraryCommand(LibrarySection section,
@@ -100,6 +116,32 @@ class ShellViewDelegate {
       std::string_view name,
       std::string_view glyph) = 0;
   virtual void OnWorkspaceEditorDismissed() = 0;
+  virtual void OnSpaceCreationAccentChanged(std::uint32_t, Color) {}
+  virtual void OnSpaceCreationThemeRequested(std::uint32_t) {}
+  virtual void OnSidebarSpaceCreationCanceled(std::uint32_t) {}
+  [[nodiscard]] virtual Result<void> OnSidebarSpaceCreationSubmitted(
+      std::uint32_t,
+      std::string_view,
+      std::string_view,
+      bool,
+      ProfileId,
+      std::string_view,
+      std::string_view) {
+    return Fail(ErrorCode::kUnsupported, "Sidebar Space creation unavailable");
+  }
+  virtual void OnContainerCatalogRequested(ProfileId profile) { (void)profile; }
+  virtual bool OnContainerEdited(ContainerEdit,
+                                 ProfileId,
+                                 const Container&,
+                                 std::size_t) {
+    return false;
+  }
+  virtual bool OnDefaultContainerChanged(SpaceId, ProfileId, std::string_view) {
+    return false;
+  }
+  virtual void OnDefaultContainerRequested(SpaceId space) { (void)space; }
+  virtual void OnDefaultContainerMarkersChanged(bool show) { (void)show; }
+  [[nodiscard]] virtual Color OnTabContainerMarker(TabId) const { return {}; }
   // The Space editor chose a profile. An empty `profile` with a non-empty
   // `new_profile` asks the host to create a profile with that name.
   [[nodiscard]] virtual Result<void> OnWorkspaceProfileSubmitted(
@@ -177,7 +219,8 @@ class ShellViewDelegate {
   virtual void OnTabDropped(TabId tab,
                             TabId previous,
                             TabId next,
-                            TabDropSection section) = 0;
+                            TabDropSection section,
+                            SpaceId displayed_space = {}) = 0;
   virtual void OnThemeEdited(const ThemeEdit& edit) = 0;
   virtual void OnThemeEditorDismissed() = 0;
   [[nodiscard]] virtual std::uint32_t OnTabPreviewRequested(TabId tab) = 0;
@@ -324,6 +367,7 @@ class ShellView {
                                                     std::string_view) {
     return false;
   }
+  virtual void RequestFolderRenameEditor(SpaceId, FolderId) {}
   virtual void FocusNative(Anchor target) = 0;
   [[nodiscard]] virtual std::optional<std::uint64_t>
   AutomaticAddressFocusGeneration(bool /*check_eligibility*/ = true) const {
@@ -333,6 +377,7 @@ class ShellView {
 
   // Run `task` on the UI thread at the next turn of the event loop.
   virtual void PostTask(Task task) = 0;
+  virtual void PostMenuCloseTask(Task task) { PostTask(std::move(task)); }
   // One-shot UI work. The queue remains idle when no tasks are pending.
   virtual void PostDelayedTask(Task task, std::chrono::milliseconds delay) = 0;
 

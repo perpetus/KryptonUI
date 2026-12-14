@@ -18,6 +18,9 @@
 #include "krypton/ui/state/store.hpp"
 
 namespace kr {
+struct ContainerCatalog;
+class ContainerState;
+struct ContainerInteraction;
 
 // One browser window's UI. Receives state from the host (through the ABI
 // bridge), keeps it in the Store, renders at most once per UI-loop turn, and
@@ -119,6 +122,12 @@ class Shell final : public ShellViewDelegate {
                                                LibraryItemId before);
   [[nodiscard]] Result<void> RemoveLibraryItem(LibraryItemId id);
   [[nodiscard]] Result<void> ShowLibrary(LibrarySection section);
+  [[nodiscard]] Result<void> SetLibraryHistoryState(std::uint64_t generation,
+                                                    std::uint32_t flags,
+                                                    std::string_view site);
+  [[nodiscard]] Result<void> ConfirmLibraryCommand(LibrarySection section,
+                                                   LibraryItemId item,
+                                                   LibraryCommand command);
   [[nodiscard]] Result<void> ShowOnboarding(bool first_run,
                                             OnboardingStep step);
   [[nodiscard]] Result<void> UpsertImportSource(ImportSource value);
@@ -148,6 +157,22 @@ class Shell final : public ShellViewDelegate {
   void OnLibrarySectionSelected(LibrarySection section) override;
   void OnLibraryDismissed() override;
   void OnLibrarySearchChanged(std::string_view query) override;
+  void OnLibraryFilterChanged(LibraryFilter filter,
+                              std::uint32_t choice,
+                              std::string_view key) override;
+  void OnLibraryNextPage(std::uint64_t generation) override;
+  void OnLibraryItemEnabled(LibraryItemId item, bool enabled) override;
+  void OnLibraryCommandConfirmed(std::uint64_t serial, bool accepted) override;
+  void OnLibrarySpaceEdit(SpaceId space,
+                          std::string_view name,
+                          std::string_view glyph) override;
+  void OnLibrarySpaceCreate() override;
+  void OnLibrarySpaceTheme(SpaceId space) override;
+  void OnLibrarySpaceMove(SpaceId space, std::size_t index) override;
+  void OnLibrarySpaceTabMove(TabId tab,
+                             SpaceId space,
+                             std::size_t index) override;
+  void OnLibraryViewportChanged() override;
   [[nodiscard]] bool OnRoutingSubmitted(const RoutingDraft& value) override;
   void OnRoutingCancelled() override;
   [[nodiscard]] Result<void> ShowRoutingEditor(RoutingDraft value);
@@ -234,6 +259,7 @@ class Shell final : public ShellViewDelegate {
   void SetPresented(bool presented);
   void InsertTab(std::size_t index, Tab tab);
   [[nodiscard]] Result<void> UpsertFolder(Folder folder);
+  void RequestFolderRename(SpaceId space, FolderId folder);
   [[nodiscard]] Result<void> RemoveFolder(FolderId id);
   [[nodiscard]] Result<void> OnFolderCommand(
       const FolderCommand& command) override;
@@ -280,6 +306,7 @@ class Shell final : public ShellViewDelegate {
       std::vector<Suggestion> suggestions);
   void DismissMenu(std::uint32_t request_id);
   [[nodiscard]] Result<void> ShowWorkspaceEditor(SpaceId space);
+  void SpaceDraftReady(std::uint64_t request, SpaceId space, bool succeeded);
   void DismissBoostEditor();
   [[nodiscard]] Result<void> ShowBoostEditor(BoostDraft value);
   [[nodiscard]] bool OnBoostEdited(BoostEdit kind,
@@ -291,6 +318,40 @@ class Shell final : public ShellViewDelegate {
       std::string_view name,
       std::string_view glyph) override;
   void OnWorkspaceEditorDismissed() override;
+  void OnSpaceCreationAccentChanged(std::uint32_t serial,
+                                    Color accent) override;
+  void OnSidebarSpaceCreationCanceled(std::uint32_t serial) override;
+  void OnSpaceCreationThemeRequested(std::uint32_t serial) override;
+  [[nodiscard]] Result<void> OnSidebarSpaceCreationSubmitted(
+      std::uint32_t serial,
+      std::string_view name,
+      std::string_view glyph,
+      bool has_profile_choice,
+      ProfileId profile,
+      std::string_view new_profile,
+      std::string_view container) override;
+  [[nodiscard]] Result<void> SetContainers(ProfileId profile,
+                                           ContainerCatalog catalog);
+  [[nodiscard]] Result<void> UpdateContainer(ProfileId profile,
+                                             ContainerEdit edit,
+                                             Container value,
+                                             std::size_t index);
+  void UpsertRuntimeContainer(ProfileId profile, Container value);
+  [[nodiscard]] Result<void> SetTabContainer(TabId tab,
+                                             ProfileId profile,
+                                             std::string id);
+  void SetDefaultContainer(SpaceId space, ProfileId profile, std::string id);
+  void OnContainerCatalogRequested(ProfileId profile) override;
+  bool OnContainerEdited(ContainerEdit edit,
+                         ProfileId profile,
+                         const Container& value,
+                         std::size_t index) override;
+  bool OnDefaultContainerChanged(SpaceId space,
+                                 ProfileId profile,
+                                 std::string_view id) override;
+  void OnDefaultContainerRequested(SpaceId space) override;
+  void OnDefaultContainerMarkersChanged(bool show) override;
+  [[nodiscard]] Color OnTabContainerMarker(TabId tab) const override;
   [[nodiscard]] Result<void> OnWorkspaceProfileSubmitted(
       WorkspaceEditKind kind,
       std::string_view name,
@@ -327,7 +388,8 @@ class Shell final : public ShellViewDelegate {
   void OnTabDropped(TabId tab,
                     TabId previous,
                     TabId next,
-                    TabDropSection section) override;
+                    TabDropSection section,
+                    SpaceId displayed_space = {}) override;
   [[nodiscard]] std::uint32_t OnTabPreviewRequested(TabId tab) override;
   void OnTabPreviewDismissed(std::uint32_t request_id) override;
   void SetTabPreview(std::uint32_t request_id,
@@ -403,6 +465,8 @@ class Shell final : public ShellViewDelegate {
   void CloseAddress();
   // Tells the host which library section is on screen, if any.
   void NotifyLibraryVisibility();
+  void InvalidateLibraryHistory();
+  void PublishLibraryHistory();
   // Onboarding owns the window while it shows; other surfaces wait.
   [[nodiscard]] bool OnboardingActive() const noexcept {
     return store_.onboarding().open;
@@ -449,6 +513,32 @@ class Shell final : public ShellViewDelegate {
   int rendered_selection_ = 0;
   std::optional<std::pair<float, float>> last_metrics_;
   Store store_;
+  std::unique_ptr<ContainerState> containers_;
+  std::unique_ptr<ContainerInteraction> container_interaction_;
+  [[nodiscard]] ProfileId ContainerProfile(SpaceId space) const;
+  [[nodiscard]] bool ContainersSettingsAvailable() const;
+  void BeginContainerCreateFollowUp(const Space& draft, ProfileId profile);
+  void ReconcileContainerCreateFollowUp();
+  void CancelContainerCreateFollowUp();
+  [[nodiscard]] Result<void> BeginSidebarSpaceDraft(Space seed,
+                                                    std::uint64_t interaction);
+  [[nodiscard]] Result<void> CommitSidebarSpaceDraft(
+      std::uint32_t serial,
+      std::string_view name,
+      std::string_view glyph,
+      std::string_view container);
+  void CancelPendingSpaceDraft() noexcept;
+  struct PendingSpaceDraft {
+    std::uint64_t request;
+    std::optional<std::uint64_t> interaction;
+  };
+  std::optional<PendingSpaceDraft> pending_space_draft_;
+  std::uint64_t next_space_draft_request_ = 0;
+  SpaceId committed_space_draft_;
+  void SetSpaceCreationContainerDraft(ProfileId profile, std::string_view id);
+  [[nodiscard]] bool ShowContainerTabMenu(std::uint32_t request, Rect anchor);
+  void ContainerMenuCommand(std::uint32_t request, std::int32_t command);
+  void CloseContainerTabMenu(std::uint32_t request, bool activate);
   Presenter presenter_;
   RenderStats stats_;
   std::unique_ptr<ShellView> view_;

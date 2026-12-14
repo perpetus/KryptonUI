@@ -5,6 +5,9 @@ Result<void> Store::SetAppearancePrefs(
     const AppearancePrefs& prefs,
     bool icon_pack_editable,
     std::optional<std::string_view> interface_font) {
+  if (prefs.flags.Has(AppearanceFlag::kMinimalMenus) &&
+      prefs.flags.Has(AppearanceFlag::kNormalMenus))
+    return Fail(ErrorCode::kInvalidArgument, "Conflicting menu density flags");
   if (prefs.scheme > ColorScheme::kDark ||
       prefs.menu_material > MenuMaterialKind::kAcrylicThin ||
       prefs.icon_pack > IconPack::kRadix ||
@@ -16,8 +19,11 @@ Result<void> Store::SetAppearancePrefs(
   effective.glass_mode = GlassMode::kOff;
   if (appearance_ != effective) {
     if (appearance_.flags.Has(AppearanceFlag::kHideShadows) !=
-        effective.flags.Has(AppearanceFlag::kHideShadows))
-      MarkDirty(Dirty::kLayout);
+            effective.flags.Has(AppearanceFlag::kHideShadows) ||
+        appearance_.customization.corners != effective.customization.corners ||
+        appearance_.customization.rows != effective.customization.rows) {
+      MarkDirty(Dirty::kLayout | Dirty::kTabs | Dirty::kLibrary);
+    }
     appearance_ = effective;
     MarkDirty(Dirty::kSettings | Dirty::kTheme | Dirty::kTabPreview);
   }

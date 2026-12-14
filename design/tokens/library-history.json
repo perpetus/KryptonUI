@@ -1,0 +1,10 @@
+{
+  "libraryHistory": {
+    "searchMaxLength": 2048,
+    "actionSize": 30,
+    "actionIconSize": 16,
+    "actionGap": 4,
+    "pageThreshold": 160,
+    "boostIconRadius": 5
+  }
+}

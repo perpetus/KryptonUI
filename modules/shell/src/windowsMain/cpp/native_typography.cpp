@@ -1,7 +1,9 @@
 #include "native_typography.hpp"
 
 #include <bcrypt.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Microsoft.UI.Xaml.Data.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.Foundation.Collections.h>
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 
 #include "krypton/ui/design/interface_fonts.generated.hpp"
 #include "krypton/ui/platform/interface_fonts.hpp"
+#include "native_appearance.hpp"
 #include "native_input.hpp"
 #include "winui_runtime.hpp"
 
@@ -161,6 +164,41 @@ winrt::fire_and_forget RequestSource(
 // XAML roots can be created while a menu or tool window opens. Only shells
 // using a custom font participate in the root registration callback.
 thread_local std::vector<NativeTypography*> active;
+
+// Boxed per use: a WinRT key must not have static storage duration.
+winrt::Windows::Foundation::IInspectable ThemeFontKey() {
+  return winrt::box_value(L"ContentControlThemeFontFamily");
+}
+
+// Families that carry glyphs rather than interface text keep their own font.
+bool KeepsOwnFamily(const xaml::Media::FontFamily& family) {
+  if (!family)
+    return false;
+  const std::wstring_view source = family.Source();
+  const auto has = [source](std::wstring_view name) {
+    return source.find(name) != std::wstring_view::npos;
+  };
+  return has(L"Segoe Fluent Icons") || has(L"Segoe MDL2 Assets") ||
+         has(L"Symbol") || has(L"Emoji") || has(L"Consolas") ||
+         has(L"Cascadia");
+}
+
+// Framework controls resolve ContentControlThemeFontFamily once, when their
+// style applies. Popups and tooltips that are not under a registered root
+// fall back to the application dictionary, so it carries the newest font.
+void UpdateApplicationFont(const xaml::Media::FontFamily& font) {
+  const auto application = xaml::Application::Current();
+  if (!application)
+    return;
+  const auto resources = application.Resources();
+  const auto key = ThemeFontKey();
+  if (font) {
+    if (!resources.HasKey(key) || resources.Lookup(key) != font)
+      resources.Insert(key, font);
+  } else if (resources.HasKey(key)) {
+    resources.Remove(key);
+  }
+}
 }  // namespace
 
 xaml::Media::FontFamily CachedInterfaceFont(std::wstring_view source) {
@@ -199,6 +237,77 @@ const xaml::Data::Binding& InterfaceFontBinding(InterfaceFontDefault defaults) {
   if (!cache.chrome)
     cache.chrome = binding(winrt::to_hstring(kTokens.type.family));
   return cache.chrome;
+}
+
+const xaml::Data::Binding& InterfaceFontBinding(
+    const xaml::FrameworkElement& element,
+    InterfaceFontDefault defaults) {
+  if (auto* appearance = NativeAppearance::For(element))
+    return appearance->Typography().Binding(defaults);
+  return InterfaceFontBinding(defaults);
+}
+
+const xaml::Data::Binding& NativeTypography::Binding(
+    InterfaceFontDefault defaults) {
+  const std::size_t index = defaults == InterfaceFontDefault::kChrome     ? 0
+                            : defaults == InterfaceFontDefault::kSettings ? 1
+                                                                          : 2;
+  auto& binding = bindings_[index];
+  if (!binding) {
+    if (!binding_source_) {
+      binding_source_ = controls::ContentControl();
+      binding_source_.Content(font_);
+    }
+    binding = xaml::Data::Binding();
+    binding.Source(binding_source_);
+    binding.Path(xaml::PropertyPath(L"Content"));
+    const auto& initial = InterfaceFontBinding(defaults);
+    binding.FallbackValue(initial.FallbackValue());
+    binding.TargetNullValue(initial.TargetNullValue());
+  }
+  return binding;
+}
+
+void PreparePopupTypography(const xaml::FrameworkElement& owner,
+                            const xaml::FrameworkElement& content) {
+  if (content)
+    if (auto* appearance = NativeAppearance::For(owner))
+      appearance->Typography().ApplyRoot(content);
+}
+
+namespace {
+void PrepareMenuItems(const winrt::Windows::Foundation::Collections::IVector<
+                      controls::MenuFlyoutItemBase>& items) {
+  for (const auto& item : items) {
+    BindInterfaceFont(item, InterfaceFontDefault::kSystem);
+    if (const auto submenu = item.try_as<controls::MenuFlyoutSubItem>())
+      PrepareMenuItems(submenu.Items());
+  }
+}
+
+void PrepareFlyout(const controls::Primitives::FlyoutBase& flyout,
+                   const xaml::FrameworkElement& owner) {
+  const NativeAppearance::Scope scope(NativeAppearance::For(owner));
+  if (const auto content = flyout.try_as<controls::Flyout>()) {
+    PreparePopupTypography(owner,
+                           content.Content().try_as<xaml::FrameworkElement>());
+  } else if (const auto menu = flyout.try_as<controls::MenuFlyout>()) {
+    PrepareMenuItems(menu.Items());
+  }
+}
+}  // namespace
+
+void ShowChromeFlyout(const controls::Primitives::FlyoutBase& flyout,
+                      const xaml::FrameworkElement& owner) {
+  PrepareFlyout(flyout, owner);
+  flyout.ShowAt(owner);
+}
+
+void ShowChromeFlyout(const controls::Primitives::FlyoutBase& flyout,
+                      const xaml::FrameworkElement& owner,
+                      const controls::Primitives::FlyoutShowOptions& options) {
+  PrepareFlyout(flyout, owner);
+  flyout.ShowAt(owner, options);
 }
 
 void ClearInterfaceFontCache() noexcept {
@@ -294,6 +403,8 @@ void NativeTypography::Apply(const xaml::Media::FontFamily& font) {
     return;
   const bool was_active = static_cast<bool>(font_);
   font_ = font;
+  if (binding_source_)
+    binding_source_.Content(font_);
   if (font_ && !was_active) {
     active.push_back(this);
     NativeInputTarget::SetRootTypography(&OnRoot);
@@ -302,25 +413,103 @@ void NativeTypography::Apply(const xaml::Media::FontFamily& font) {
     if (active.empty())
       NativeInputTarget::SetRootTypography(nullptr);
   }
+  NativeTypography* newest = nullptr;
+  for (auto* state : active)
+    if (state->font_)
+      newest = state;
+  UpdateApplicationFont(newest ? newest->font_ : nullptr);
   for (const auto& target : NativeInputTarget::Roots()) {
     if (input_.Owns(target.window))
       ApplyRoot(target.element);
   }
 }
 
-void NativeTypography::ApplyRoot(const xaml::FrameworkElement& root) const {
-  const auto key = winrt::box_value(L"ContentControlThemeFontFamily");
-  if (font_)
-    root.Resources().Insert(key, font_);
-  else if (root.Resources().HasKey(key))
+void NativeTypography::ApplyRoot(const xaml::FrameworkElement& root) {
+  const auto key = ThemeFontKey();
+  if (font_) {
+    if (!root.Resources().HasKey(key) || root.Resources().Lookup(key) != font_)
+      root.Resources().Insert(key, font_);
+  } else if (root.Resources().HasKey(key))
     root.Resources().Remove(key);
-  root.DataContext(font_);
+  const auto local =
+      root.ReadLocalValue(xaml::FrameworkElement::DataContextProperty());
+  if ((font_ && local == xaml::DependencyProperty::UnsetValue()) ||
+      local.try_as<xaml::Media::FontFamily>()) {
+    if (root.DataContext() != font_)
+      root.DataContext(font_);
+  }
+  // Text built before the font arrived, under another DataContext or by a
+  // framework template keeps the family it resolved then. One walk per root
+  // registration or font change points it at this shell's font source.
+  // Open popups sit outside the root's visual tree.
+  if (!font_)
+    return;
+  BindTree(root);
+  if (const auto xaml_root = root.XamlRoot())
+    for (const auto& popup :
+         xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(xaml_root))
+      BindTree(popup);
+}
+
+void NativeTypography::BindTree(const xaml::DependencyObject& node) {
+  if (const auto element = node.try_as<xaml::FrameworkElement>()) {
+    if (const auto control = element.try_as<controls::Control>())
+      BindFamily(element, controls::Control::FontFamilyProperty(),
+                 control.FontFamily());
+    else if (const auto text = element.try_as<controls::TextBlock>())
+      BindFamily(element, controls::TextBlock::FontFamilyProperty(),
+                 text.FontFamily());
+    else if (const auto rich = element.try_as<controls::RichTextBlock>())
+      BindFamily(element, controls::RichTextBlock::FontFamilyProperty(),
+                 rich.FontFamily());
+  }
+  // A retained popup's content stays out of the visual tree while it is
+  // closed, and keeps the family it resolved when it was built.
+  if (const auto popup = node.try_as<controls::Primitives::Popup>()) {
+    if (const auto child = popup.Child())
+      BindTree(child);
+    return;
+  }
+  const auto count = xaml::Media::VisualTreeHelper::GetChildrenCount(node);
+  for (int i = 0; i < count; ++i)
+    BindTree(xaml::Media::VisualTreeHelper::GetChild(node, i));
+}
+
+void NativeTypography::BindFamily(const xaml::FrameworkElement& element,
+                                  const xaml::DependencyProperty& property,
+                                  const xaml::Media::FontFamily& effective) {
+  auto defaults = InterfaceFontDefault::kSystem;
+  if (const auto expression = element.GetBindingExpression(property)) {
+    const auto binding = expression.ParentBinding();
+    for (const auto& own : bindings_)
+      if (own && binding == own)
+        return;
+    // Bindings made before this element joined a shell resolve through the
+    // DataContext and lose the font under a nested DataContext.
+    const auto& cache = FontCache();
+    if (binding == cache.chrome)
+      defaults = InterfaceFontDefault::kChrome;
+    else if (binding == cache.settings)
+      defaults = InterfaceFontDefault::kSettings;
+    else if (binding != cache.system)
+      return;  // A deliberate binding, such as a font preview.
+  } else if (KeepsOwnFamily(effective)) {
+    return;
+  } else if (const auto local = element.ReadLocalValue(property)
+                                    .try_as<xaml::Media::FontFamily>()) {
+    const std::wstring_view source = local.Source();
+    if (source == winrt::to_hstring(kTokens.type.family))
+      defaults = InterfaceFontDefault::kChrome;
+    else if (source == winrt::to_hstring(kTokens.settings.font_family))
+      defaults = InterfaceFontDefault::kSettings;
+  }
+  element.SetBinding(property, Binding(defaults));
 }
 
 void NativeTypography::OnRoot(HWND window,
                               const xaml::FrameworkElement& root) noexcept {
   try {
-    for (const auto* state : active) {
+    for (auto* state : active) {
       if (state->input_.Owns(window)) {
         state->ApplyRoot(root);
         return;

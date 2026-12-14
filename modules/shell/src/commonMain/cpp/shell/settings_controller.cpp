@@ -1,3 +1,4 @@
+#include "krypton/ui/model/containers.hpp"
 #include "krypton/ui/presentation/settings.hpp"
 #include "krypton/ui/shell/shell.hpp"
 
@@ -17,8 +18,9 @@ void BrowserPort::SetAppearancePrefs(
     return;
   const auto family = interface_font.value_or(std::string_view{});
   const KrAppearancePrefs value{
-      interface_font ? sizeof(KrAppearancePrefs)
-                     : offsetof(KrAppearancePrefs, interface_font),
+      prefs.customization.available ? sizeof(KrAppearancePrefs)
+      : interface_font ? offsetof(KrAppearancePrefs, corner_style)
+                       : offsetof(KrAppearancePrefs, interface_font),
       std::to_underlying(prefs.scheme),
       std::to_underlying(prefs.menu_material),
       prefs.flags.bits(),
@@ -27,17 +29,31 @@ void BrowserPort::SetAppearancePrefs(
       std::to_underlying(prefs.window_material),
       0,
       std::to_underlying(prefs.browser_icon),
-      {family.data(), family.size()}};
+      {family.data(), family.size()},
+      std::to_underlying(prefs.customization.corners),
+      std::to_underlying(prefs.customization.rows),
+      std::to_underlying(prefs.customization.reduce_motion),
+      std::to_underlying(prefs.customization.animation_speed),
+      prefs.customization.font_size,
+      prefs.customization.opacity};
   table_.set_appearance_prefs(table_.self, &value);
 }
 Result<void> Shell::SetAppearancePrefs(
     const AppearancePrefs& prefs,
     bool icon_pack_supplied,
     std::optional<std::string_view> interface_font) {
+  const bool marker_visibility_changed =
+      store_.appearance_prefs().flags.Has(
+          AppearanceFlag::kHideDefaultContainerMarkers) !=
+      prefs.flags.Has(AppearanceFlag::kHideDefaultContainerMarkers);
   auto result = store_.SetAppearancePrefs(
       prefs, icon_pack_supplied && browser_.CanEditAppearance(),
       interface_font);
   if (result) {
+    if (marker_visibility_changed && containers_) {
+      containers_->InvalidateMarkers();
+      store_.InvalidateContainers();
+    }
     const auto& settings = store_.ui().settings;
     if (settings.section == SettingsSection::kBrowserIcon &&
         !prefs.flags.Has(AppearanceFlag::kBrowserIconAvailable)) {
@@ -56,8 +72,10 @@ Result<void> Shell::ShowSettings(std::optional<SettingsSection> requested) {
   const auto section = requested.value_or(store_.ui().settings.section);
   if (OnboardingActive())
     return Fail(ErrorCode::kInvalidArgument, "Onboarding is showing");
-  if (section > SettingsSection::kBrowserIcon)
+  if (section > SettingsSection::kContainers)
     return Fail(ErrorCode::kInvalidArgument, "Invalid settings section");
+  if (section == SettingsSection::kContainers && !ContainersSettingsAvailable())
+    return Fail(ErrorCode::kUnsupported, "Containers are unavailable");
   if (section == SettingsSection::kKeyboardShortcuts &&
       !browser_.CanEditShortcuts())
     return Fail(ErrorCode::kUnsupported, "Shortcut editing is unavailable");
@@ -128,8 +146,10 @@ void Shell::OnSettingsDeactivated() {
 }
 void Shell::OnSettingsSectionSelected(SettingsSection section) {
   const auto& settings = store_.ui().settings;
-  if (section > SettingsSection::kBrowserIcon || !settings.open ||
+  if (section > SettingsSection::kContainers || !settings.open ||
       section == settings.section ||
+      (section == SettingsSection::kContainers &&
+       !ContainersSettingsAvailable()) ||
       (section == SettingsSection::kBrowserIcon &&
        !store_.appearance_prefs().flags.Has(
            AppearanceFlag::kBrowserIconAvailable)) ||

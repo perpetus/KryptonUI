@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "krypton/ui/design/tokens.hpp"
+#include "krypton/ui/presentation/library_search.hpp"
 #include "krypton/ui/shell/shell.hpp"
 
 namespace kr {
@@ -218,6 +219,8 @@ void Shell::NotifyLibraryVisibility() {
   library_visible_ = visible;
   if (visible)
     browser_.LibraryVisibilityChanged(*visible, true);
+  if (visible == LibrarySection::kHistory)
+    InvalidateLibraryHistory();
 }
 
 void Shell::OnDownloadCommand(DownloadId id, DownloadCommand command) {
@@ -307,13 +310,21 @@ void Shell::OnLibraryDismissed() {
 }
 
 void Shell::OnLibrarySearchChanged(std::string_view query) {
+  if (query.size() > 2048)
+    return;
   const auto& state = store_.library();
-  if (!state.open || state.section != LibrarySection::kRouting ||
-      query.size() > 2048 || state.routing_query == query)
+  const auto index = SectionIndex(state.section);
+  const bool history = state.section == LibrarySection::kHistory;
+  if (!state.open ||
+      !(LibraryHasLocalSearch(state.section) ||
+        (history && state.capabilities.history)) ||
+      state.queries[index] == query)
     return;
   auto& edited = store_.EditLibrary();
-  edited.routing_query = query;
+  edited.queries[index] = query;
   ++edited.revision;
+  if (history)
+    InvalidateLibraryHistory();
   ScheduleRender();
 }
 
@@ -322,6 +333,10 @@ void Shell::OnLibraryCommand(LibrarySection section,
                              LibraryCommand command) {
   const auto& state = store_.library();
   if (!state.open || state.section != section)
+    return;
+  if (section == LibrarySection::kHistory && state.capabilities.history &&
+      (state.history.query_pending || state.history.loading ||
+       state.history.failed))
     return;
   if (command == LibraryCommand::kCreate) {
     if (item || (section != LibrarySection::kRouting &&
@@ -339,8 +354,17 @@ void Shell::OnLibraryCommand(LibrarySection section,
       browser_.SendLibraryCommand(section, {}, command);
     return;
   }
+  if (command == LibraryCommand::kRemove ||
+      command == LibraryCommand::kForgetSite ||
+      command == LibraryCommand::kClearDownloads) {
+    (void)ConfirmLibraryCommand(section, item, command);
+    return;
+  }
   const auto* value = state.FindItem(item);
   if (!value || value->section != section)
+    return;
+  if (command == LibraryCommand::kOpenBackground &&
+      (section != LibrarySection::kHistory || !state.capabilities.history))
     return;
   browser_.SendLibraryCommand(section, item, command);
 }

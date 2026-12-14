@@ -61,6 +61,7 @@ class ChromeHeader {
 
  private:
   void SetSingleToolbar(bool single);
+  void SetSpaceCreationAddressHidden(bool hidden, bool animate);
   void PlaceNavigation(bool neutral_ink);
   void ReconcileHeaderActions(const ShellViewModel& vm);
   bool PlaceToolbarExtensions(float toolbar_width);
@@ -127,6 +128,10 @@ class ChromeHeader {
   controls::StackPanel leading_, navigation_, window_controls_, end_group_,
       toolbar_, page_actions_;
   controls::Button address_;
+  bool address_hidden_for_creation_ = false;
+  composition::SpringScalarNaturalMotionAnimation creation_address_fade_{
+      nullptr};
+  MotionBatch creation_address_motion_;
   controls::TextBlock address_text_{nullptr}, security_{nullptr};
   std::unique_ptr<NativeButton> back_, forward_, reload_, minimize_, maximize_,
       close_, toggle_, app_menu_, security_button_, chat_;

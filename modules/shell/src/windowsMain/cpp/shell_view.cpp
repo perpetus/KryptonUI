@@ -43,6 +43,7 @@
 #include "library_panel.hpp"
 #include "library_visuals.hpp"
 #include "menu_presenter.hpp"
+#include "native_appearance.hpp"
 #include "native_frame.hpp"
 #include "native_input.hpp"
 #include "native_titlebar.hpp"
@@ -248,7 +249,7 @@ class WinUIShellView final : public ShellView {
             },
             [this]() -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
               if (!presented_ || !input_.Owns(GetForegroundWindow()) ||
-                  composing_ || modal_open_ || url_drag_active_ ||
+                  composing_ || BlocksChromeInput() || url_drag_active_ ||
                   menu_.OwnsInput() || menu_source_closing_ ||
                   command_bar_.IsOpen() || theme_editor_.IsOpen())
                 return std::nullopt;
@@ -294,11 +295,20 @@ class WinUIShellView final : public ShellView {
                 shown_menu_request_ = 0;
                 menu_loaded_.revoke();
                 ReleaseReveals();
+                DispatchMenuCloseTask();
                 QueueFocusReturn();
+                if (space_creation_focus_)
+                  PostNativeTask([this] { TryFocusSpaceCreation(); },
+                                 winrt::Microsoft::UI::Dispatching::
+                                     DispatcherQueuePriority::Low);
               }),
-        library_(parent, context_, sidebar_.Root()),
+        library_(parent, context_, sidebar_.Root(), tabs_),
         notification_(parent) {
     tabs_.SetNewTabButton(sidebar_.NewTabButton());
+    tabs_.library_drop = [this](TabId tab, Point point, bool commit) {
+      return library_.DropSidebarTab(tab, point, commit);
+    };
+    tabs_.clear_library_drop = [this] { library_.ClearSpaceDropTarget(); };
     root_.Children().Append(sidebar_.Root());
     root_.Children().Append(splitter_.Root());
     brushes_.Apply(initial_theme);
@@ -383,8 +393,10 @@ class WinUIShellView final : public ShellView {
               auto& view = *static_cast<WinUIShellView*>(self);
               const bool own_focus_return =
                   view.returning_focus_ && view.HostFocus(target);
-              if (!own_focus_return) {
+              if (!own_focus_return &&
+                  !view.IsPopupFocusReturn(target, previous))
                 ++view.input_interaction_;
+              if (!own_focus_return) {
                 view.tabs_.CancelArmedRename();
                 if (!view.menu_.OwnsInput() && !view.closing_menu_ &&
                     !view.menu_source_closing_)
@@ -411,6 +423,9 @@ class WinUIShellView final : public ShellView {
   }
 
   ~WinUIShellView() override {
+    tabs_.CancelDrag();
+    tabs_.library_drop = nullptr;
+    tabs_.clear_library_drop = nullptr;
     UpdateJoinedCaptionOwner(false);
     NativeTitleBar::Unlisten(this);
     focus_.SetActive(false);
@@ -460,12 +475,15 @@ class WinUIShellView final : public ShellView {
   }
 
   void Render(const ShellViewModel& vm) override {
+    const NativeAppearance::Scope appearance_scope(&appearance_);
     if (rendered_ && vm.changed == Flags<Dirty>{Dirty::kPageColor}) {
       UpdateSeamlessToolbarColor(vm);
       return;
     }
     if (!rendered_ || vm.changed.Has(Dirty::kSettings))
       typography_.Update(vm.settings.interface_font);
+    appearance_.Apply(vm.theme.customization.corners,
+                      vm.theme.customization.font_size);
     glass_.Update(vm);
     if (vm.split_chooser.open && !split_chooser_)
       split_chooser_ = std::make_unique<SplitChooser>(
@@ -489,17 +507,20 @@ class WinUIShellView final : public ShellView {
     mark(0);
     const bool boost_open =
         vm.boost_editor && vm.boost_editor->open && !vm.boost_editor->picking;
+    const bool sidebar_creation =
+        presented_ && vm.workspace_editor.open &&
+        vm.workspace_editor.sidebar_creation.has_value();
     modal_open_ = boost_open || vm.settings.state.open ||
-                  vm.workspace_editor.open || vm.split_chooser.open ||
-                  vm.onboarding.open;
+                  (vm.workspace_editor.open && !sidebar_creation) ||
+                  vm.split_chooser.open || vm.onboarding.open;
     const bool command_was_open = command_bar_.IsOpen();
     rendering_ = true;
     struct RenderScope {
       bool& active;
       ~RenderScope() { active = false; }
     } scope{rendering_};
-    if (modal_open_ || vm.library.open || vm.command_bar.open ||
-        vm.theme_editor.open)
+    if (modal_open_ || sidebar_creation || vm.library.open ||
+        vm.command_bar.open || vm.theme_editor.open)
       sidebar_.DismissHoverPopups();
     const auto window_material = vm.theme.window_material;
     if (vm.changed.Has(Dirty::kTheme) ||
@@ -510,6 +531,8 @@ class WinUIShellView final : public ShellView {
       const bool menu_style_changed =
           shadows_changed || !rendered_ || brushes_.dark() != vm.theme.dark;
       brushes_.Apply(vm.theme);
+      motion_.SetPolicy(vm.theme.customization.reduce_motion,
+                        vm.theme.customization.animation_speed);
       icons_.SetThemeAccent(vm.theme);
       if (shadows_changed) {
         for (const auto& target : NativeInputTarget::Roots())
@@ -664,6 +687,10 @@ class WinUIShellView final : public ShellView {
         else
           header_.SetLayout(layout_);
       }
+      if (!sidebar_creation) {
+        sidebar_.CloseSpaceCreation();
+        space_creation_focus_.reset();
+      }
       sidebar_.SetIconOnly(layout_.sidebar_icon_only,
                            layout_.narrow_sidebar_rail);
       sidebar_.SetLibraryPlacement(layout_.tabs != TabLayout::kVertical,
@@ -756,14 +783,13 @@ class WinUIShellView final : public ShellView {
       LayoutSeamlessToolbar();
     }
     UpdateSeamlessToolbarColor(vm);
-    menu_.SetShortcutSymbols(
-        vm.settings.appearance.flags.Has(AppearanceFlag::kShortcutSymbols));
+    menu_.SetAppearance(vm.settings.appearance.flags);
     if (vm.settings.state.open && !settings_)
       settings_ = std::make_unique<SettingsWindow>(parent_, context_);
     if (settings_ &&
         (vm.changed.Has(Dirty::kSettings) || vm.changed.Has(Dirty::kTheme) ||
-         vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kText) ||
-         vm.changed.Has(Dirty::kAgent) ||
+         vm.changed.Has(Dirty::kContainers) || vm.changed.Has(Dirty::kLayout) ||
+         vm.changed.Has(Dirty::kText) || vm.changed.Has(Dirty::kAgent) ||
          vm.changed.Has(Dirty::kPrivacyFeatures) || !rendered_))
       settings_->Render(vm);
     images_.Drop(vm.dropped_images);
@@ -871,6 +897,9 @@ class WinUIShellView final : public ShellView {
                            Dirty::kLayout | Dirty::kWindow) ||
          (tabs_.TabRenameOwnsInput() && vm.changed.Has(Dirty::kMultiPage))))
       tabs_.Render(vm);
+    if (vm.containers && vm.changed.HasAny(Dirty::kContainers | Dirty::kTheme))
+      tabs_.UpdateContainerMarkers(*vm.containers,
+                                   vm.changed.Has(Dirty::kTheme));
     mark(4);
     if (vm.changed.Has(Dirty::kThemeEditor) || vm.changed.Has(Dirty::kTheme) ||
         vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kWindow) ||
@@ -925,7 +954,27 @@ class WinUIShellView final : public ShellView {
       else
         agent_->Close();
     }
-    if (vm.workspace_editor.open && !workspace_editor_)
+    if (sidebar_creation) {
+      const bool opening = !sidebar_.SpaceCreationOwnsInput();
+      sidebar_.RenderSpaceCreation(vm.workspace_editor, vm.text,
+                                   vm.changed.Has(Dirty::kText));
+      if (opening) {
+        sidebar_.DismissHoverPopups();
+        tabs_.DismissHover();
+        space_creation_focus_.emplace(
+            vm.workspace_editor.serial,
+            vm.workspace_editor.sidebar_creation->interaction);
+        PostNativeTask(
+            [this] { TryFocusSpaceCreation(); },
+            winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low);
+      }
+    } else if (const auto complete = sidebar_.TakeSpaceCreationCompletion();
+               complete && *complete == input_interaction_ && presented_ &&
+               return_focus_ && input_targets_[0].Owns(GetFocus())) {
+      focus_.Enter(FocusOwner::kPage);
+      QueueFocusReturn();
+    }
+    if (vm.workspace_editor.open && !sidebar_creation && !workspace_editor_)
       workspace_editor_ = std::make_unique<WorkspaceEditor>(
           parent_, context_,
           [this](bool blocked) { command_bar_.SetFocusBlocked(blocked); });
@@ -934,9 +983,10 @@ class WinUIShellView final : public ShellView {
          vm.changed.Has(Dirty::kText) || vm.changed.Has(Dirty::kTheme) ||
          vm.changed.Has(Dirty::kLayout) || vm.changed.Has(Dirty::kWindow) ||
          !rendered_))
-      workspace_editor_->Render(vm.workspace_editor, vm.text, client_, scale_,
-                                root_.RequestedTheme(),
-                                vm.changed.Has(Dirty::kText));
+      workspace_editor_->Render(
+          sidebar_creation ? WorkspaceEditorVm{} : vm.workspace_editor, vm.text,
+          client_, scale_, root_.RequestedTheme(),
+          vm.changed.Has(Dirty::kText));
     if (boost_open && !boost_editor_)
       boost_editor_ = std::make_unique<BoostEditor>(parent_, context_);
     if (boost_editor_ && vm.boost_editor &&
@@ -1046,6 +1096,16 @@ class WinUIShellView final : public ShellView {
   }
 
   void PostTask(Task task) override { PostNativeTask(std::move(task)); }
+  void PostMenuCloseTask(Task task) override {
+    menu_close_task_ = std::move(task);
+    DispatchMenuCloseTask();
+  }
+
+  void DispatchMenuCloseTask() {
+    if (!shown_menu_request_ && !menu_.OwnsInput() && !menu_source_closing_)
+      if (auto task = std::exchange(menu_close_task_, {}))
+        PostTask(std::move(task));
+  }
 
   void PostNativeTask(
       Task task,
@@ -1053,9 +1113,10 @@ class WinUIShellView final : public ShellView {
           winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Normal) {
     const std::weak_ptr<int> weak = lifetime_;
     root_.DispatcherQueue().TryEnqueue(
-        priority, [weak, task = std::move(task)]() mutable {
+        priority, [this, weak, task = std::move(task)]() mutable {
           if (weak.expired())
             return;
+          const NativeAppearance::Scope appearance_scope(&appearance_);
           try {
             task();
           } catch (const winrt::hresult_error& error) {
@@ -1100,7 +1161,7 @@ class WinUIShellView final : public ShellView {
       surface.Background(brushes_.menu_background);
     else
       surface.Background(brushes_.transparent);
-    surface.CornerRadius(UniformCorners(t.radius));
+    SetChromeCorners(surface, UniformCorners(t.radius));
     surface.MinHeight(t.height);
     surface.BorderBrush(brushes_.menu_border);
     surface.BorderThickness(
@@ -1192,7 +1253,7 @@ class WinUIShellView final : public ShellView {
         switcher_keys_ || (tab_switcher_ && tab_switcher_->OwnsInput());
     if (key_down && native.wParam == VK_TAB && GetKeyState(VK_CONTROL) < 0 &&
         GetKeyState(VK_MENU) >= 0 && !composing_ && !GetCapture() &&
-        (switcher_open || (!modal_open_ && !BrowserToolsOwnInput() &&
+        (switcher_open || (!BlocksChromeInput() && !BrowserToolsOwnInput() &&
                            !(settings_ && settings_->OwnsInput()) &&
                            !menu_.OwnsInput() && !command_bar_.OwnsInput() &&
                            !theme_editor_.IsOpen() && !HasOpenFlyouts() &&
@@ -1327,6 +1388,10 @@ class WinUIShellView final : public ShellView {
           (native.message == WM_KEYDOWN || native.message == WM_SYSKEYDOWN) &&
           native.wParam == VK_ESCAPE;
       if (!menu_.IsOpen() && escape) {
+        if (library_.IsComposing())
+          return false;
+        if (library_.HandleEscape())
+          return true;
         library_.Close();
         delegate_.OnLibraryDismissed();
         SyncFocusSurfaces();
@@ -1419,12 +1484,14 @@ class WinUIShellView final : public ShellView {
                 MenuKind kind) override {
     const bool refresh = shown_menu_request_ == request;
     if (!refresh) {
+      menu_close_task_ = {};
       horizontal_toolbar_menu_ =
           layout_.horizontal_compact() && layout_.toolbar_visible &&
           kind != MenuKind::kPage &&
           layout_.toolbar.Contains(
               {anchor.x + anchor.width / 2, anchor.y + anchor.height / 2});
       CancelPendingTabRename();
+      pending_folder_rename_.reset();
       tabs_.CancelRenameGesture();
       tabs_.CloseTabRenameEditor();
       sidebar_.DismissHoverPopups();
@@ -1541,6 +1608,50 @@ class WinUIShellView final : public ShellView {
     });
   }
 
+  bool IsPopupFocusReturn(HWND target, HWND previous) const noexcept {
+    if (!target || !previous)
+      return false;
+    const auto previous_root = GetAncestor(previous, GA_ROOT);
+    const auto target_root = GetAncestor(target, GA_ROOT);
+    // A WinUI popup can restore the owning island after it raises Closed.
+    // Keep the input serial for that hop, and invalidate it for other moves.
+    if (previous_root && previous_root != target_root &&
+        GetWindow(previous_root, GW_OWNER)) {
+      if ((library_.OwnsFocus(target) && library_.OwnsFocus(previous)) ||
+          ((sidebar_.SpaceCreationOwnsInput() || pending_folder_rename_) &&
+           input_targets_[0].Owns(target) && input_targets_[0].Owns(previous)))
+        return true;
+    }
+    return hiding_menu_island_ && input_targets_[2].Owns(previous) &&
+           (HostFocus(target) || input_targets_[0].Owns(target) ||
+            input_targets_[1].Owns(target) || library_.OwnsFocus(target));
+  }
+
+  void TryFocusSpaceCreation() {
+    if (!space_creation_focus_ || !sidebar_.SpaceCreationOwnsInput())
+      return;
+    const auto [serial, interaction] = *space_creation_focus_;
+    if (interaction != input_interaction_) {
+      space_creation_focus_.reset();
+      delegate_.OnSidebarSpaceCreationCanceled(serial);
+      return;
+    }
+    if (shown_menu_request_ || menu_.OwnsInput() || menu_source_closing_)
+      return;
+    space_creation_focus_.reset();
+    if (modal_open_ || !CanFocusDeferredEditor() || !layout_.sidebar_visible ||
+        !IsWindowVisible(WindowOf(source_))) {
+      delegate_.OnSidebarSpaceCreationCanceled(serial);
+      return;
+    }
+    if (const auto current = HostFocus(GetFocus()))
+      return_focus_ = current;
+    else if (!return_focus_)
+      return_focus_ = parent_;
+    if (!sidebar_.FocusSpaceCreation(serial))
+      delegate_.OnSidebarSpaceCreationCanceled(serial);
+  }
+
   void CancelPendingTabRename() override {
     tabs_.CancelArmedRename();
     if (pending_tab_rename_)
@@ -1602,7 +1713,8 @@ class WinUIShellView final : public ShellView {
                               TabId anchor,
                               std::string_view title) override {
     if (!presented_ ||
-        (!layout_.sidebar_visible && !layout_.tab_strip_visible)) {
+        (!layout_.sidebar_visible && !layout_.tab_strip_visible &&
+         !library_.TabsFor(anchor))) {
       TraceTabRename(TabRenameTrace::kAnchorUnavailable);
       return false;
     }
@@ -1611,6 +1723,73 @@ class WinUIShellView final : public ShellView {
     ++tab_rename_request_;
     QueueTabRenameEditor();
     return true;
+  }
+
+  void RequestFolderRenameEditor(SpaceId space, FolderId folder) override {
+    const bool from_library = library_.ShowsSpaceCards();
+    if (!presented_ ||
+        (!from_library &&
+         (!layout_.sidebar_visible || layout_.tabs != TabLayout::kVertical ||
+          layout_.sidebar_icon_only || layout_.narrow_sidebar_rail)))
+      return;
+    if (library_.OwnsInput() && !from_library) {
+      library_.CloseThen(
+          [this, space, folder] { RequestFolderRenameEditor(space, folder); });
+      return;
+    }
+    pending_folder_rename_ =
+        PendingFolderRename{space, folder, input_interaction_, from_library};
+    QueueFolderRenameEditor();
+  }
+
+  void QueueFolderRenameEditor() {
+    if (!pending_folder_rename_ || folder_rename_queued_)
+      return;
+    folder_rename_queued_ = true;
+    PostNativeTask(
+        [this] {
+          folder_rename_queued_ = false;
+          if (!pending_folder_rename_)
+            return;
+          const auto& pending = *pending_folder_rename_;
+          const bool placed = pending.from_library
+                                  ? library_.ShowsSpaceCards()
+                                  : pending.space == traced_space_ &&
+                                        layout_.sidebar_visible &&
+                                        layout_.tabs == TabLayout::kVertical &&
+                                        !layout_.sidebar_icon_only &&
+                                        !layout_.narrow_sidebar_rail;
+          if (pending.interaction != input_interaction_ || !presented_ ||
+              !placed) {
+            pending_folder_rename_.reset();
+            return;
+          }
+          if (shown_menu_request_ || menu_.OwnsInput() || closing_menu_ ||
+              menu_source_closing_)
+            return;
+          tabs_.DismissHover();
+          sidebar_.DismissHoverPopups();
+          if (HasOpenFlyouts())
+            return;
+          auto* rows = pending.from_library
+                           ? library_.TabsFor(pending.space, pending.folder)
+                           : &tabs_;
+          if (!rows)
+            return;
+          const auto rename =
+              std::exchange(pending_folder_rename_, std::nullopt);
+          if (BlocksChromeInput() || command_bar_.OwnsInput() ||
+              !(rename->from_library ? CanHandleDeferredMenuInput()
+                                     : CanFocusDeferredEditor()))
+            return;
+          if (const auto page = HostFocus(GetFocus()))
+            return_focus_ = page;
+          else if (!return_focus_)
+            return_focus_ = parent_;
+          if (!rows->ShowInlineFolderRenameEditor(rename->folder))
+            QueueFocusReturn();
+        },
+        winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low);
   }
 
   void QueueTabRenameEditor() {
@@ -1634,6 +1813,13 @@ class WinUIShellView final : public ShellView {
           auto rename = std::exchange(pending_tab_rename_, std::nullopt);
           if (!CanHandleDeferredMenuInput() || HasOpenFlyouts()) {
             TraceTabRename(TabRenameTrace::kInputOwnedElsewhere);
+          } else if (library_.OwnsInput()) {
+            auto* rows = library_.TabsFor(rename->anchor);
+            TraceTabRename(rows && rows->ShowTabRenameEditor(rename->tab,
+                                                             rename->anchor,
+                                                             rename->title)
+                               ? TabRenameTrace::kOpened
+                               : TabRenameTrace::kAnchorUnavailable);
           } else if (!layout_.sidebar_visible && !layout_.tab_strip_visible) {
             TraceTabRename(TabRenameTrace::kAnchorUnavailable);
           } else {
@@ -1682,7 +1868,8 @@ class WinUIShellView final : public ShellView {
       download_arrival_ = std::make_unique<DownloadArrival>(parent_);
     download_arrival_->Play(client_, center(layout_.card),
                             library.empty() ? fallback : center(library),
-                            scale_, root_.RequestedTheme(), brushes_, accent);
+                            scale_, root_.RequestedTheme(), brushes_, motion_,
+                            accent);
   }
 
   bool HasOpenFlyouts(const xaml::FrameworkElement& inside = nullptr,
@@ -1798,6 +1985,7 @@ class WinUIShellView final : public ShellView {
     focus_.SetSurface(FocusSurface::kSearch, command_bar_.OwnsInput());
     focus_.SetSurface(FocusSurface::kEditor,
                       (tab_switcher_ && tab_switcher_->OwnsInput()) ||
+                          sidebar_.SpaceCreationOwnsInput() ||
                           tabs_.TabRenameOwnsInput() ||
                           theme_editor_.IsOpen() ||
                           (boost_editor_ && boost_editor_->OwnsInput()));
@@ -1813,9 +2001,10 @@ class WinUIShellView final : public ShellView {
   bool HoverPopupAllowed(const xaml::FrameworkElement& preview,
                          bool active) const {
     if ((tab_switcher_ && tab_switcher_->OwnsInput()) || modal_open_ ||
-        BrowserToolsOwnInput() || (settings_ && settings_->OwnsInput()) ||
-        url_drag_active_ || (boost_editor_ && boost_editor_->OwnsInput()) ||
-        composing_ || menu_.OwnsInput() || command_bar_.OwnsInput() ||
+        sidebar_.SpaceCreationOwnsInput() || BrowserToolsOwnInput() ||
+        (settings_ && settings_->OwnsInput()) || url_drag_active_ ||
+        (boost_editor_ && boost_editor_->OwnsInput()) || composing_ ||
+        menu_.OwnsInput() || command_bar_.OwnsInput() ||
         theme_editor_.IsOpen() || library_.OwnsInput() ||
         GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) !=
             GetAncestor(parent_, GA_ROOTOWNER))
@@ -1850,8 +2039,9 @@ class WinUIShellView final : public ShellView {
   }
 
   bool WorkspaceGesturesAllowed() const {
-    return !(tab_switcher_ && tab_switcher_->OwnsInput()) && !modal_open_ &&
-           !BrowserToolsOwnInput() && !url_drag_active_ &&
+    return !(tab_switcher_ && tab_switcher_->OwnsInput()) &&
+           !BlocksChromeInput() && !BrowserToolsOwnInput() &&
+           !url_drag_active_ &&
            !(boost_editor_ && boost_editor_->OwnsInput()) && !composing_ &&
            layout_.sidebar_visible && !menu_.OwnsInput() &&
            !command_bar_.OwnsInput() && !theme_editor_.IsOpen() &&
@@ -1876,6 +2066,10 @@ class WinUIShellView final : public ShellView {
     delegate_.OnTabRenameInteractionChanged();
     input_.SetEnabled(presented);
     if (!presented) {
+      sidebar_.CloseSpaceCreation();
+      space_creation_focus_.reset();
+      pending_folder_rename_.reset();
+      menu_close_task_ = {};
       header_.CancelExtensionDrag();
       menu_.CancelExtensionDrag();
       UpdateJoinedCaptionOwner(false);
@@ -2130,8 +2324,6 @@ class WinUIShellView final : public ShellView {
       if (!seamless_fade_) {
         seamless_fade_ =
             seamless_brush_.Compositor().CreateColorKeyFrameAnimation();
-        seamless_fade_.Duration(std::chrono::milliseconds(
-            static_cast<int>(kTokens.motion.seamless_toolbar_ms)));
         seamless_fade_.InterpolationColorSpace(
             composition::CompositionColorSpace::Rgb);
         seamless_fade_.InsertExpressionKeyFrame(0, L"this.StartingValue");
@@ -2139,6 +2331,8 @@ class WinUIShellView final : public ShellView {
             composition::AnimationStopBehavior::SetToFinalValue);
       }
       seamless_fade_.InsertKeyFrame(1, NativeColor(color));
+      seamless_fade_.Duration(
+          Ms(motion_.Duration(kTokens.motion.seamless_toolbar_ms)));
       seamless_brush_.StartAnimation(L"Color", seamless_fade_);
     } else {
       seamless_brush_.StopAnimation(L"Color");
@@ -2404,26 +2598,37 @@ class WinUIShellView final : public ShellView {
       return;
     menu_source_closing_ = true;
     const auto bridge = menu_source_.SiteBridge();
-    island_hide_[2].Hide(WindowOf(menu_source_), menu_root_.DispatcherQueue(),
-                         [this, weak = std::weak_ptr<int>(lifetime_), bridge] {
-                           if (weak.expired())
-                             return;
-                           // Settle the close even if the native hide fails;
-                           // a closing state left set would keep the menu's
-                           // input ownership and block the rename editor.
-                           try {
-                             bridge.Hide();
-                           } catch (const winrt::hresult_error&) {
-                             platform::WriteDefaultLog(
-                                 LogLevel::kWarning,
-                                 "Menu island could not hide");
-                           }
-                           menu_source_closing_ = false;
-                           if (pending_tab_rename_)
-                             TraceTabRename(TabRenameTrace::kMenuClosed);
-                           QueueTabRenameEditor();
-                           QueueFocusReturn();
-                         });
+    island_hide_[2].Hide(
+        WindowOf(menu_source_), menu_root_.DispatcherQueue(),
+        [this, weak = std::weak_ptr<int>(lifetime_), bridge] {
+          if (weak.expired())
+            return;
+          // Settle the close even if the native hide fails;
+          // a closing state left set would keep the menu's
+          // input ownership and block the rename editor.
+          {
+            hiding_menu_island_ = true;
+            struct EndMenuHide {
+              bool& hiding;
+              ~EndMenuHide() { hiding = false; }
+            } end{hiding_menu_island_};
+            try {
+              bridge.Hide();
+            } catch (const winrt::hresult_error&) {
+              platform::WriteDefaultLog(LogLevel::kWarning,
+                                        "Menu island could not hide");
+            }
+          }
+          menu_source_closing_ = false;
+          DispatchMenuCloseTask();
+          if (space_creation_focus_)
+            PostNativeTask([this] { TryFocusSpaceCreation(); });
+          if (pending_tab_rename_)
+            TraceTabRename(TabRenameTrace::kMenuClosed);
+          QueueTabRenameEditor();
+          QueueFolderRenameEditor();
+          QueueFocusReturn();
+        });
     // Neither run nor queued: the dispatcher is shutting down, and no later
     // turn will finish this close.
     if (menu_source_closing_ && !island_hide_[2].IsPending())
@@ -2728,14 +2933,21 @@ class WinUIShellView final : public ShellView {
            GetKeyState(VK_XBUTTON1) >= 0 && GetKeyState(VK_XBUTTON2) >= 0;
   }
 
+  bool BlocksChromeInput() const noexcept {
+    return modal_open_ || sidebar_.SpaceCreationOwnsInput();
+  }
+
+  bool CanFocusDeferredEditor() const {
+    return CanHandleDeferredMenuInput() && !BrowserToolsOwnInput() &&
+           !theme_editor_.IsOpen() && !library_.OwnsInput() &&
+           !menu_.OwnsInput() && !shown_menu_request_ &&
+           !menu_source_closing_ && !tabs_.TabRenameOwnsInput() &&
+           !HasOpenFlyouts();
+  }
+
   std::optional<std::uint64_t> AutomaticAddressFocusGeneration(
       bool check_eligibility) const override {
-    if (check_eligibility &&
-        (!CanHandleDeferredMenuInput() || modal_open_ ||
-         BrowserToolsOwnInput() || theme_editor_.IsOpen() ||
-         library_.OwnsInput() || menu_.OwnsInput() || shown_menu_request_ ||
-         menu_source_closing_ || tabs_.TabRenameOwnsInput() ||
-         HasOpenFlyouts()))
+    if (check_eligibility && (BlocksChromeInput() || !CanFocusDeferredEditor()))
       return std::nullopt;
     return input_interaction_;
   }
@@ -2804,6 +3016,7 @@ class WinUIShellView final : public ShellView {
       sidebar_.RefreshHoverPopups();
       library_.RefreshDownloadHover();
       command_bar_.RefreshSuggestionHover();
+      QueueFolderRenameEditor();
       RefreshReveals();
     });
   }
@@ -3159,7 +3372,7 @@ class WinUIShellView final : public ShellView {
           placed = bounds;
         }
       }
-      handle.Show(show, animate);
+      handle.Show(show, animate, motion_.Duration(1.0f));
       return over;
     };
     const bool eligible = active && owns_pointer;
@@ -3304,8 +3517,10 @@ class WinUIShellView final : public ShellView {
     const bool on_sidebar = owns_pointer && !on_native_caption &&
                             sidebar_hover.Contains(point) &&
                             (!single || !on_caption_edge);
-    const bool sidebar = sidebar_revealable &&
-                         (on_sidebar || (keep_open && layout_.sidebar_visible));
+    const bool sidebar =
+        sidebar_revealable &&
+        (on_sidebar || ((keep_open || sidebar_.SpaceCreationOwnsInput()) &&
+                        layout_.sidebar_visible));
     const bool toolbar = (toolbar_revealable &&
                           ((owns_pointer && toolbar_hover.Contains(point)) ||
                            (keep_open && layout_.toolbar_visible))) ||
@@ -3848,7 +4063,7 @@ class WinUIShellView final : public ShellView {
         : layout_.horizontal_compact() ? ChromeReveal::Motion::kTopSlide
                                        : ChromeReveal::Motion::kClip,
         std::max(0.0f, island.height - collapsed_chrome_height_),
-        std::move(complete));
+        motion_.Duration(1), std::move(complete));
     if (const HWND stacked = input_target.Raise())
       TraceCaption(CaptionTrace::kIslandStacked, stacked);
     if (showing) {
@@ -4071,6 +4286,7 @@ class WinUIShellView final : public ShellView {
   NativeFrame frame_;
   NativeInput input_;
   NativeTypography typography_{input_};
+  NativeAppearance appearance_{input_, typography_};
   std::array<NativeInputTarget, 3> input_targets_;
   std::array<IslandHide, 3> island_hide_;
   std::optional<CaptionRegion> toolbar_caption_region_;
@@ -4116,13 +4332,16 @@ class WinUIShellView final : public ShellView {
   std::unique_ptr<BrowserToolWindow> task_manager_, permission_manager_;
   std::unique_ptr<PermissionPromptView> permission_prompt_;
   std::unique_ptr<WorkspaceEditor> workspace_editor_;
+  std::optional<std::pair<std::uint32_t, std::uint64_t>> space_creation_focus_;
   std::unique_ptr<BoostEditor> boost_editor_;
   std::unique_ptr<SplitChooser> split_chooser_;
   std::uint32_t shown_menu_request_ = 0;
   std::uint32_t menu_source_request_ = 0;
   bool menu_source_closing_ = false;
+  Task menu_close_task_;
   bool closing_menu_ = false;
   bool returning_focus_ = false;
+  bool hiding_menu_island_ = false;
   struct PendingTabRename {
     TabId tab;
     TabId anchor;
@@ -4130,6 +4349,14 @@ class WinUIShellView final : public ShellView {
   };
   std::optional<PendingTabRename> pending_tab_rename_;
   std::uint64_t tab_rename_request_ = 0;
+  struct PendingFolderRename {
+    SpaceId space;
+    FolderId folder;
+    std::uint64_t interaction;
+    bool from_library;
+  };
+  std::optional<PendingFolderRename> pending_folder_rename_;
+  bool folder_rename_queued_ = false;
   std::unique_ptr<DownloadArrival> download_arrival_;
   std::unique_ptr<QuickWindowCards> quick_window_cards_;
   std::unique_ptr<GlancePromptCard> glance_prompt_;

@@ -17,16 +17,18 @@ namespace kr {
 // unrelated renders reuse them without allocating or rebuilding tab rows.
 class Presenter {
  public:
-  [[nodiscard]] const ShellViewModel& Present(const Store& store,
-                                              const ShellLayout& layout,
-                                              Flags<Dirty> changed,
-                                              bool snap_layouts = false,
-                                              bool folders = false);
+  [[nodiscard]] const ShellViewModel& Present(
+      const Store& store,
+      const ShellLayout& layout,
+      Flags<Dirty> changed,
+      bool snap_layouts = false,
+      bool folders = false,
+      const ContainerState* containers = nullptr);
 
  private:
   std::vector<SettingsEntry> settings_entries_;
   std::vector<SettingsSectionItem> settings_sections_;
-  void PresentSettings(const Store& store);
+  void PresentSettings(const Store& store, const ContainerState* containers);
   std::vector<PrivacyFeatureVm> privacy_features_;
   LibraryPresenter library_;
   void PresentPrivacyFeatures(const PrivacyFeaturesState& state);

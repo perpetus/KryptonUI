@@ -4,8 +4,13 @@
 #include <cmath>
 #include <format>
 
+#include "krypton/ui/design/library_spaces.generated.hpp"
 #include "krypton/ui/design/tokens.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
+#include "krypton/ui/platform/library_calendar.hpp"
+#include "krypton/ui/presentation/library_dates.hpp"
+#include "krypton/ui/presentation/library_search.hpp"
+#include "krypton/ui/presentation/library_spaces.hpp"
 #include "krypton/ui/presentation/view_model.hpp"
 #include "krypton/ui/state/store.hpp"
 
@@ -14,19 +19,10 @@ namespace {
 constexpr auto& kLibrary = design::kTokens.library;
 constexpr auto& kMediaTokens = design::kTokens.media_controls;
 
-bool RoutingMatches(const LibraryItem& item, std::string_view query) noexcept {
-  const auto contains = [&](std::string_view text) {
-    return query.empty() ||
-           std::search(text.begin(), text.end(), query.begin(), query.end(),
-                       [](unsigned char a, unsigned char b) {
-                         const auto fold = [](unsigned char c) {
-                           return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
-                         };
-                         return fold(a) == fold(b);
-                       }) != text.end();
-  };
-  return contains(item.title) || contains(item.subtitle) ||
-         contains(item.group);
+bool ItemMatches(const LibraryItem& item, std::string_view query) noexcept {
+  return LibrarySearchMatches(item.title, query) ||
+         LibrarySearchMatches(item.subtitle, query) ||
+         LibrarySearchMatches(item.group, query);
 }
 
 [[nodiscard]] float ToLinear(std::uint8_t channel) noexcept {
@@ -122,6 +118,9 @@ std::string FormatMediaTime(double seconds) {
                : std::format("{}:{:02}", minutes, rest);
 }
 
+LibraryPresenter::LibraryPresenter() = default;
+LibraryPresenter::~LibraryPresenter() = default;
+
 void LibraryPresenter::Present(const Store& store,
                                const ThemeVm& theme,
                                LibraryChanges changed,
@@ -188,7 +187,13 @@ void LibraryPresenter::Present(const Store& store,
   out.media = media_;
   out.open = state.open;
   out.section = state.section;
-  out.routing_query = state.routing_query;
+  out.query = state.queries[SectionIndex(state.section)];
+  out.capabilities = state.capabilities;
+  out.history = state.capabilities.history ? &state.history : nullptr;
+  out.confirmation = state.confirmation ? &*state.confirmation : nullptr;
+  out.when = state.when[SectionIndex(state.section)];
+  out.download_group = state.download_group;
+  out.media_folder = state.media_folder;
   out.routing_editor = &state.routing_editor;
   sections_.clear();
   for (const auto section :
@@ -198,9 +203,17 @@ void LibraryPresenter::Present(const Store& store,
     if (!state.Hidden(section))
       sections_.push_back(section);
   out.sections = sections_;
+  if (changed.text)
+    date_labels_.clear();
   PresentSection(store, out);
   out.rows = rows_;
   out.tiles = tiles_;
+  out.media_folders = media_folders_;
+  out.spaces = spaces_shown && spaces_ ? spaces_->Spaces()
+                                       : std::span<const LibrarySpaceVm>{};
+  out.space_rows = spaces_shown && spaces_
+                       ? spaces_->Rows()
+                       : std::span<const LibrarySpaceRowVm>{};
   out.revision = revision_;
 }
 
@@ -232,6 +245,9 @@ void LibraryPresenter::PresentDownloads(const LibraryState& state,
         .drag_path = download.CanDragFile()
                          ? std::string_view(download.file_path)
                          : std::string_view{},
+        .file_group = download.file_group,
+        .time_ms = download.time_ms,
+        .source_host = download.source_host,
     });
   }
 }
@@ -284,6 +300,7 @@ void LibraryPresenter::PresentMedia(const Store& store) {
 void LibraryPresenter::PresentSection(const Store& store, LibraryVm& out) {
   rows_.clear();
   tiles_.clear();
+  media_folders_.clear();
   out.media_opt_in = false;
   out.loading = false;
   out.empty = UiText::kCount;
@@ -300,70 +317,130 @@ void LibraryPresenter::PresentSection(const Store& store, LibraryVm& out) {
         out.loading = false;
         return;
       }
-      for (const auto& item : items)
-        tiles_.push_back(ItemRow(item));
+      for (const auto& item : items) {
+        if (!item.folder_key.empty() &&
+            std::ranges::find(media_folders_, item.folder_key,
+                              &LibraryMediaFolderVm::key) ==
+                media_folders_.end())
+          media_folders_.push_back({item.folder_key, item.folder_name});
+      }
+      if (media_folders_.size() < 2 ||
+          std::ranges::find(media_folders_, out.media_folder,
+                            &LibraryMediaFolderVm::key) == media_folders_.end())
+        out.media_folder = {};
+      for (const auto& item : items) {
+        if ((out.media_folder.empty() || out.media_folder == item.folder_key) &&
+            ItemMatches(item, out.query))
+          tiles_.push_back(ItemRow(item));
+      }
       if (out.loading)
         out.empty = UiText::kLibraryMediaLoading;
       else if (tiles_.empty())
-        out.empty = UiText::kLibraryMediaEmpty;
+        out.empty = out.query.empty() && out.media_folder.empty()
+                        ? UiText::kLibraryMediaEmpty
+                        : UiText::kLibraryNoMatches;
       return;
-    case LibrarySection::kDownloads:
+    case LibrarySection::kDownloads: {
+      const auto download_range = LibraryRange(out.when);
       for (auto it = downloads_.rbegin(); it != downloads_.rend(); ++it)
-        rows_.push_back({.kind = LibraryRowKind::kDownload,
-                         .key = RowKey(LibraryRowKind::kDownload, it->id.value),
-                         .title = it->file_name,
-                         .subtitle = it->status,
-                         .image = it->icon,
-                         .download = &*it});
+        if ((LibrarySearchMatches(it->file_name, out.query) ||
+             LibrarySearchMatches(it->source_host, out.query)) &&
+            (!out.download_group || *out.download_group == it->file_group) &&
+            download_range.Contains(it->time_ms))
+          rows_.push_back(
+              {.kind = LibraryRowKind::kDownload,
+               .key = RowKey(LibraryRowKind::kDownload, it->id.value),
+               .title = it->file_name,
+               .subtitle = it->status,
+               .image = it->icon,
+               .download = &*it});
       if (rows_.empty())
-        out.empty = UiText::kLibraryDownloadsEmpty;
+        out.empty = out.query.empty() && !out.download_group &&
+                            out.when == LibraryWhen::kAnyTime
+                        ? UiText::kLibraryDownloadsEmpty
+                        : UiText::kLibraryNoMatches;
       return;
+    }
     case LibrarySection::kSpaces:
-      for (const auto& space : store.spaces()) {
-        rows_.push_back({.kind = LibraryRowKind::kSpace,
-                         .key = RowKey(LibraryRowKind::kSpace, space.id.value),
-                         .title = space.name,
-                         .glyph = space.glyph,
-                         .color = space.color,
-                         .space = space.id,
-                         .active = space.id == store.active_space()});
-        for (const auto& tab : store.tabs())
-          if (tab.space == space.id && !tab.flags.Has(TabFlag::kFavorite))
-            rows_.push_back({.kind = LibraryRowKind::kTab,
-                             .key = RowKey(LibraryRowKind::kTab, tab.id.value),
-                             .title = tab.title,
-                             .subtitle = tab.url,
-                             .image = tab.favicon,
-                             .tab = tab.id,
-                             .active = tab.id == store.active_tab()});
+      if (!spaces_)
+        spaces_ = std::make_unique<LibrarySpacesPresenter>();
+      spaces_->Present(store);
+      {
+        constexpr auto& tokens = design::kLibrarySpacesTokens.library_spaces;
+        const auto columns = spaces_->Spaces().size();
+        out.spaces_width = static_cast<float>(columns) *
+                               (tokens.card_width + tokens.card_gap) +
+                           tokens.add_size + 2 * tokens.card_padding;
       }
       return;
     case LibrarySection::kRouting:
       for (const auto& item : items)
-        if (RoutingMatches(item, state.routing_query))
+        if (ItemMatches(item, out.query))
           rows_.push_back(ItemRow(item));
       if (rows_.empty())
-        out.empty = state.routing_query.empty()
-                        ? UiText::kLibraryRoutingEmpty
-                        : UiText::kLibraryRoutingNoResults;
+        out.empty = out.query.empty() ? UiText::kLibraryRoutingEmpty
+                                      : UiText::kLibraryRoutingNoResults;
       return;
     case LibrarySection::kBoosts:
     case LibrarySection::kHistory: {
+      const bool history = state.section == LibrarySection::kHistory;
+      const bool archive = history && out.history &&
+                           out.history->source == HistorySource::kArchive;
+      if (history && out.history &&
+          (out.history->loading || out.history->failed)) {
+        out.loading = out.history->loading;
+        out.empty = out.loading ? UiText::kLibraryHistoryLoading
+                                : UiText::kLibraryHistoryFailed;
+        return;
+      }
+      if (history) {
+        std::tm local{};
+        if (platform::LocalCalendar(std::time(nullptr), local)) {
+          const auto today = LibraryDay(local);
+          if (today_ != today) {
+            today_ = today;
+            date_labels_.clear();
+          }
+        }
+      }
       std::string_view group;
       std::uint64_t headings = 0;
       for (const auto& item : items) {
-        if (!item.group.empty() && item.group != group) {
+        if (state.section == LibrarySection::kBoosts &&
+            !ItemMatches(item, out.query))
+          continue;
+        std::string_view label = item.group;
+        if (history && item.time_ms > 0 &&
+            (!out.history || out.history->sort == HistorySort::kDate)) {
+          std::tm local{};
+          if (platform::LocalCalendar(item.time_ms / 1000, local)) {
+            const auto day = LibraryDay(local);
+            auto [it, inserted] = date_labels_.try_emplace(day);
+            if (inserted)
+              it->second = LibraryDayLabel(local, today_ - day, store.text());
+            label = it->second;
+          }
+        } else if (history && out.history &&
+                   out.history->sort > HistorySort::kSite) {
+          label = {};
+        }
+        if (!label.empty() && label != group) {
           rows_.push_back({.kind = LibraryRowKind::kHeading,
                            .key = RowKey(LibraryRowKind::kHeading, headings++),
-                           .title = item.group});
+                           .title = label});
         }
-        group = item.group;
+        group = label;
         rows_.push_back(ItemRow(item));
       }
       if (rows_.empty() && !out.loading)
-        out.empty = state.section == LibrarySection::kBoosts
+        out.empty = !out.query.empty() || (history && out.history &&
+                                           (!out.history->site.empty() ||
+                                            out.when != LibraryWhen::kAnyTime))
+                        ? UiText::kLibraryNoMatches
+                    : state.section == LibrarySection::kBoosts
                         ? UiText::kLibraryBoostsEmpty
-                        : UiText::kLibraryHistoryEmpty;
+                    : archive ? UiText::kLibraryArchiveEmpty
+                              : UiText::kLibraryHistoryEmpty;
       return;
     }
   }

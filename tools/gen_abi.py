@@ -14,6 +14,7 @@ PARTS = (
     "tabs.h",
     "theme.h",
     "workspaces.h",
+    "containers.h",
     "menus.h",
     "address.h",
     "settings.h",

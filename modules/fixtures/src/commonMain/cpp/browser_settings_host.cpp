@@ -62,24 +62,27 @@ void MockBrowser::InitSettings() {
                            const KrSettingsEdit* edit) noexcept -> KrResult {
     try {
       if (!edit || !KR_HAS_FIELD(edit, KrSettingsEdit, value) ||
-          !edit->request_id || edit->setting > KR_SETTING_RELEASE_NOTES)
+          !edit->request_id || edit->setting > KR_SETTING_ARCHIVE_INACTIVE_TABS)
         return KR_ERR_INVALID_ARGUMENT;
       auto& mock = Self(self);
-      constexpr std::array controls{KR_SETTINGS_STARTUP,
-                                    KR_SETTINGS_ASK_DOWNLOAD,
-                                    KR_SETTINGS_RELEASE_NOTES};
+      constexpr std::array controls{
+          KR_SETTINGS_STARTUP, KR_SETTINGS_ASK_DOWNLOAD,
+          KR_SETTINGS_RELEASE_NOTES, KR_SETTINGS_ARCHIVE_INACTIVE_TABS};
+      constexpr std::array maxima{2u, 1u, 1u, 4u};
       const auto control = controls[edit->setting];
       if (!mock.settings_visible_ ||
           !(mock.settings_controls_ & (UINT64_C(1) << control)) ||
           (mock.settings_managed_ & (UINT64_C(1) << control)) ||
-          edit->value > (edit->setting == KR_SETTING_STARTUP ? 2u : 1u))
+          edit->value > maxima[edit->setting])
         return KR_ERR_INVALID_ARGUMENT;
       if (edit->setting == KR_SETTING_STARTUP)
         mock.settings_startup_ = edit->value;
       else if (edit->setting == KR_SETTING_ASK_DOWNLOAD)
         mock.settings_ask_download_ = edit->value != 0;
-      else
+      else if (edit->setting == KR_SETTING_RELEASE_NOTES)
         mock.settings_show_release_notes_ = edit->value != 0;
+      else
+        mock.settings_archive_inactive_tabs_ = edit->value;
       mock.PushSettings();
       mock.CompleteSettings(edit->request_id, KR_OK);
       return KR_OK;
@@ -137,7 +140,8 @@ void MockBrowser::PushSettings() {
                                     Borrow("Sample engine"),
                                     Borrow("3.0.0"),
                                     Borrow("Sample platform"),
-                                    settings_show_release_notes_};
+                                    settings_show_release_notes_,
+                                    settings_archive_inactive_tabs_};
   (void)ui_.set_settings_snapshot(ui_.self, &snapshot);
 }
 void MockBrowser::PushLocalModels() {

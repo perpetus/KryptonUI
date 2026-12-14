@@ -1,8 +1,7 @@
 #pragma once
 
-#include <winrt/Windows.UI.Xaml.Interop.h>
-
 #include "layout_preview.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 // One retained palette for the settings window and its lazily created pages.
@@ -40,18 +39,8 @@ struct SettingsStyle {
     if (toggle_thumb.Color() != thumb)
       toggle_thumb.Color(thumb);
   }
-  void Dropdown(const controls::ComboBox& control) const {
-    BindInterfaceFont(control, InterfaceFontDefault::kSettings);
-    control.Width(kTokens.settings.dropdown_width);
-    control.MaxDropDownHeight(kTokens.settings.dropdown_max_height);
-    control.HorizontalAlignment(xaml::HorizontalAlignment::Right);
-    xaml::Style items{winrt::xaml_typename<controls::ComboBoxItem>()};
-    items.Setters().Append(xaml::Setter(
-        xaml::FrameworkElement::MaxWidthProperty(),
-        winrt::box_value(
-            static_cast<double>(kTokens.settings.dropdown_width))));
-    control.ItemContainerStyle(items);
-  }
+  void Dropdown(const controls::ComboBox& control) const;
+  [[nodiscard]] controls::ComboBoxItem DropdownItem() const;
   static void Button(const controls::Button& control) {
     BindInterfaceFont(control, InterfaceFontDefault::kSettings);
     control.MinHeight(kTokens.settings.button_min_height);
@@ -87,9 +76,14 @@ struct SettingsStyle {
     card.Background(surface);
     card.BorderBrush(border);
     card.BorderThickness(UniformThickness(kTokens.settings.border_width));
-    card.CornerRadius(UniformCorners(kTokens.settings.card_radius));
+    SetChromeCorners(card, UniformCorners(kTokens.settings.card_radius));
     card.Child(content);
     return card;
   }
+
+  mutable xaml::DataTemplate dropdown_text{nullptr};
+
+ private:
+  [[nodiscard]] const xaml::DataTemplate& DropdownText() const;
 };
 }  // namespace kr::win

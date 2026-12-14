@@ -46,7 +46,7 @@ class MenuPresenter {
   [[nodiscard]] bool OwnsInput() const noexcept;
   [[nodiscard]] bool Contains(Point point) const noexcept;
   void SetText(UiTextView text);
-  void SetShortcutSymbols(bool symbols) { shortcut_symbols_ = symbols; }
+  void SetAppearance(Flags<AppearanceFlag> flags);
   void InstallStyle(const xaml::FrameworkElement& root);
 
  private:
@@ -149,6 +149,7 @@ class MenuPresenter {
   foundation::Point menu_position_{};
   std::shared_ptr<int> lifetime_ = std::make_shared<int>();
   bool shortcut_symbols_ = false;
+  MenuDensity menu_density_ = MenuDensity::kCompact;
   std::uint32_t menu_request_ = 0;
   std::uint64_t menu_generation_ = 0;
   MenuKind kind_ = MenuKind::kApp;
@@ -156,9 +157,11 @@ class MenuPresenter {
       {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}}};
   std::array<std::array<xaml::Style, 3>, 2> page_presenter_styles_{
       {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}}};
-  std::array<controls::ControlTemplate, 3> item_templates_{nullptr, nullptr,
-                                                           nullptr};
-  std::array<bool, 3> item_template_failed_{};
+  struct ItemTemplate {
+    controls::ControlTemplate definition{nullptr};
+    bool failed = false;
+  };
+  std::array<std::array<ItemTemplate, 3>, 3> item_templates_;
   std::unique_ptr<AppMenuPresenter> app_menu_;
   winrt::hstring back_text_ = NativeText(UiText::kBack);
   winrt::hstring zoom_text_ = NativeText(UiText::kAppMenuZoom);

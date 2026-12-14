@@ -5,6 +5,8 @@
 
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 SplitOptions::SplitOptions(HWND parent, ViewContext& context)
@@ -24,7 +26,7 @@ void SplitOptions::Build() {
   surface_ = controls::Border();
   surface_.Width(kTokens.split_view.options_width);
   surface_.Padding(UniformThickness(kTokens.split_view.options_padding));
-  surface_.CornerRadius(UniformCorners(kTokens.radius.overlay));
+  SetChromeCorners(surface_, UniformCorners(kTokens.radius.overlay));
   surface_.BorderThickness(UniformThickness(kTokens.overlay.border_width));
   controls::StackPanel content;
   content.Spacing(kTokens.split_view.snap_gap);
@@ -43,7 +45,7 @@ void SplitOptions::Build() {
     tile.button = controls::Button();
     tile.button.Padding(UniformThickness(kTokens.split_view.snap_tile_padding));
     tile.button.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
-    tile.button.CornerRadius(UniformCorners(kTokens.radius.button));
+    SetChromeCorners(tile.button, UniformCorners(kTokens.radius.button));
     controls::Canvas canvas;
     canvas.Width(kTokens.split_view.snap_preview_width);
     canvas.Height(kTokens.split_view.snap_preview_height);
@@ -51,8 +53,8 @@ void SplitOptions::Build() {
     canvas.FlowDirection(xaml::FlowDirection::LeftToRight);
     for (std::size_t p = 0; p < kMaxSplitMembers; ++p) {
       tile.panes[p] = controls::Border();
-      tile.panes[p].CornerRadius(
-          UniformCorners(kTokens.split_view.snap_pane_radius));
+      SetChromeCorners(tile.panes[p],
+                       UniformCorners(kTokens.split_view.snap_pane_radius));
       tile.panes[p].BorderThickness(
           UniformThickness(kTokens.split_view.snap_pane_stroke));
       tile.icons[p] = controls::Image();
@@ -83,7 +85,7 @@ void SplitOptions::Build() {
     page.icon.Height(kTokens.spacing.icon_size);
     page.icon.VerticalAlignment(xaml::VerticalAlignment::Center);
     page.title = controls::TextBlock();
-    page.title.FontSize(kTokens.type.size_small);
+    SetChromeFontSize(page.title, kTokens.type.size_small);
     page.title.MaxWidth(kTokens.split_view.options_title_width);
     page.title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
     page.title.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -137,7 +139,9 @@ void SplitOptions::Open() noexcept {
     if (!requested_ || !island_.IsReady())
       return;
     if (!popup_.IsOpen())
-      popup_.IsOpen(true);
+      PreparePopupTypography(popup_,
+                             popup_.Child().try_as<xaml::FrameworkElement>());
+    popup_.IsOpen(true);
     Place();
     if (focus_pending_ && tiles_[focused_].button.IsLoaded())
       focus_pending_ =

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -13,6 +14,8 @@
 namespace kr::fixtures {
 namespace {
 constexpr KrImageId kLibraryImageBase = KrImageId{1} << 61;
+constexpr KrLibraryItemId kFixtureBoost = 300;
+constexpr std::size_t kHistoryPage = 3;
 constexpr std::int32_t kCommandBase = 0x4C00;
 enum LibraryMenuCommand : std::int32_t {
   kShowInFolder = kCommandBase,
@@ -22,6 +25,11 @@ enum LibraryMenuCommand : std::int32_t {
   kReopenPage,
   kForgetPage,
   kOpenMedia,
+  kMoreFromSite,
+  kForgetSite,
+  kEditBoost,
+  kCopyBoost,
+  kDeleteBoost,
 };
 
 struct Track {
@@ -141,6 +149,31 @@ void MockBrowser::InitLibrary() {
                         KR_MEDIA_CAN_PREVIOUS | KR_MEDIA_CAN_NEXT |
                         KR_MEDIA_CAN_SEEK | KR_MEDIA_CAN_PICTURE_IN_PICTURE;
   fixture.media_present = true;
+  const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                       .count();
+  for (std::size_t i = 0; i < fixture.history.size(); ++i) {
+    auto& entry = fixture.history[i];
+    const std::string_view url(entry.url);
+    const auto host = url.substr(sizeof("https://") - 1);
+    entry.site = host.substr(0, host.find('/'));
+    entry.time_ms = now - static_cast<std::int64_t>(i) * 20'000'000;
+  }
+  fixture.archive = {{30,
+                      "Archived sample",
+                      "https://example.com",
+                      {},
+                      0xFF3B82F6,
+                      now,
+                      "example.com"}};
+  constexpr std::array groups{KR_DOWNLOAD_FILE_APP, KR_DOWNLOAD_FILE_DOCUMENT,
+                              KR_DOWNLOAD_FILE_IMAGE, KR_DOWNLOAD_FILE_ARCHIVE};
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    fixture.downloads[i].file_group = static_cast<std::uint32_t>(groups[i]);
+    fixture.downloads[i].source_host = "example.com";
+    fixture.downloads[i].time_ms =
+        now - static_cast<std::int64_t>(i) * 20'000'000;
+  }
 
   table_.download_command = [](void* self, KrDownloadId id,
                                std::uint32_t command) noexcept {
@@ -245,23 +278,158 @@ void MockBrowser::InitLibrary() {
       if (section == KR_LIBRARY_MEDIA && command == KR_LIBRARY_ENABLE) {
         fixture.media_enabled = true;
         mock.PushLibrarySection(section);
-      } else if (section == KR_LIBRARY_HISTORY && command == KR_LIBRARY_OPEN) {
-        const auto it = std::ranges::find(fixture.history, item,
-                                          &LibraryFixture::HistoryEntry::id);
-        if (it != fixture.history.end())
-          mock.OpenTab(it->url, KR_OPEN_NEW_TAB);
-      } else if (section == KR_LIBRARY_HISTORY &&
-                 command == KR_LIBRARY_REMOVE) {
-        std::erase_if(fixture.history,
-                      [item](const auto& entry) { return entry.id == item; });
-        if (mock.attached_ &&
-            KR_HAS_SLOT(&mock.ui_, KrShellUI, remove_library_item) &&
-            mock.ui_.remove_library_item)
-          (void)mock.ui_.remove_library_item(mock.ui_.self, item);
+      } else if (section == KR_LIBRARY_HISTORY) {
+        auto& entries =
+            fixture.history_source == KR_LIBRARY_HISTORY_SOURCE_ARCHIVE
+                ? fixture.archive
+                : fixture.history;
+        const auto it =
+            std::ranges::find(entries, item, &LibraryFixture::HistoryEntry::id);
+        if (it == entries.end())
+          return;
+        if (command == KR_LIBRARY_OPEN ||
+            command == KR_LIBRARY_OPEN_BACKGROUND) {
+          mock.OpenTab(it->url, command == KR_LIBRARY_OPEN
+                                    ? KR_OPEN_NEW_TAB
+                                    : KR_OPEN_NEW_BACKGROUND_TAB);
+        } else if (command == KR_LIBRARY_REMOVE) {
+          entries.erase(it);
+        } else if (command == KR_LIBRARY_MORE_FROM_SITE) {
+          fixture.history_site = it->site;
+        } else if (command == KR_LIBRARY_FORGET_SITE) {
+          const auto site = it->site;
+          std::erase_if(entries,
+                        [&](const auto& entry) { return entry.site == site; });
+        }
+        mock.PushLibrarySection(section);
+      } else if (section == KR_LIBRARY_DOWNLOADS &&
+                 command == KR_LIBRARY_CLEAR_DOWNLOADS) {
+        std::erase_if(fixture.downloads, [&](const auto& entry) {
+          if (entry.state == KR_DOWNLOAD_IN_PROGRESS ||
+              entry.state == KR_DOWNLOAD_PAUSED ||
+              (entry.flags & KR_DOWNLOAD_BLOCKED))
+            return false;
+          if (mock.attached_ &&
+              KR_HAS_SLOT(&mock.ui_, KrShellUI, remove_download) &&
+              mock.ui_.remove_download)
+            (void)mock.ui_.remove_download(mock.ui_.self, entry.id);
+          return true;
+        });
+      } else if (section == KR_LIBRARY_BOOSTS && item == kFixtureBoost) {
+        if (command == KR_LIBRARY_REMOVE)
+          fixture.boost_exists = false;
+        else if (command == KR_LIBRARY_TOGGLE)
+          fixture.boost_enabled = !fixture.boost_enabled;
+        else if (command == KR_LIBRARY_OPEN && !fixture.boost_enabled)
+          fixture.boost_enabled = true;
+        else {
+          mock.Log(KR_LOG_INFO, "Fixture: boost action");
+          return;
+        }
+        mock.PushLibrarySection(section);
       } else {
         mock.Log(KR_LOG_INFO, "Fixture: open library media");
       }
     });
+  };
+  table_.set_library_history_query =
+      [](void* self, const KrLibraryHistoryQuery* query) noexcept -> KrResult {
+    try {
+      if (!query || !KR_HAS_FIELD(query, KrLibraryHistoryQuery, site) ||
+          (query->text.size && !query->text.data) ||
+          (query->site.size && !query->site.data))
+        return KR_ERR_INVALID_ARGUMENT;
+      auto& mock = Self(self);
+      auto& value = *mock.library_;
+      value.history_generation = query->generation;
+      value.history_source = query->source;
+      value.history_sort = query->sort;
+      value.history_start = query->start_time_ms;
+      value.history_end = query->end_time_ms;
+      value.history_search =
+          query->text.data
+              ? std::string_view(query->text.data, query->text.size)
+              : std::string_view{};
+      value.history_site = query->site.data ? std::string_view(query->site.data,
+                                                               query->site.size)
+                                            : std::string_view{};
+      value.history_limit = kHistoryPage;
+      mock.PushLibrarySection(KR_LIBRARY_HISTORY);
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
+  };
+  table_.load_more_library_history =
+      [](void* self, std::uint64_t generation) noexcept -> KrResult {
+    try {
+      auto& mock = Self(self);
+      if (mock.library_->history_generation != generation)
+        return KR_ERR_INVALID_ARGUMENT;
+      mock.library_->history_limit += kHistoryPage;
+      mock.PushLibrarySection(KR_LIBRARY_HISTORY);
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
+  };
+  table_.set_library_item_enabled = [](void* self, std::uint32_t section,
+                                       KrLibraryItemId item,
+                                       bool enabled) noexcept -> KrResult {
+    try {
+      auto& mock = Self(self);
+      if (section != KR_LIBRARY_BOOSTS || item != kFixtureBoost ||
+          !mock.library_->boost_exists)
+        return KR_ERR_INVALID_ARGUMENT;
+      mock.library_->boost_enabled = enabled;
+      mock.PushLibrarySection(section);
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
+  };
+  table_.move_space = [](void* self, KrSpaceId space, std::size_t to) noexcept {
+    try {
+      auto& mock = Self(self);
+      const auto from = std::ranges::find(mock.spaces_, space, &MockSpace::id);
+      if (from == mock.spaces_.end() || to >= mock.spaces_.size())
+        return KR_ERR_INVALID_ARGUMENT;
+      auto saved = std::move(*from);
+      mock.spaces_.erase(from);
+      mock.spaces_.insert(
+          mock.spaces_.begin() + static_cast<std::ptrdiff_t>(to),
+          std::move(saved));
+      mock.PushSpaces();
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
+  };
+  table_.move_space_tab = [](void* self, KrTabId tab, KrSpaceId space,
+                             std::size_t to) noexcept {
+    try {
+      auto& mock = Self(self);
+      if (!mock.Find(tab) || tab == mock.active_tab_ ||
+          std::ranges::find(mock.spaces_, space, &MockSpace::id) ==
+              mock.spaces_.end())
+        return KR_ERR_INVALID_ARGUMENT;
+      std::size_t global = 0, local = 0, after = 0;
+      for (const auto& current : mock.tabs_) {
+        if (current.id == tab)
+          continue;
+        if (current.space == space && local++ == to) {
+          mock.table_.move_tab(self, tab, space, global);
+          return KR_OK;
+        }
+        ++global;
+        if (current.space == space)
+          after = global;
+      }
+      mock.table_.move_tab(self, tab, space, local ? after : global);
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
   };
 }
 
@@ -270,9 +438,11 @@ void MockBrowser::PushDownload(std::size_t index) const {
       !ui_.upsert_download)
     return;
   const auto& item = library_->downloads[index];
-  const KrDownload download{sizeof(KrDownload), item.id,       item.state,
-                            item.flags,         item.progress, View(item.name),
-                            View(item.status),  item.icon,     {}};
+  const KrDownload download{
+      sizeof(KrDownload), item.id,       item.state,
+      item.flags,         item.progress, View(item.name),
+      View(item.status),  item.icon,     {},
+      item.file_group,    item.time_ms,  View(item.source_host)};
   (void)ui_.upsert_download(ui_.self, &download);
 }
 
@@ -357,21 +527,103 @@ void MockBrowser::PushLibrarySection(std::uint32_t section) const {
           View(file.name),
           {},
           {},
-          id};
+          id,
+          0,
+          {},
+          View(file.video ? "clips" : "pictures"),
+          View(file.video ? "Clips" : "Pictures")};
       (void)ui_.upsert_library_item(ui_.self, &item, 0);
     }
   } else if (section == KR_LIBRARY_HISTORY) {
-    for (const auto& entry : fixture.history) {
+    const auto& entries =
+        fixture.history_source == KR_LIBRARY_HISTORY_SOURCE_ARCHIVE
+            ? fixture.archive
+            : fixture.history;
+    std::vector<const LibraryFixture::HistoryEntry*> desired;
+    for (const auto& entry : entries) {
+      if ((!fixture.history_site.empty() &&
+           entry.site != fixture.history_site) ||
+          (fixture.history_start && entry.time_ms < fixture.history_start) ||
+          (fixture.history_end && entry.time_ms >= fixture.history_end) ||
+          (!fixture.history_search.empty() &&
+           entry.title.find(fixture.history_search) == std::string::npos &&
+           entry.url.find(fixture.history_search) == std::string::npos))
+        continue;
+      desired.push_back(&entry);
+    }
+    if (fixture.history_sort == KR_LIBRARY_HISTORY_SORT_SITE)
+      std::ranges::stable_sort(desired, {},
+                               [](const auto* entry) { return entry->site; });
+    const bool more =
+        fixture.history_limit && desired.size() > fixture.history_limit;
+    if (more)
+      desired.resize(fixture.history_limit);
+    for (const auto id : fixture.history_published) {
+      if (std::ranges::find(desired, id, [](const auto* entry) {
+            return entry->id;
+          }) == desired.end())
+        (void)ui_.remove_library_item(ui_.self, id);
+    }
+    fixture.history_published.clear();
+    KrLibraryItemId before = 0;
+    for (auto it = desired.rbegin(); it != desired.rend(); ++it) {
+      const auto& entry = **it;
       const auto id = kLibraryImageBase + 200 + entry.id;
       const auto pixels =
           Picture(32, 32, entry.color, entry.color | 0x00404040);
       const KrImage image{sizeof(KrImage), id, 32, 32, 32 * 4, pixels.data()};
       ui_.put_image(ui_.self, &image);
       const KrLibraryItem item{
-          sizeof(KrLibraryItem), entry.id,        section,           0,
-          View(entry.title),     View(entry.url), View(entry.group), id};
-      (void)ui_.upsert_library_item(ui_.self, &item, 0);
+          sizeof(KrLibraryItem),
+          entry.id,
+          section,
+          0,
+          View(entry.title),
+          View(entry.url),
+          View(fixture.history_sort == KR_LIBRARY_HISTORY_SORT_SITE
+                   ? entry.site
+                   : entry.group),
+          id,
+          entry.time_ms,
+          View(entry.site),
+          {},
+          {}};
+      (void)ui_.upsert_library_item(ui_.self, &item, before);
+      before = entry.id;
+      fixture.history_published.push_back(entry.id);
     }
+    if (fixture.history_generation &&
+        KR_HAS_SLOT(&ui_, KrShellUI, set_library_history_state) &&
+        ui_.set_library_history_state) {
+      const KrLibraryHistoryState state{
+          sizeof(state), fixture.history_generation,
+          more ? std::uint32_t{KR_LIBRARY_HISTORY_HAS_MORE} : 0u,
+          View(fixture.history_site)};
+      (void)ui_.set_library_history_state(ui_.self, &state);
+    }
+  } else if (section == KR_LIBRARY_BOOSTS) {
+    if (!fixture.boost_exists) {
+      (void)ui_.remove_library_item(ui_.self, kFixtureBoost);
+      return;
+    }
+    const KrImageId id = kLibraryImageBase + 900;
+    const auto pixels = Picture(32, 32, 0xFF2B3A67, 0xFF8EA6FF);
+    const KrImage image{sizeof(KrImage), id, 32, 32, 32 * 4, pixels.data()};
+    ui_.put_image(ui_.self, &image);
+    const KrLibraryItem item{
+        sizeof(item),
+        kFixtureBoost,
+        section,
+        fixture.boost_enabled ? std::uint32_t{KR_LIBRARY_ITEM_ENABLED} : 0u,
+        View("Blue accents"),
+        View("example.com"),
+        {},
+        id,
+        0,
+        {},
+        {},
+        {}};
+    (void)ui_.upsert_library_item(ui_.self, &item, 0);
   }
 }
 
@@ -402,19 +654,33 @@ bool MockBrowser::ShowLibraryMenu(std::uint32_t request,
     }
   } else if (target >= 100 && target < 100 + kMediaFiles.size()) {
     items = {Command(kOpenMedia, "Open")};
+  } else if (target == kFixtureBoost) {
+    items = {Command(kEditBoost, "Edit"), Command(kCopyBoost, "Copy"),
+             Command(kDeleteBoost, "Delete")};
   } else {
     items = {Command(kReopenPage, "Reopen Page"),
-             Command(kForgetPage, "Forget This Page")};
+             Command(kForgetPage, "Delete this entry")};
+    if (fixture.history_source == KR_LIBRARY_HISTORY_SOURCE_HISTORY) {
+      items.push_back(Command(kMoreFromSite, "More from this site"));
+      items.push_back(Command(kForgetSite, "Delete history from this site"));
+    }
   }
   Deliver(ui_, request, items);
   return true;
 }
 
 bool MockBrowser::RunLibraryCommand(std::int32_t command) {
-  if (command < kCommandBase || command > kOpenMedia)
+  if (command < kCommandBase || command > kDeleteBoost)
     return false;
   auto& fixture = *library_;
   const auto target = fixture.menu_target;
+  const auto confirm = [&](std::uint32_t section, std::uint32_t action) {
+    if (KR_HAS_SLOT(&ui_, KrShellUI, confirm_library_command) &&
+        ui_.confirm_library_command)
+      (void)ui_.confirm_library_command(ui_.self, section, target, action);
+    else
+      table_.library_command(this, section, target, action);
+  };
   switch (command) {
     case kCancelDownload:
       table_.download_command(this, target, KR_DOWNLOAD_CANCEL);
@@ -444,8 +710,23 @@ bool MockBrowser::RunLibraryCommand(std::int32_t command) {
       table_.library_command(this, KR_LIBRARY_HISTORY, target, KR_LIBRARY_OPEN);
       break;
     case kForgetPage:
+      confirm(KR_LIBRARY_HISTORY, KR_LIBRARY_REMOVE);
+      break;
+    case kForgetSite:
+      confirm(KR_LIBRARY_HISTORY, KR_LIBRARY_FORGET_SITE);
+      break;
+    case kMoreFromSite:
       table_.library_command(this, KR_LIBRARY_HISTORY, target,
-                             KR_LIBRARY_REMOVE);
+                             KR_LIBRARY_MORE_FROM_SITE);
+      break;
+    case kEditBoost:
+    case kCopyBoost:
+      table_.library_command(this, KR_LIBRARY_BOOSTS, target,
+                             command == kEditBoost ? KR_LIBRARY_EDIT_BOOST
+                                                   : KR_LIBRARY_COPY_BOOST);
+      break;
+    case kDeleteBoost:
+      confirm(KR_LIBRARY_BOOSTS, KR_LIBRARY_REMOVE);
       break;
     default:
       Log(KR_LOG_INFO, "Fixture: open library media");

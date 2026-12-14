@@ -5,6 +5,7 @@
 
 #include "krypton/ui/presentation/library.hpp"
 #include "krypton/ui/presentation/onboarding.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -42,7 +43,8 @@ void GrowOnHover(Holder& holder,
                  float duration_ms) {
   xaml::Vector3Transition transition;
   transition.Duration(std::chrono::duration_cast<foundation::TimeSpan>(
-      std::chrono::duration<float, std::milli>(duration_ms)));
+      std::chrono::duration<float, std::milli>(
+          context.motion.Duration(duration_ms))));
   element.ScaleTransition(transition);
   holder.sized = sized.SizeChanged(
       winrt::auto_revoke,
@@ -120,7 +122,7 @@ std::unique_ptr<OnboardingButton> MakeOnboardingButton(
   auto result = std::make_unique<OnboardingButton>();
   auto& button = result->control;
   const auto& t = Onboarding();
-  button.CornerRadius(UniformCorners(t.button_radius));
+  SetChromeCorners(button, UniformCorners(t.button_radius));
   button.Padding({OnboardingRem(t.button_padding_inline_rem),
                   OnboardingRem(t.button_padding_block_rem) / 2,
                   OnboardingRem(t.button_padding_inline_rem),
@@ -160,7 +162,7 @@ std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
   const float inline_padding =
       options.compact ? OnboardingRem(t.card_gap_rem) / 2
                       : OnboardingRem(t.option_padding_inline_rem) / 2;
-  choice.frame.CornerRadius(UniformCorners(t.option_radius));
+  SetChromeCorners(choice.frame, UniformCorners(t.option_radius));
   choice.frame.BorderThickness(UniformThickness(1));
   choice.frame.BorderBrush(style.border);
   choice.frame.Background(style.card);
@@ -189,7 +191,7 @@ std::unique_ptr<OnboardingChoice> MakeOnboardingChoice(
     choice.icon_tile = controls::Border();
     choice.icon_tile.Width(t.icon_size + 2 * OnboardingRem(t.card_gap_rem) / 2);
     choice.icon_tile.Height(choice.icon_tile.Width());
-    choice.icon_tile.CornerRadius(UniformCorners(t.icon_radius));
+    SetChromeCorners(choice.icon_tile, UniformCorners(t.icon_radius));
     choice.icon_tile.Background(style.tile);
     choice.icon = controls::Image();
     choice.icon.Width(t.icon_size);

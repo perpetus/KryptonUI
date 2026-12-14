@@ -41,6 +41,9 @@ struct AppearancePrefs {
   std::uint32_t window_material = KR_WINDOW_MATERIAL_SOLID;
   std::uint32_t browser_icon = KR_BROWSER_ICON_DEFAULT;
   std::string interface_font;
+  std::uint32_t corner_style = 0, row_height = 0, reduce_motion = 0;
+  std::uint32_t animation_speed = 0, interface_font_size = 0,
+                chrome_opacity = 0;
   std::array<std::uint32_t, 3> workspace_colors{};
   std::array<KrWorkspaceTheme, 3> workspace_themes{};
 };
@@ -52,6 +55,7 @@ struct MockOptions {
   bool multi_page = false;
   std::size_t split_panes = 0;
   bool glance = false;
+  bool containers = true;
 };
 
 // What the mock needs from the window that hosts it.
@@ -264,6 +268,20 @@ class MockBrowser {
     KrProfileId profile = 1;  // kCurrentProfile
   };
   static constexpr KrProfileId kCurrentProfile = 1;
+  struct MockContainer {
+    std::string id, name;
+    std::uint32_t icon;
+    KrColor color;
+  };
+  std::unordered_map<KrProfileId, std::vector<MockContainer>> containers_;
+  std::unordered_map<KrSpaceId, std::string> default_containers_;
+  std::unordered_map<KrTabId, std::pair<KrProfileId, std::string>>
+      tab_containers_;
+  std::uint64_t next_container_ = 1;
+  void InitContainers();
+  void PushContainers(KrProfileId profile);
+  void PushContainerTab(KrTabId tab) const;
+  void PushDefaultContainer(KrSpaceId space) const;
 
   // Seeding and pushes into the UI.
   void Seed();
@@ -323,7 +341,8 @@ class MockBrowser {
   // Browser behaviour behind the intents.
   void Activate(KrTabId id);
   void Close(KrTabId id);
-  [[nodiscard]] KrResult ExecuteFolderCommand(const KrFolderCommand& command);
+  [[nodiscard]] KrResult ExecuteFolderCommand(const KrFolderCommand& command,
+                                              bool rename_created = false);
   void PushFolders() const;
   struct MockFolder {
     KrFolderId id = 0;
@@ -352,6 +371,9 @@ class MockBrowser {
   [[nodiscard]] KrResult CreateSpace(const KrSpace& space,
                                      KrProfileId profile,
                                      std::string_view new_profile);
+  [[nodiscard]] KrResult BeginSpaceDraft(std::uint64_t request,
+                                         const KrSpace& seed);
+  [[nodiscard]] KrResult FinishSpaceDraft(KrSpaceId space, bool commit);
   [[nodiscard]] KrProfileId ResolveProfile(KrProfileId profile,
                                            std::string_view new_profile);
   void PushSpaceProfiles() const;
@@ -427,10 +449,10 @@ class MockBrowser {
   void CompleteSettings(std::uint64_t request, KrResult result) const;
   bool settings_visible_ = false;
   std::uint32_t settings_section_ = KR_SETTINGS_APPEARANCE,
-                settings_startup_ = 0;
+                settings_startup_ = 0, settings_archive_inactive_tabs_ = 0;
   std::uint64_t settings_revision_ = 0, settings_managed_ = 0;
   std::uint64_t settings_controls_ =
-      (UINT64_C(1) << (KR_SETTINGS_RELEASE_NOTES + 1)) - 1;
+      (UINT64_C(1) << (KR_SETTINGS_ARCHIVE_INACTIVE_TABS + 1)) - 1;
   std::uint64_t settings_actions_ = (UINT64_C(1) << 23) - 1;
   bool settings_ask_download_ = false, settings_show_release_notes_ = true;
   bool translation_installed_ = false, voice_installed_ = true;
@@ -484,6 +506,9 @@ class MockBrowser {
   KrSpaceId active_space_ = 0;
   bool quick_intro_dismissed_ = false;
   KrSpaceId next_workspace_id_ = 4;
+  KrSpaceId space_draft_ = 0;
+  KrSpaceId space_before_draft_ = 0;
+  bool space_draft_edited_ = false;
   std::vector<std::pair<KrProfileId, std::string>> profiles_{
       {kCurrentProfile, "Personal"},
       {2, "Work"}};

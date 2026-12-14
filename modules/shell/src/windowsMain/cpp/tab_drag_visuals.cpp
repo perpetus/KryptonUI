@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -110,7 +111,9 @@ void TabDragVisuals::Begin(const Row& row,
     row_content_.IsVisible(true);
     row_back_.Size(size);
     row_shape_.Size(size);
-    row_shape_.CornerRadius({row.radius, row.radius});
+    const auto radius = static_cast<float>(
+        ChromeRadius(host_.try_as<xaml::FrameworkElement>(), row.radius));
+    row_shape_.CornerRadius({radius, radius});
     row_fill_.Color(NativeColor(row.fill));
   }
   row_grab_ = row.grab;
@@ -126,7 +129,9 @@ void TabDragVisuals::Begin(const Row& row,
     tile_icon_.IsVisible(false);
   }
   tile_fill_.Color(NativeColor(tile.fill));
-  tile_shape_.CornerRadius({tile.radius, tile.radius});
+  const auto radius = static_cast<float>(
+      ChromeRadius(host_.try_as<xaml::FrameworkElement>(), tile.radius));
+  tile_shape_.CornerRadius({radius, radius});
   tile_grab_ = tile_grab;
   pointer_ = pointer;
   tile_shown_ = has_row;
@@ -184,7 +189,9 @@ void TabDragVisuals::ShowIndicator(Rect slot,
   const float end = (vertical ? slot.bottom() : slot.right()) -
                     kDrag.indicator_separation / 2;
   const float length = std::max(0.0f, end - start);
-  const float radius = std::min(kDrag.indicator_radius, thickness / 2);
+  const auto radius = static_cast<float>(
+      ChromeRadius(host_.try_as<xaml::FrameworkElement>(),
+                   std::min(kDrag.indicator_radius, thickness / 2)));
   line_.CornerRadius({radius, radius});
   if (vertical) {
     line_.Offset({at - thickness / 2, start});
@@ -213,7 +220,8 @@ void TabDragVisuals::HideIndicator() {
 
 void TabDragVisuals::ShowSplitOutline(Rect bounds, Color color) {
   const auto inset = kDrag.indicator_thickness / 2;
-  const auto radius = kTokens.radius.tab;
+  const auto radius = static_cast<float>(
+      ChromeRadius(host_.try_as<xaml::FrameworkElement>(), kTokens.radius.tab));
   split_ink_.Color(NativeColor(color));
   split_shape_.CornerRadius({radius, radius});
   split_shape_.Offset({inset, inset});

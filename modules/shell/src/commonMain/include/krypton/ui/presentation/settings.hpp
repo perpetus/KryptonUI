@@ -32,7 +32,9 @@ enum class SettingsEntryKind {
   kLayout,
   kWorkspaces,
   kPermissions,
-  kWorkspaceSwipe
+  kWorkspaceSwipe,
+  kContainers,
+  kArchiveInactiveTabs
 };
 struct SettingsEntry {
   SettingsSection section;
@@ -85,6 +87,9 @@ SettingsLayoutOptions() noexcept;
 [[nodiscard]] bool LayoutOptionAvailable(const LayoutPrefs& prefs,
                                          LayoutOption option) noexcept;
 [[nodiscard]] Result<AppearancePrefs> EditAppearance(
+    AppearancePrefs prefs,
+    AppearanceEdit edit) noexcept;
+[[nodiscard]] Result<AppearancePrefs> EditAppearanceControls(
     AppearancePrefs prefs,
     AppearanceEdit edit) noexcept;
 [[nodiscard]] std::size_t SettingsCardColumns(float available,

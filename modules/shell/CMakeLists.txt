@@ -15,7 +15,88 @@ add_custom_command(
           "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
   COMMENT "Generating design tokens"
   VERBATIM)
-add_custom_target(kr_design_tokens DEPENDS "${KR_TOKENS_HEADER}")
+set(KR_MENU_DENSITY_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/context-menu.json")
+set(KR_MENU_DENSITY_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/tokens/context_menu.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_MENU_DENSITY_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_MENU_DENSITY_TOKENS}" "${KR_MENU_DENSITY_HEADER}"
+          --name MenuDensityTokens
+  DEPENDS "${KR_MENU_DENSITY_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating context menu density tokens"
+  VERBATIM)
+set(KR_SPACE_CREATION_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/space-creation.json")
+set(KR_SPACE_CREATION_HEADER
+  "${KR_GENERATED_INCLUDE}/krypton/ui/design/space_creation.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_SPACE_CREATION_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_SPACE_CREATION_TOKENS}" "${KR_SPACE_CREATION_HEADER}"
+          --name SpaceCreationTokens
+  DEPENDS "${KR_SPACE_CREATION_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating Space creation tokens"
+  VERBATIM)
+set(KR_CONTAINERS_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/containers.json")
+set(KR_CONTAINERS_HEADER
+  "${KR_GENERATED_INCLUDE}/krypton/ui/design/containers.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_CONTAINERS_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_CONTAINERS_TOKENS}" "${KR_CONTAINERS_HEADER}"
+          --name ContainerTokens
+  DEPENDS "${KR_CONTAINERS_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating container tokens"
+  VERBATIM)
+set(KR_LIBRARY_HISTORY_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/library-history.json")
+set(KR_LIBRARY_HISTORY_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/library_history.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_LIBRARY_HISTORY_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_LIBRARY_HISTORY_TOKENS}" "${KR_LIBRARY_HISTORY_HEADER}"
+          --name LibraryHistoryTokens
+  DEPENDS "${KR_LIBRARY_HISTORY_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating Library history tokens"
+  VERBATIM)
+set(KR_LIBRARY_SPACES_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/library-spaces.json")
+set(KR_LIBRARY_SPACES_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/library_spaces.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_LIBRARY_SPACES_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_LIBRARY_SPACES_TOKENS}" "${KR_LIBRARY_SPACES_HEADER}"
+          --name LibrarySpacesTokens
+  DEPENDS "${KR_LIBRARY_SPACES_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating Library Spaces tokens"
+  VERBATIM)
+set(KR_APPEARANCE_CONTROLS_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/appearance-controls.json")
+set(KR_APPEARANCE_CONTROLS_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/appearance_controls.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_APPEARANCE_CONTROLS_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_APPEARANCE_CONTROLS_TOKENS}" "${KR_APPEARANCE_CONTROLS_HEADER}"
+          --name AppearanceControlsTokens
+  DEPENDS "${KR_APPEARANCE_CONTROLS_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating appearance control tokens"
+  VERBATIM)
+set(KR_WORKSPACE_PICKER_TOKENS "${PROJECT_SOURCE_DIR}/design/tokens/workspace-picker.json")
+set(KR_WORKSPACE_PICKER_HEADER
+    "${KR_GENERATED_INCLUDE}/krypton/ui/design/workspace_picker.generated.hpp")
+add_custom_command(
+  OUTPUT "${KR_WORKSPACE_PICKER_HEADER}"
+  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+          "${KR_WORKSPACE_PICKER_TOKENS}" "${KR_WORKSPACE_PICKER_HEADER}"
+          --name WorkspacePickerTokens
+  DEPENDS "${KR_WORKSPACE_PICKER_TOKENS}" "${PROJECT_SOURCE_DIR}/tools/gen_tokens.py"
+  COMMENT "Generating workspace picker tokens"
+  VERBATIM)
+add_custom_target(kr_design_tokens
+  DEPENDS "${KR_TOKENS_HEADER}" "${KR_MENU_DENSITY_HEADER}"
+          "${KR_SPACE_CREATION_HEADER}" "${KR_CONTAINERS_HEADER}"
+          "${KR_LIBRARY_HISTORY_HEADER}" "${KR_LIBRARY_SPACES_HEADER}"
+          "${KR_APPEARANCE_CONTROLS_HEADER}" "${KR_WORKSPACE_PICKER_HEADER}")
 
 set(KR_ICONS_HEADER "${KR_GENERATED_INCLUDE}/krypton/ui/design/icons.generated.hpp")
 add_custom_command(

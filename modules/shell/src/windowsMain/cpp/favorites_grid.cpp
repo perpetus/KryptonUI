@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "native_motion.hpp"
 
 namespace kr::win {
@@ -39,7 +40,7 @@ EssentialAudioBadge::EssentialAudioBadge(
   button.HorizontalContentAlignment(xaml::HorizontalAlignment::Center);
   button.VerticalContentAlignment(xaml::VerticalAlignment::Center);
   button.Padding(UniformThickness(0));
-  button.CornerRadius(UniformCorners(tokens.size / 2));
+  SetChromeCorners(button, UniformCorners(tokens.size / 2));
   button.AllowFocusOnInteraction(false);
   button.Visibility(xaml::Visibility::Collapsed);
   // The badge is the line glyph alone, with no backing or ring in any state.
@@ -281,9 +282,12 @@ bool FavoritesGrid::Render(const ShellViewModel& vm) {
     }
     if (inserted || resize) {
       tile.button->control.Height(row_height_);
-      tile.button->control.CornerRadius(UniformCorners(
-          narrow ? kTokens.radius.tab : kTokens.radius.favorite));
+      SetChromeCorners(tile.button->control,
+                       UniformCorners(narrow ? kTokens.radius.tab
+                                             : kTokens.radius.favorite));
     }
+    if (inserted || resize || vm.changed.Has(Dirty::kTheme))
+      UpdateContainerMarker(tab.id);
     if (inserted || reflow || tile.index != index) {
       Grid::SetRow(tile.cell, static_cast<int>(index / columns));
       Grid::SetColumn(tile.cell, static_cast<int>(index % columns));
@@ -515,7 +519,8 @@ void FavoritesGrid::AnimateReflow(Tile& tile, Point offset) {
     reflow_.InsertExpressionKeyFrame(0, L"from");
     reflow_.InsertKeyFrame(
         1, {}, Bezier(compositor, kTokens.essentials_grid.reflow_easing));
-    reflow_.Duration(Ms(kTokens.essentials_grid.reflow_ms));
+    reflow_.Duration(
+        Ms(context_.motion.Duration(kTokens.essentials_grid.reflow_ms)));
   }
   reflow_.SetVector3Parameter(L"from", {offset.x, offset.y, 0});
   visual.StartAnimation(L"Translation", reflow_);
@@ -545,7 +550,7 @@ void FavoritesGrid::Shift(Tile& tile, float2 offset, bool animate) {
     shift_.InsertExpressionKeyFrame(0, L"this.StartingValue");
     shift_.InsertExpressionKeyFrame(
         1, L"to", Bezier(compositor, kTokens.tab_drag.shift_easing));
-    shift_.Duration(Ms(kTokens.tab_drag.shift_ms));
+    shift_.Duration(Ms(context_.motion.Duration(kTokens.tab_drag.shift_ms)));
   }
   // Starting an animation copies it, so one serves every tile.
   shift_.SetVector3Parameter(L"to", to);

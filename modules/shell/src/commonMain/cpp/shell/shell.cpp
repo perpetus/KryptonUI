@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "container_interaction.hpp"
 #include "krypton/ui/core/env.hpp"
 #include "krypton/ui/core/log.hpp"
 #include "krypton/ui/layout/horizontal_layout.hpp"
@@ -54,6 +55,7 @@ Shell::Shell(PassKey, const KrBrowser& browser)
   if (browser_.can_log())
     SetLogSink(&Shell::LogToHost, this);
   store_.EditAgent().supported = browser_.SupportsAgentPanel();
+  store_.EditLibrary().capabilities = browser_.LibrarySupport();
 }
 
 Shell::~Shell() {
@@ -90,6 +92,7 @@ Shell::~Shell() {
   while (!menu_anchors_.empty())
     DismissMenu(menu_anchors_.begin()->first);
   OnThemeEditorDismissed();
+  OnWorkspaceEditorDismissed();
   if (const auto request = store_.ui().tab_preview.request_id; request != 0) {
     store_.EndTabPreview();
     browser_.CancelTabPreview(request);
@@ -120,6 +123,9 @@ void Shell::SetWindowState(const WindowState& state) {
       !store_.window().flags.Has(WindowFlag::kActive))
     browser_.RefreshDownloads();
   store_.SetWindow(state);
+  if (entering_fullscreen &&
+      (store_.ui().workspace_editor.sidebar_creation || pending_space_draft_))
+    OnWorkspaceEditorDismissed();
   if (entering_fullscreen && store_.ui().command_bar.automatic_focus)
     CloseAddress();
   if (entering_fullscreen || !state.flags.Has(WindowFlag::kActive))
@@ -137,6 +143,8 @@ void Shell::SetLayoutPrefs(const LayoutPrefs& prefs) {
   if (TabLayoutOf(store_.layout_prefs().flags) != TabLayoutOf(prefs.flags))
     OnTabPreviewDismissed(store_.ui().tab_preview.request_id);
   if (store_.SetLayoutPrefs(prefs)) {
+    if (store_.ui().workspace_editor.sidebar_creation || pending_space_draft_)
+      OnWorkspaceEditorDismissed();
     ++sidebar_hover_serial_;
     ++toolbar_hover_serial_;
   }
@@ -174,18 +182,22 @@ void Shell::DropImage(ImageId id) {
 }
 
 void Shell::SetSpaces(std::vector<Space> spaces, SpaceId active) {
-  if (active != store_.active_space())
+  const bool switched = active != store_.active_space();
+  if (switched)
     OnTabSwitcherDismissed();
   store_.SetSpaces(std::move(spaces), active);
+  ReconcileContainerCreateFollowUp();
   const auto& editor = store_.ui().workspace_editor;
-  if (editor.open && editor.value.id && !store_.FindSpace(editor.value.id))
-    store_.CloseWorkspaceEditor();
+  if ((switched && editor.sidebar_creation) ||
+      (editor.open && editor.value.id && !store_.FindSpace(editor.value.id)))
+    OnWorkspaceEditorDismissed();
   ScheduleRender();
 }
 
 void Shell::SetSpaceProfiles(std::vector<ProfileChoice> choices,
                              std::vector<SpaceProfile> spaces) {
   store_.SetSpaceProfiles(std::move(choices), std::move(spaces));
+  ReconcileContainerCreateFollowUp();
   ScheduleRender();
 }
 
@@ -193,6 +205,7 @@ void Shell::SetPresented(bool presented) {
   if (!presented)
     StopDictation();
   if (!presented) {
+    CancelContainerCreateFollowUp();
     // Transient UI belongs to the visible profile; never leave it open behind
     // another profile's shell.
     OnTabSwitcherDismissed();
@@ -202,8 +215,8 @@ void Shell::SetPresented(bool presented) {
       DismissMenu(menu_anchors_.begin()->first);
     DismissBoostEditor();
     OnThemeEditorDismissed();
-    if (store_.ui().workspace_editor.open)
-      store_.CloseWorkspaceEditor();
+    if (store_.ui().workspace_editor.open || pending_space_draft_)
+      OnWorkspaceEditorDismissed();
     if (store_.ui().settings.open)
       OnSettingsDismissed();
     if (store_.library().open)
@@ -224,6 +237,13 @@ void Shell::InsertTab(std::size_t index, Tab tab) {
 
 void Shell::UpdateTab(Tab tab) {
   const auto id = tab.id;
+  if (containers_) {
+    const auto* previous = store_.FindTab(id);
+    if (previous && previous->space != tab.space) {
+      containers_->InvalidateTab(id);
+      store_.InvalidateContainers();
+    }
+  }
   const bool was_agent_page = IsAgentPage(id);
   if (store_.ui().tab_switcher.open) {
     const auto* previous = store_.FindTab(tab.id);
@@ -245,6 +265,8 @@ void Shell::MoveTab(TabId id, std::size_t to_index) {
 }
 
 void Shell::RemoveTab(TabId id) {
+  if (containers_)
+    containers_->ForgetTab(id);
   gesture_tab_renames_.erase(id);
   menu_tab_renames_.erase(id);
   // A removal changes both ordering and capture identity. Close rather than
@@ -336,7 +358,8 @@ void Shell::ShowMenu(std::uint32_t request_id, MenuTree menu) {
 }
 
 void Shell::FocusAddress(bool select_all) {
-  if (OnboardingActive())
+  if (OnboardingActive() || store_.ui().workspace_editor.sidebar_creation ||
+      pending_space_draft_)
     return;
   const auto* quick = store_.quick_window_info();
   const bool address_only = quick && quick->address_only &&
@@ -442,14 +465,15 @@ void Shell::OnTabMuteToggled(TabId tab) {
 void Shell::OnTabDropped(TabId tab,
                          TabId previous,
                          TabId next,
-                         TabDropSection section) {
+                         TabDropSection section,
+                         SpaceId displayed_space) {
   // The view keeps showing the old order until the host answers. Reconcile
   // even when the host ignores or clamps the request; host updates coalesce
   // with this render.
   store_.InvalidateTabs();
   ScheduleRender();
   const auto* source = store_.FindTab(tab);
-  if (!source)
+  if (!source || (displayed_space && source->space != displayed_space))
     return;
   // Essentials hold no folder; the host takes a promoted tab out of its own.
   const auto* neighbor = store_.FindTab(next ? next : previous);
@@ -464,7 +488,8 @@ void Shell::OnTabDropped(TabId tab,
   // The sidebar shows the active space, so a dropped tab joins it. Essentials
   // appear in every space; moving one must not switch to the space it came
   // from.
-  const auto space = section != TabDropSection::kKeep && store_.active_space()
+  const auto space = displayed_space ? displayed_space
+                     : section != TabDropSection::kKeep && store_.active_space()
                          ? store_.active_space()
                          : source->space;
   const bool refold = source->folder != destination &&
@@ -495,6 +520,8 @@ void Shell::OnTabDropped(TabId tab,
 }
 
 void Shell::OnNewTab() {
+  if (store_.ui().workspace_editor.sidebar_creation)
+    return;
   DismissBoostEditor();
   OnWorkspaceEditorDismissed();
   OnThemeEditorDismissed();
@@ -535,6 +562,9 @@ bool Shell::UrlDragChanged(Point point, bool active) {
 }
 
 void Shell::OnSpaceSelected(SpaceId space) {
+  CancelContainerCreateFollowUp();
+  if (space != store_.active_space())
+    CancelPendingSpaceDraft();
   browser_.SwitchSpace(space);
 }
 
@@ -588,6 +618,10 @@ void Shell::OnActionInvoked(ActionId action, Rect anchor) {
 }
 
 void Shell::OnMenuRequested(MenuKind kind, std::uint64_t target, Rect anchor) {
+  if (store_.ui().workspace_editor.sidebar_creation &&
+      (kind == MenuKind::kCreate || kind == MenuKind::kWorkspaces ||
+       kind == MenuKind::kSidebar || kind == MenuKind::kSpace))
+    return;
   const bool full_context_menu = view_->FullContextMenuRequested();
   if (kind == MenuKind::kTab) {
     if (const auto* group = store_.SplitForTab(TabId{target}))
@@ -617,6 +651,14 @@ void Shell::OnMenuRequested(MenuKind kind, std::uint64_t target, Rect anchor) {
                             : TabId{};
   menu_anchors_[request_id] = {anchor, kind, target, full_context_menu,
                                page_tab};
+  if (kind == MenuKind::kNewTabContainers) {
+    if (ShowContainerTabMenu(request_id, anchor))
+      return;
+    kind = MenuKind::kSidebar;
+    target = std::to_underlying(SidebarZone::kTabs);
+    menu_anchors_[request_id].kind = kind;
+    menu_anchors_[request_id].target = target;
+  }
   browser_.RequestMenu(request_id, kind, target, anchor);
 }
 
@@ -624,6 +666,10 @@ void Shell::OnMenuCommand(std::uint32_t request_id, std::int32_t command_id) {
   const auto menu = menu_anchors_.find(request_id);
   if (menu == menu_anchors_.end())
     return;
+  if (menu->second.kind == MenuKind::kNewTabContainers) {
+    ContainerMenuCommand(request_id, command_id);
+    return;
+  }
   if (menu->second.kind == MenuKind::kTab)
     menu_tab_renames_.insert_or_assign(TabId{menu->second.target},
                                        tab_rename_interaction_);
@@ -648,18 +694,30 @@ void Shell::OnPageMenuNavigation(std::uint32_t request_id, NavCommand command) {
 void Shell::DismissMenu(std::uint32_t request) {
   if (EnvFlag("KR_UI_MENU_TRACE"))
     Log(LogLevel::kWarning, "menu trace: host dismiss {}", request);
-  if (!menu_anchors_.contains(request))
+  const auto item = menu_anchors_.find(request);
+  if (item == menu_anchors_.end())
     return;
+  const bool local = item->second.kind == MenuKind::kNewTabContainers;
   // Retire the request before native close events can reenter.
   menu_anchors_.erase(request);
   view_->DismissMenu(request);
-  browser_.MenuClosed(request);
+  if (local)
+    CloseContainerTabMenu(request, false);
+  else
+    browser_.MenuClosed(request);
 }
 
 void Shell::OnMenuClosed(std::uint32_t request_id) {
   if (EnvFlag("KR_UI_MENU_TRACE"))
     Log(LogLevel::kWarning, "menu trace: native close {}", request_id);
-  if (menu_anchors_.erase(request_id) != 0)
+  const auto item = menu_anchors_.find(request_id);
+  if (item == menu_anchors_.end())
+    return;
+  const bool local = item->second.kind == MenuKind::kNewTabContainers;
+  menu_anchors_.erase(item);
+  if (local)
+    CloseContainerTabMenu(request_id, true);
+  else
     browser_.MenuClosed(request_id);
 }
 
@@ -794,7 +852,8 @@ void Shell::OnCommandBarDismissed() {
 }
 
 void Shell::OnSidebarRevealChanged(bool revealed) {
-  if (store_.ui().sidebar_visibility)
+  if (store_.ui().sidebar_visibility ||
+      store_.ui().workspace_editor.sidebar_creation)
     return;
   const auto serial = ++sidebar_hover_serial_;
   if (revealed) {
@@ -816,6 +875,8 @@ void Shell::OnSidebarRevealChanged(bool revealed) {
 }
 
 Result<void> Shell::ToggleSidebar() {
+  if (store_.ui().workspace_editor.sidebar_creation)
+    return Fail(ErrorCode::kUnsupported, "Space creation owns the sidebar");
   const auto& window = store_.window();
   if (TabLayoutOf(store_.layout_prefs().flags) != TabLayout::kVertical ||
       window.flags.HasAny(WindowFlag::kQuick | WindowFlag::kFullscreen |
@@ -865,6 +926,8 @@ void Shell::OnToolbarRevealChanged(bool revealed) {
 // Layout preferences and the active space belong to the host: these ask for a
 // change, and the host pushes the result back.
 void Shell::OnSidebarToggled(SidebarToggle toggle) {
+  if (store_.ui().workspace_editor.sidebar_creation)
+    return;
   LayoutPrefs prefs = store_.layout_prefs();
   // The docked toolbar is the way back when the window-local shortcut hid
   // the sidebar. Restore that sidebar before changing Compact mode.
@@ -885,6 +948,8 @@ void Shell::OnSidebarToggled(SidebarToggle toggle) {
 }
 
 void Shell::OnSidebarResized(float width) {
+  if (store_.ui().workspace_editor.sidebar_creation)
+    return;
   LayoutPrefs prefs = store_.layout_prefs();
   const float current = prefs.sidebar_width > 0
                             ? prefs.sidebar_width
@@ -900,6 +965,7 @@ void Shell::OnSidebarResized(float width) {
 }
 
 void Shell::OnNextSpaceRequested() {
+  CancelContainerCreateFollowUp();
   const std::span<const Space> spaces = store_.spaces();
   if (spaces.size() < 2)
     return;
@@ -1062,7 +1128,10 @@ ShellLayout Shell::CurrentLayout() const {
       design::kTokens, store_.ui().native_titlebar, tab_count,
       !store_.appearance_prefs().flags.Has(AppearanceFlag::kHideShadows),
       store_.quick_window_info() && store_.quick_window_info()->address_only,
-      store_.ui().sidebar_visibility);
+      store_.ui().sidebar_visibility,
+      store_.ui().workspace_editor.sidebar_creation.has_value());
+  layout.card_radius = ResolveRadius(
+      layout.card_radius, store_.appearance_prefs().customization.corners);
   // The chat tab uses the page area for the native panel and transcript.
   if (!layout.quick && agent.supported && agent.panel.open &&
       !store_.window().flags.Has(WindowFlag::kTabFullscreen)) {
@@ -1149,6 +1218,7 @@ void Shell::ReportAgentSurface(const ShellLayout& layout) {
 
 void Shell::RenderNow() {
   const auto started = std::chrono::steady_clock::now();
+  PublishLibraryHistory();
   Flags<Dirty> changed = store_.TakeDirty();
   if (last_layout_ && changed == Flags<Dirty>{Dirty::kPageColor}) {
     view_->Render(presenter_.Present(store_, *last_layout_, changed));
@@ -1173,7 +1243,7 @@ void Shell::RenderNow() {
 
   const auto& vm =
       presenter_.Present(store_, layout, changed, browser_.CanSnapLayouts(),
-                         browser_.CanFolders());
+                         browser_.CanFolders(), containers_.get());
   rendered_request_ = store_.ui().command_bar.request_id;
   rendered_generation_ = store_.ui().command_bar.generation;
   rendered_suggestion_count_ = vm.command_bar.suggestions.size();
@@ -1227,6 +1297,8 @@ void Shell::RenderNow() {
   if (backdrop_changed)
     browser_.SetWindowBackdrop(vm.theme);
   view_->Render(vm);
+  if (containers_ && changed.Has(Dirty::kContainers))
+    containers_->ClearChanges();
   store_.images().ClearDropped();
   stats_.Record(std::chrono::steady_clock::now() - started);
 }

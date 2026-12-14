@@ -24,7 +24,10 @@
 #include "icon_view.hpp"
 #include "krypton/ui/design/provider_icons.generated.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "menu_item_style.hpp"
 #include "menu_material.hpp"
+#include "native_appearance.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 namespace {
@@ -157,7 +160,7 @@ controls::Button QuietButton(const Brushes& brushes) {
   button.BorderThickness(UniformThickness(0));
   button.MinWidth(0);
   button.MinHeight(0);
-  button.CornerRadius(UniformCorners(kTokens.radius.button));
+  SetChromeCorners(button, UniformCorners(kTokens.radius.button));
   return button;
 }
 }  // namespace
@@ -294,7 +297,7 @@ controls::Button AgentPanel::TextButton(bool accent) const {
   if (accent && accent_)
     button.Style(accent_);
   button.MinHeight(kAgent.button_size);
-  button.CornerRadius(UniformCorners(kAgent.inner_radius));
+  SetChromeCorners(button, UniformCorners(kAgent.inner_radius));
   return button;
 }
 
@@ -549,7 +552,7 @@ void AgentPanel::BuildFooter() {
   consent.Children().Append(buttons);
   consent_ = controls::Border();
   consent_.Padding(UniformThickness(kAgent.padding));
-  consent_.CornerRadius(UniformCorners(kAgent.inner_radius));
+  SetChromeCorners(consent_, UniformCorners(kAgent.inner_radius));
   consent_.BorderThickness(UniformThickness(kAgent.border_width));
   consent_.Child(consent);
   footer_.Children().Append(consent_);
@@ -629,7 +632,8 @@ void AgentPanel::BuildComposer() {
   prompt_.MaxHeight(kAgent.composer_max_height);
   prompt_.MaxLength(static_cast<std::int32_t>(kAgentMaxPromptChars));
   BindInterfaceFont(prompt_);
-  prompt_.FontSize(kTokens.type.size * kTokens.overlay.input_font_scale);
+  SetChromeFontSize(prompt_,
+                    kTokens.type.size * kTokens.overlay.input_font_scale);
   prompt_.Padding({kAgent.composer_padding / 2, kAgent.composer_padding / 2,
                    kAgent.composer_padding / 2, 0});
   prompt_.Foreground(brushes.search_input);
@@ -745,7 +749,7 @@ void AgentPanel::BuildComposer() {
     button->control.Width(kAgent.button_size);
     button->control.Height(kAgent.button_size);
     button->control.Margin(UniformThickness(0));
-    button->control.CornerRadius(UniformCorners(kAgent.button_size / 2));
+    SetChromeCorners(button->control, UniformCorners(kAgent.button_size / 2));
   }
   // A round accent send button; the style supplies its foreground.
   if (accent_) {
@@ -774,7 +778,7 @@ void AgentPanel::BuildComposer() {
   shimmer_.Attach(shimmer_host_);
 
   composer_ = controls::Border();
-  composer_.CornerRadius(UniformCorners(kTokens.radius.overlay));
+  SetChromeCorners(composer_, UniformCorners(kTokens.radius.overlay));
   composer_.BorderThickness(UniformThickness(kTokens.overlay.border_width));
   composer_.Background(brushes.search_background);
   composer_.BorderBrush(brushes.search_border);
@@ -835,6 +839,7 @@ void AgentPanel::PopulateContextTabMenu() {
     add(id, winrt::to_hstring(title), true);
   if (items.Size() == 0)
     add({}, context_tab_empty_, false);
+  SetNativeMenuDensity(context_tab_menu_, context_.menu_density);
 }
 
 void AgentPanel::BuildPicker() {
@@ -896,7 +901,7 @@ void AgentPanel::BuildPicker() {
   picker_search_.BorderThickness(UniformThickness(0));
   picker_search_.Background(brushes.transparent);
   picker_search_.Padding({2, 6, 2, 6});
-  picker_search_.FontSize(kTokens.type.size_large);
+  SetChromeFontSize(picker_search_, kTokens.type.size_large);
   for (const auto key :
        {L"TextControlBackground", L"TextControlBackgroundPointerOver",
         L"TextControlBackgroundFocused", L"TextControlBorderBrush",
@@ -943,7 +948,7 @@ void AgentPanel::BuildPicker() {
   reasoning_levels_.Spacing(2);
   controls::Border levels;
   levels.Padding(UniformThickness(2));
-  levels.CornerRadius(UniformCorners(kAgent.inner_radius));
+  SetChromeCorners(levels, UniformCorners(kAgent.inner_radius));
   levels.Background(brushes.hover);
   levels.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   levels.Child(reasoning_levels_);
@@ -969,7 +974,7 @@ void AgentPanel::BuildPicker() {
   segments.Spacing(2);
   controls::Border track;
   track.Padding(UniformThickness(2));
-  track.CornerRadius(UniformCorners(kAgent.inner_radius));
+  SetChromeCorners(track, UniformCorners(kAgent.inner_radius));
   track.Background(brushes.hover);
   track.HorizontalAlignment(xaml::HorizontalAlignment::Left);
   track.Child(segments);
@@ -983,7 +988,7 @@ void AgentPanel::BuildPicker() {
     toggle.MinHeight(0);
     toggle.Padding(UniformThickness(0));
     toggle.BorderThickness(UniformThickness(0));
-    toggle.CornerRadius(UniformCorners(kAgent.inner_radius - 2));
+    SetChromeCorners(toggle, UniformCorners(kAgent.inner_radius - 2));
     segments.Children().Append(toggle);
     permission_clicks_[index] =
         toggle.Click(winrt::auto_revoke, [this, index](auto&&, auto&&) {
@@ -1419,7 +1424,7 @@ void AgentPanel::ReconcileSessions(const AgentState& state, UiTextView text) {
       row.open.HorizontalContentAlignment(xaml::HorizontalAlignment::Left);
       row.open.Background(context_.brushes.transparent);
       row.open.BorderThickness(UniformThickness(0));
-      row.open.CornerRadius(UniformCorners(kAgent.inner_radius));
+      SetChromeCorners(row.open, UniformCorners(kAgent.inner_radius));
       auto labels = StackPanel();
       row.title = Text(kAgent.body_size, false);
       row.detail = Text(kAgent.detail_size, false);
@@ -1544,6 +1549,14 @@ void AgentPanel::RenderHistory(const AgentVm& vm, UiTextView text) {
       row.removed = row.remove.Click(
           winrt::auto_revoke, [this, id, owner](auto&&, auto&&) {
             ConfirmDelete(1, id, owner->title.Text(), owner->button);
+          });
+      row.menu_opening = row.menu.Opening(
+          winrt::auto_revoke,
+          [this, owner, weak = std::weak_ptr{lifetime_}](auto&&, auto&&) {
+            if (weak.expired() || owner->menu_density == context_.menu_density)
+              return;
+            SetNativeMenuDensity(owner->menu, context_.menu_density);
+            owner->menu_density = context_.menu_density;
           });
       row.button.ContextFlyout(row.menu);
     }
@@ -1772,7 +1785,7 @@ void AgentPanel::RenderPickerReasoning() {
     auto& row = reasoning_rows_.emplace_back();
     row.button = QuietButton(brushes);
     row.button.Padding({10, 4, 10, 4});
-    row.button.CornerRadius(UniformCorners(kAgent.inner_radius - 2));
+    SetChromeCorners(row.button, UniformCorners(kAgent.inner_radius - 2));
     const auto name =
         winrt::to_hstring(level.name.empty() ? level.id : level.name);
     auto label = Label(name, kAgent.detail_size);
@@ -1838,7 +1851,7 @@ void AgentPanel::ShowPicker(const xaml::FrameworkElement& anchor) {
     controls::Primitives::FlyoutShowOptions options;
     options.Placement(
         controls::Primitives::FlyoutPlacementMode::TopEdgeAlignedLeft);
-    picker_.ShowAt(anchor, options);
+    ShowChromeFlyout(picker_, anchor, options);
   } catch (...) {
     platform::WriteDefaultLog(LogLevel::kWarning,
                               "Could not open the agent model picker");
@@ -1930,7 +1943,7 @@ void AgentPanel::RenderPickerProviders() {
     controls::Border bar;
     bar.Width(3);
     bar.Height(kAgent.icon_size + 2);
-    bar.CornerRadius(UniformCorners(1.5));
+    SetChromeCorners(bar, UniformCorners(1.5));
     bar.Background(selection_);
     bar.HorizontalAlignment(xaml::HorizontalAlignment::Right);
     bar.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -2147,7 +2160,7 @@ void AgentPanel::ReconcileRequests(const AgentState& state, UiTextView text) {
         card.body.Children().Append(element);
       card.card = controls::Border();
       card.card.Padding(UniformThickness(kAgent.padding));
-      card.card.CornerRadius(UniformCorners(kAgent.inner_radius));
+      SetChromeCorners(card.card, UniformCorners(kAgent.inner_radius));
       card.card.BorderThickness(UniformThickness(kAgent.border_width));
       card.card.Child(card.body);
       struct Choice {
@@ -2384,8 +2397,8 @@ void AgentPanel::Place(Island& island,
   island.hide.BeforeShow();
   island.client = client;
   if (island.frame.CornerRadius() != corners) {
-    island.frame.CornerRadius(corners);
-    island.backdrop.CornerRadius(corners);
+    SetChromeCorners(island.frame, corners);
+    SetChromeCorners(island.backdrop, corners);
   }
   if (island.frame.BorderThickness() != border)
     island.frame.BorderThickness(border);
@@ -2473,8 +2486,8 @@ void AgentPanel::PlaceSurface() {
   }
   const auto corners = UniformCorners(radius_);
   if (surface_.frame.CornerRadius() != corners) {
-    surface_.frame.CornerRadius(corners);
-    surface_.backdrop.CornerRadius(corners);
+    SetChromeCorners(surface_.frame, corners);
+    SetChromeCorners(surface_.backdrop, corners);
   }
   const auto edge = UniformThickness(kAgent.border_width);
   if (surface_.frame.BorderThickness() != edge)
@@ -2596,7 +2609,7 @@ void AgentPanel::ConfirmDelete(std::size_t list,
   confirm_session_ = id;
   confirm.text.Text(title);
   try {
-    confirm.flyout.ShowAt(anchor);
+    ShowChromeFlyout(confirm.flyout, anchor);
   } catch (...) {
     platform::WriteDefaultLog(LogLevel::kWarning,
                               "Could not confirm deleting an agent session");

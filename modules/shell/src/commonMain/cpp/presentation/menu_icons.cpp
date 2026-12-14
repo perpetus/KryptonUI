@@ -138,8 +138,15 @@ constexpr MenuIconEntry kHostIcons[] = {
     {MenuKind::kApp,
      57336,
      {Role::kPerson},
-     "kProfileMenuItem"},                      // kProfileMenuPlaceholder
-    {MenuKind::kApp, 34031, {Role::kExit}},    // IDC_EXIT
+     "kProfileMenuItem"},                         // kProfileMenuPlaceholder
+    {MenuKind::kPage, 56353, {Role::kArchive}},   // kOpenInContainer
+    {MenuKind::kPage, 56354, {Role::kTab}},       // kOpenWithoutContainer
+    {MenuKind::kPage, 56454, {Role::kSettings}},  // kManageContainers
+    {MenuKind::kPage, 56458, {Role::kAdd}},       // kNewTemporaryContainer
+    {MenuKind::kApp, 34031, {Role::kExit}},       // IDC_EXIT
+    {MenuKind::kApp,
+     0x4b520008,
+     {Role::kWindowArrowUp}},                  // kShortcutQuickWindow
     {MenuKind::kApp, 57342, {Role::kZoomIn}},  // kZoomMenuPlaceholder
     {MenuKind::kApp, 57343, {Role::kEdit}},    // kEditMenuPlaceholder
     {MenuKind::kDownload,
@@ -229,7 +236,11 @@ constexpr MenuIconEntry kHostIcons[] = {
     {MenuKind::kTab,
      36,
      {Role::kPin}},  // TabStripModel::CommandUseCurrentUrlAsPinnedUrl
-    {MenuKind::kTab, 0x6d620000, {Role::kImage}},        // kChangeTabIcon
+    {MenuKind::kTab, 56353, {Role::kArchive}},     // kOpenInContainer
+    {MenuKind::kTab, 56354, {Role::kTab}},         // kOpenWithoutContainer
+    {MenuKind::kTab, 56454, {Role::kSettings}},    // kManageContainers
+    {MenuKind::kTab, 56458, {Role::kAdd}},         // kNewTemporaryContainer
+    {MenuKind::kTab, 0x6d620000, {Role::kImage}},  // kChangeTabIcon
     {MenuKind::kTab, 0x6d630000, {Role::kWeatherMoon}},  // kSleepTab
     {MenuKind::kTab,
      0x6f000000,

@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 #include "native_theme.hpp"
 #include "native_typography.hpp"
 
@@ -65,10 +66,15 @@ controls::RowDefinition AddRow(const controls::Grid& grid,
 }
 
 namespace {
-controls::TextBlock TextLabel(std::wstring_view text, double size) {
+controls::TextBlock TextLabel(std::wstring_view text,
+                              double size,
+                              bool symbol) {
   controls::TextBlock result;
   result.Text(winrt::hstring(text));
-  result.FontSize(size);
+  if (symbol)
+    result.FontSize(size);
+  else
+    SetChromeFontSize(result, size);
   result.VerticalAlignment(xaml::VerticalAlignment::Center);
   result.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
   return result;
@@ -78,29 +84,29 @@ controls::TextBlock TextLabel(std::wstring_view text, double size) {
 void BindInterfaceFont(const controls::TextBlock& element,
                        InterfaceFontDefault defaults) {
   element.SetBinding(controls::TextBlock::FontFamilyProperty(),
-                     InterfaceFontBinding(defaults));
+                     InterfaceFontBinding(element, defaults));
 }
 
 void BindInterfaceFont(const controls::RichTextBlock& element,
                        InterfaceFontDefault defaults) {
   element.SetBinding(controls::RichTextBlock::FontFamilyProperty(),
-                     InterfaceFontBinding(defaults));
+                     InterfaceFontBinding(element, defaults));
 }
 
 void BindInterfaceFont(const controls::Control& element,
                        InterfaceFontDefault defaults) {
   element.SetBinding(controls::Control::FontFamilyProperty(),
-                     InterfaceFontBinding(defaults));
+                     InterfaceFontBinding(element, defaults));
 }
 
 controls::TextBlock Label(std::wstring_view text, double size) {
-  auto result = TextLabel(text, size);
+  auto result = TextLabel(text, size, false);
   BindInterfaceFont(result);
   return result;
 }
 
 controls::TextBlock Glyph(std::wstring_view text, double size) {
-  auto result = TextLabel(text, size);
+  auto result = TextLabel(text, size, true);
   result.FontFamily(
       media::FontFamily(winrt::to_hstring(kTokens.type.icon_family)));
   result.HorizontalAlignment(xaml::HorizontalAlignment::Center);
@@ -156,7 +162,7 @@ std::unique_ptr<NativeButton> IconButton(const Brushes& brushes,
   button.MinHeight(0);
   button.Padding(UniformThickness(0));
   button.BorderThickness(UniformThickness(0));
-  button.CornerRadius(UniformCorners(kTokens.radius.button));
+  SetChromeCorners(button, UniformCorners(kTokens.radius.button));
   button.Foreground(brushes.icon);
   Accessible(button, name);
   SetToolTip(button, name);

@@ -17,6 +17,7 @@
 #include "glass_material.hpp"
 #include "krypton/ui/layout/popup_layout.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_typography.hpp"
 
 namespace kr::win {
 namespace {
@@ -380,7 +381,7 @@ void DownloadStack::Open() noexcept try {
     options.ShowMode(controls::Primitives::FlyoutShowMode::Transient);
     if (dropdown_.XamlRoot() != library_button_.XamlRoot())
       dropdown_.XamlRoot(library_button_.XamlRoot());
-    dropdown_.ShowAt(library_button_, options);
+    ShowChromeFlyout(dropdown_, library_button_, options);
   } else if (media_) {
     media_->SetObscured(true);
   }
@@ -559,9 +560,9 @@ void DownloadStack::Animate(bool open, unsigned entry_mask) {
     for (const composition::KeyFrameAnimation& animation :
          {translate.as<composition::KeyFrameAnimation>(),
           fade.as<composition::KeyFrameAnimation>()}) {
-      animation.Duration(Ms(kStack.entry_ms));
-      animation.DelayTime(
-          Ms(kStack.entry_stagger_ms * static_cast<float>(index)));
+      animation.Duration(Ms(context_.motion.Duration(kStack.entry_ms)));
+      animation.DelayTime(Ms(context_.motion.Duration(
+          kStack.entry_stagger_ms * static_cast<float>(index))));
       animation.DelayBehavior(
           composition::AnimationDelayBehavior::SetInitialValueBeforeDelay);
     }
@@ -606,7 +607,7 @@ void DownloadStack::UpdateClip() noexcept try {
   auto animation = compositor.CreateScalarKeyFrameAnimation();
   animation.InsertExpressionKeyFrame(0, L"this.StartingValue");
   animation.InsertKeyFrame(1, covered, open_easing_);
-  animation.Duration(Ms(kStack.open_ms));
+  animation.Duration(Ms(context_.motion.Duration(kStack.open_ms)));
   clip_.StartAnimation(L"BottomInset", animation);
 } catch (const winrt::hresult_error& error) {
   platform::WriteDefaultLog(

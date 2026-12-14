@@ -25,7 +25,7 @@ float2 Map(float x, float y) noexcept {
 }
 }  // namespace
 
-OnboardingMark::OnboardingMark() {
+OnboardingMark::OnboardingMark(const NativeMotion& motion) : motion_(motion) {
   root_.Width(Mark().size);
   root_.Height(Mark().size);
   root_.IsHitTestVisible(false);
@@ -43,8 +43,9 @@ void OnboardingMark::Build() {
   visual_.Size({Mark().size, Mark().size});
   visual_.CenterPoint({Mark().size / 2, Mark().size / 2, 0});
   tilt_ = compositor.CreateSpringScalarAnimation();
-  Configure(tilt_, {kTokens.onboarding.point_spring_damping_ratio,
-                    kTokens.onboarding.point_spring_period_ms});
+  Configure(tilt_,
+            {kTokens.onboarding.point_spring_damping_ratio,
+             motion_.Duration(kTokens.onboarding.point_spring_period_ms)});
   const float scale = Mark().size / Mark().view_size;
   const auto backplate =
       compositor.CreateColorBrush(NativeColor(Color{Mark().backplate}));
@@ -81,13 +82,14 @@ void OnboardingMark::Build() {
   draw_ = compositor.CreateScalarKeyFrameAnimation();
   draw_.InsertKeyFrame(0, 0);
   draw_.InsertKeyFrame(1, 1, Bezier(compositor, kTokens.onboarding.ease_out));
-  draw_.Duration(Ms(kTokens.onboarding.card_fade_ms));
   draw_.DelayBehavior(
       composition::AnimationDelayBehavior::SetInitialValueBeforeDelay);
 }
 
 void OnboardingMark::Draw(bool animate) {
   Build();
+  if (animate)
+    draw_.Duration(Ms(motion_.Duration(kTokens.onboarding.card_fade_ms)));
   const std::size_t count = Mark().strokes.size();
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     auto& line = lines_[i];
@@ -96,7 +98,8 @@ void OnboardingMark::Draw(bool animate) {
       line.TrimEnd(1);
       continue;
     }
-    draw_.DelayTime(Ms(Mark().draw_stagger_ms * static_cast<float>(i % count)));
+    draw_.DelayTime(Ms(motion_.Duration(Mark().draw_stagger_ms *
+                                        static_cast<float>(i % count))));
     line.StartAnimation(L"TrimEnd", draw_);
   }
 }
@@ -131,6 +134,9 @@ void OnboardingMark::Tilt(Point point, bool animate) {
                                                          x / distance, 0}
           : winrt::Windows::Foundation::Numerics::float3{0, 1, 0});
   tilt_.FinalValue(std::min(distance, 1.0f) * Mark().tilt_degrees);
+  Configure(tilt_,
+            {kTokens.onboarding.point_spring_damping_ratio,
+             motion_.Duration(kTokens.onboarding.point_spring_period_ms)});
   visual_.StartAnimation(L"RotationAngleInDegrees", tilt_);
 }
 }  // namespace kr::win

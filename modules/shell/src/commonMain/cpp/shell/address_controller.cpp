@@ -27,6 +27,7 @@ void Shell::QueueNewTabAddressFocus() {
         store_.ui().command_bar.open ||
         store_.ui().command_bar.open_serial != open_serial ||
         store_.ui().tab_switcher.open || OnboardingActive() ||
+        store_.ui().workspace_editor.sidebar_creation || pending_space_draft_ ||
         SelectedNewTabBehavior(store_.appearance_prefs()) !=
             NewTabBehavior::kNewTabPage ||
         store_.window().flags.HasAny(fullscreen) ||

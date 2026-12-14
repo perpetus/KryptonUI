@@ -55,6 +55,9 @@ class IconSet {
       double size,
       bool mirror = false,
       IconSurface surface = IconSurface::kChrome);
+  [[nodiscard]] controls::PathIcon PreviewPath(IconPack pack,
+                                               IconRole role,
+                                               double size);
   void SetPathRole(const controls::PathIcon& icon,
                    IconRole role,
                    double size,
@@ -80,7 +83,10 @@ class IconSet {
   void QueueRefresh();
   void Refresh();
   void PrunePaths();
-  void PaintPath(const controls::PathIcon& icon, NativePath& path);
+  void PaintPath(const controls::PathIcon& icon,
+                 NativePath& path,
+                 IconPack pack,
+                 bool accent = true);
   void PaintNativeAccent(const controls::PathIcon& icon,
                          NativePath& path,
                          bool changed);

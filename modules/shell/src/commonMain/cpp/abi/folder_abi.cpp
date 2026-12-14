@@ -61,5 +61,17 @@ void FillFolderUi(KrShellUI& ui) noexcept {
       return KR_ERR_PLATFORM;
     }
   };
+  ui.request_folder_rename = [](void* self, KrSpaceId space,
+                                KrFolderId folder) noexcept {
+    try {
+      if (!self || !space || !folder)
+        return KR_ERR_INVALID_ARGUMENT;
+      static_cast<Shell*>(self)->RequestFolderRename(SpaceId{space},
+                                                     FolderId{folder});
+      return KR_OK;
+    } catch (...) {
+      return KR_ERR_PLATFORM;
+    }
+  };
 }
 }  // namespace kr::abi

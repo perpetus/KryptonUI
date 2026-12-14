@@ -10,6 +10,8 @@
 #include "live_folder_editor.hpp"
 #include "live_folder_icon.hpp"
 #include "menu_item_style.hpp"
+#include "native_appearance.hpp"
+#include "native_typography.hpp"
 #include "tab_list.hpp"
 
 namespace kr::win {
@@ -44,7 +46,7 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
                                          : winrt::to_hstring(value->name);
     row.data.title_dirty = false;
   }
-  const bool animate = row.folder == record.id;
+  const bool animate = !library_rows_ && row.folder == record.id;
   row.data.essential = false;
   row.data.away_from_pin = false;
   row.background.BorderBrush(context_.brushes.transparent);
@@ -78,7 +80,7 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
     row.glyph.Visibility(Visibility::Collapsed);
     row.image.Visibility(Visibility::Collapsed);
     row.title.Text(row.data.native_title);
-    row.title.FontSize(kTokens.type.size);
+    SetChromeFontSize(row.title, kTokens.type.size);
     row.title.Foreground(context_.brushes.chrome_text);
     row.title.Visibility(Visibility::Visible);
     context_.icons.SetPathRole(
@@ -101,8 +103,9 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   const Thickness margin{inset, spacing.tab_gap, inset, spacing.tab_gap};
   if (row.container.Margin() != margin)
     row.container.Margin(margin);
-  const double height = narrow_rail_ ? kTokens.sidebar.narrow_rail_tile
-                                     : kTokens.spacing.tab_height;
+  const double height =
+      narrow_rail_ ? kTokens.sidebar.narrow_rail_tile
+                   : ResolveRowHeight(kTokens.spacing.tab_height, row_height_);
   if (row.background.Height() != height)
     row.background.Height(height);
   row.background.Padding(
@@ -127,10 +130,11 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   row.title.Text(feedback.text.empty()
                      ? row.data.native_title
                      : row.data.native_title + L" · " + status);
-  row.title.FontSize(kTokens.type.size);
+  SetChromeFontSize(row.title, kTokens.type.size);
   row.title.Foreground(context_.brushes.chrome_text);
-  row.title.Visibility(icon_only_ ? Visibility::Collapsed
-                                  : Visibility::Visible);
+  row.title.Visibility(icon_only_ || inline_rename_label_ == row.title
+                           ? Visibility::Collapsed
+                           : Visibility::Visible);
   if (feedback.warning)
     context_.icons.SetPathRole(row.status, IconRole::kWarning,
                                kTokens.spacing.icon_size);
@@ -141,6 +145,47 @@ void TabList::UpdateFolderRow(FolderRecord& record) {
   row.close.control.Visibility(Visibility::Collapsed);
   row.audio.control.Visibility(Visibility::Collapsed);
   Accessible(row.background, row.title.Text());
+}
+
+bool TabList::ShowInlineFolderRenameEditor(FolderId folder) {
+  if (rename_open_ || horizontal_ || icon_only_ || narrow_rail_)
+    return false;
+  const auto item = folder_records_.find(folder);
+  if (item == folder_records_.end() || !DisplayedIndex(item->second.item))
+    return false;
+
+  if (!item->second.row) {
+    tabs_.ScrollIntoView(item->second.item);
+    tabs_.UpdateLayout();
+  }
+  const auto realized = folder_records_.find(folder);
+  if (realized == folder_records_.end() || !realized->second.row ||
+      !context_.delegate.OnFolderRequested(folder))
+    return false;
+  auto& row = *realized->second.row;
+  if (!row.background.IsLoaded() ||
+      row.title.Visibility() != Visibility::Visible)
+    return false;
+
+  rename_anchor_unloaded_ = row.background.Unloaded(
+      winrt::auto_revoke, [this](auto&&, auto&&) { CloseTabRenameEditor(); });
+  rename_folder_ = folder;
+  rename_open_ = true;
+  ++rename_session_;
+  return ShowInlineRename(row, row.data.native_title, folder_text_[3]);
+}
+
+void TabList::SubmitFolderRename(std::string_view title) {
+  const auto folder = context_.delegate.OnFolderRequested(rename_folder_);
+  if (!folder || title.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+    CloseTabRenameEditor();
+    return;
+  }
+  if (context_.delegate.OnFolderCommand({.kind = FolderCommandKind::kRename,
+                                         .folder = folder->id,
+                                         .name = title,
+                                         .glyph = folder->glyph}))
+    CloseTabRenameEditor();
 }
 
 void TabList::RenameFolder(TabRow& row) {
@@ -188,7 +233,7 @@ void TabList::RenameFolder(TabRow& row) {
   row.rename_picker->SetLabels(labels);
   row.rename_picker->SetValue(folder->glyph);
   row.rename_input.SelectAll();
-  row.rename_flyout.ShowAt(row.background);
+  ShowChromeFlyout(row.rename_flyout, row.background);
 }
 
 void TabList::ShowFolderMenu(TabRow& row) {
@@ -257,7 +302,6 @@ void TabList::ShowFolderMenu(TabRow& row) {
           if (kind == FolderCommandKind::kCreate) {
             command.parent = native->folder;
             command.folder = {};
-            command.name = "Folder";
           }
           (void)context_.delegate.OnFolderCommand(command);
         }));
@@ -395,7 +439,8 @@ void TabList::ShowFolderMenu(TabRow& row) {
           active_folder_menu_ = {};
         context_.hover_changed();
       });
-  row.folder_menu.ShowAt(row.background);
+  SetNativeMenuDensity(row.folder_menu, context_.menu_density);
+  ShowChromeFlyout(row.folder_menu, row.background);
 }
 
 controls::MenuFlyout TabList::OpenFolderMenu() const {

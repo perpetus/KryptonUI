@@ -9,14 +9,15 @@ void MockBrowser::PushFolders() const {
       !ui_.upsert_folder)
     return;
   for (const auto& folder : folders_) {
-    const KrFolder value{sizeof(value),
-                         folder.id,
-                         folder.space,
-                         folder.parent,
-                         {folder.name.data(), folder.name.size()},
-                         {folder.glyph.data(), folder.glyph.size()},
-                         folder.order,
-                         folder.collapsed,
+    const KrFolder value{
+        sizeof(value),
+        folder.id,
+        folder.space,
+        folder.parent,
+        {folder.name.data(), folder.name.size()},
+        {folder.glyph.data(), folder.glyph.size()},
+        folder.order,
+        folder.collapsed,
         folder.live_kind,
         {folder.live_source.data(), folder.live_source.size()},
         folder.live_interval_minutes,
@@ -25,7 +26,8 @@ void MockBrowser::PushFolders() const {
     (void)ui_.upsert_folder(ui_.self, &value);
   }
 }
-KrResult MockBrowser::ExecuteFolderCommand(const KrFolderCommand& command) {
+KrResult MockBrowser::ExecuteFolderCommand(const KrFolderCommand& command,
+                                           bool rename_created) {
   if (!KR_HAS_FIELD(&command, KrFolderCommand, collapsed) ||
       command.kind > KR_FOLDER_RESTORE_LIVE_ITEMS ||
       (!command.name.data && command.name.size) ||
@@ -115,24 +117,37 @@ KrResult MockBrowser::ExecuteFolderCommand(const KrFolderCommand& command) {
     return KR_OK;
   }
   auto candidate = folders_;
+  KrFolderId created = 0;
   if (command.kind == KR_FOLDER_CREATE) {
     if (next_folder_id_ == std::numeric_limits<KrFolderId>::max())
       return KR_ERR_INVALID_ARGUMENT;
     const auto* parent = find(command.parent);
     if (command.parent && !parent)
       return KR_ERR_INVALID_ARGUMENT;
+    created = next_folder_id_;
     candidate.push_back(
-        {next_folder_id_,
+        {created,
          parent          ? parent->space
          : command.space ? command.space
                          : active_space_,
          command.parent,
          command.name.size ? std::string(command.name.data, command.name.size)
+         : command.parent  ? "Subfolder"
                            : "Folder",
          command.glyph.size
              ? std::string(command.glyph.data, command.glyph.size)
              : "",
          folders_.size(), false});
+    if (rename_created) {
+      for (auto parent_id = command.parent; parent_id;) {
+        const auto ancestor =
+            std::ranges::find(candidate, parent_id, &MockFolder::id);
+        if (ancestor == candidate.end())
+          break;
+        ancestor->collapsed = false;
+        parent_id = ancestor->parent;
+      }
+    }
   } else {
     auto& folder =
         candidate[static_cast<std::size_t>(found - folders_.begin())];
@@ -203,6 +218,12 @@ KrResult MockBrowser::ExecuteFolderCommand(const KrFolderCommand& command) {
       tab.space = folder->space;
       PushTab(tab);
     }
+  if (created && rename_created && attached_ &&
+      KR_HAS_SLOT(&ui_, KrShellUI, request_folder_rename) &&
+      ui_.request_folder_rename) {
+    if (const auto* folder = find(created))
+      (void)ui_.request_folder_rename(ui_.self, folder->space, created);
+  }
   return KR_OK;
 }
 }  // namespace kr::fixtures

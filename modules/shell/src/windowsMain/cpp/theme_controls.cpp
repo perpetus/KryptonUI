@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
 
 namespace kr::win {
 namespace {
@@ -39,7 +40,7 @@ ThemeControls::ThemeControls(ViewContext& context) : context_(context) {
   root_.Children().Append(opacity_root_);
   opacity_root_.Height(dial_size_);
   opacity_track_.Height(t.opacity_track_height);
-  opacity_track_.CornerRadius(UniformCorners(t.opacity_track_height / 2));
+  SetChromeCorners(opacity_track_, UniformCorners(t.opacity_track_height / 2));
   opacity_track_.Margin(
       {t.opacity_track_inset_start, 0, t.opacity_track_inset_end, 0});
   opacity_track_.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -170,8 +171,9 @@ ThemeControls::ThemeControls(ViewContext& context) : context_(context) {
   }
   dial_handler_.Width(t.dial_handler_width);
   dial_handler_.Height(t.dial_handler_height);
-  dial_handler_.RadiusX(t.dial_handler_radius);
-  dial_handler_.RadiusY(t.dial_handler_radius);
+  const auto corner = ChromeRadius(dial_handler_, t.dial_handler_radius);
+  dial_handler_.RadiusX(corner);
+  dial_handler_.RadiusY(corner);
   dial_handler_.Fill(context_.brushes.editor_dial_handler);
   dial_handler_.RenderTransform(dial_rotation_);
   dial_rotation_.CenterX(t.dial_handler_width / 2);
@@ -275,7 +277,7 @@ void ThemeControls::FindThumb() noexcept try {
                kTokens.theme_editor.thumb_growth * p);
   thumb_.Height(kTokens.theme_editor.thumb_height +
                 kTokens.theme_editor.thumb_growth * p);
-  thumb_.CornerRadius(UniformCorners(thumb_.Width() / 2));
+  SetChromeCorners(thumb_, UniformCorners(thumb_.Width() / 2));
 } catch (...) {
   thumb_ = nullptr;
   platform::WriteDefaultLog(
@@ -370,7 +372,7 @@ void ThemeControls::Render(const WorkspaceTheme& theme, bool stacked) {
   if (thumb_) {
     thumb_.Width(t.thumb_width + t.thumb_growth * progress);
     thumb_.Height(t.thumb_height + t.thumb_growth * progress);
-    thumb_.CornerRadius(UniformCorners(thumb_.Width() / 2));
+    SetChromeCorners(thumb_, UniformCorners(thumb_.Width() / 2));
   }
   dial_grain_.Opacity(theme.texture);
   center_end_.Color(context_.brushes.editor_hover.Color());

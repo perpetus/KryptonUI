@@ -29,7 +29,7 @@ bool MockBrowser::RunChromeCommand(std::int32_t id) {
       const KrFolderCommand folder{.struct_size = sizeof(KrFolderCommand),
                                    .kind = KR_FOLDER_CREATE,
                                    .space = active_space_};
-      return ExecuteFolderCommand(folder) == KR_OK;
+      return ExecuteFolderCommand(folder, true) == KR_OK;
     }
     case C::kCreateSplit:
       if (!options_.multi_page ||

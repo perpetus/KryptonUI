@@ -6,11 +6,60 @@
 
 #include "krypton/ui/design/sprites.generated.hpp"
 #include "krypton/ui/platform/platform.hpp"
+#include "native_appearance.hpp"
+#include "sidebar_space_creation.hpp"
 
 namespace kr::win {
 using namespace controls;
 using xaml::Thickness;
 using xaml::Visibility;
+
+void SidebarChrome::RenderSpaceCreation(const WorkspaceEditorVm& vm,
+                                        UiTextView text,
+                                        bool text_changed) {
+  if (!space_creation_) {
+    space_creation_ = std::make_unique<SidebarSpaceCreation>(context_);
+    Grid::SetRow(space_creation_->Root(),
+                 Grid::GetRow(tabs_.as<xaml::FrameworkElement>()));
+    root_.Children().Append(space_creation_->Root());
+  }
+  if (!space_creation_visible_) {
+    space_creation_visible_ = true;
+    tabs_.Visibility(Visibility::Collapsed);
+    workspace_->control.Visibility(Visibility::Collapsed);
+    new_tab_->control.IsEnabled(false);
+    create_->control.IsEnabled(false);
+    if (media_)
+      media_->SetPresented(false);
+  }
+  space_creation_->Render(vm, text, text_changed);
+}
+
+void SidebarChrome::CloseSpaceCreation() {
+  if (!space_creation_visible_)
+    return;
+  space_creation_->Interrupt();
+  space_creation_visible_ = false;
+  tabs_.Visibility(Visibility::Visible);
+  workspace_->control.Visibility(Visibility::Visible);
+  new_tab_->control.IsEnabled(true);
+  create_->control.IsEnabled(true);
+  if (media_)
+    media_->SetPresented(media_presented_);
+}
+
+bool SidebarChrome::SpaceCreationOwnsInput() const noexcept {
+  return space_creation_visible_;
+}
+
+bool SidebarChrome::FocusSpaceCreation(std::uint32_t serial) {
+  return space_creation_visible_ && space_creation_->FocusName(serial);
+}
+
+std::optional<std::uint64_t> SidebarChrome::TakeSpaceCreationCompletion() {
+  return space_creation_ ? space_creation_->TakeCompletedInteraction()
+                         : std::nullopt;
+}
 
 bool SidebarChrome::FocusNative(Element target) {
   const NativeButton* button = nullptr;
@@ -84,7 +133,7 @@ SidebarChrome::SidebarChrome(ViewContext& context,
   workspace_->label.FontWeight(kMedium);
   workspace_->control.Content().as<Grid>().ColumnSpacing(
       kTokens.spacing.workspace_gap);
-  workspace_->label.FontSize(kTokens.type.size_workspace);
+  SetChromeFontSize(workspace_->label, kTokens.type.size_workspace);
   workspace_->control.Height(kTokens.spacing.workspace_height);
   workspace_->control.Padding(
       Thickness{kTokens.spacing.tab_padding + kTokens.spacing.workspace_inset,
@@ -171,7 +220,7 @@ void SidebarChrome::RenderLibrary(const ShellViewModel& vm) {
     root_.Children().Append(media_->Spacer());
     media_->SetCompact(icons_);
     media_->SetHorizontal(horizontal_library_, root_);
-    media_->SetPresented(media_presented_);
+    media_->SetPresented(media_presented_ && !space_creation_visible_);
     media_->SetText(vm.text);
     if (downloads_)
       downloads_->SetMediaStack(*media_);
@@ -204,7 +253,7 @@ void SidebarChrome::RenderLibrary(const ShellViewModel& vm) {
 void SidebarChrome::SetMediaPresented(bool presented) {
   media_presented_ = presented;
   if (media_)
-    media_->SetPresented(presented);
+    media_->SetPresented(presented && !space_creation_visible_);
 }
 
 void SidebarChrome::RefreshHoverPopups() {
@@ -213,8 +262,9 @@ void SidebarChrome::RefreshHoverPopups() {
     library_hovered_ = hovered;
     if (context_.motion.Enabled(context_.brushes.high_contrast()))
       library_sprite_->PlayTo(hovered ? design::sprites::kFrames - 1 : 0,
-                              hovered ? kTokens.library.button_hover_ms
-                                      : kTokens.library.button_unhover_ms);
+                              context_.motion.Duration(
+                                  hovered ? kTokens.library.button_hover_ms
+                                          : kTokens.library.button_unhover_ms));
     else
       library_sprite_->ShowFrame(0);
   }

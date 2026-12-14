@@ -329,6 +329,7 @@ struct MenuItem {
   ActionId reorderable_extension;
   std::optional<MenuIcon> role_icon;
   bool more = false;
+  std::optional<Color> glyph_color;
 
   [[nodiscard]] bool IsVisible() const noexcept {
     return !metadata || metadata->flags.Has(MenuMetadataFlag::kVisible);
@@ -417,6 +418,7 @@ enum class MenuKind : std::uint32_t {
   kLibraryItem = 18,  // target: LibraryItemId
   kQuickWindowSpaces = 19,
   kQuickWindowProfiles = 20,
+  kNewTabContainers,  // Module-owned menu, never passed to the browser table.
 };
 
 // Target of MenuKind::kSidebar; tab and folder rows keep their own menus.

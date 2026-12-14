@@ -356,10 +356,11 @@ class ExtensionReorder {
       shift_.InsertExpressionKeyFrame(0, L"this.StartingValue - change");
       shift_.InsertExpressionKeyFrame(1, L"destination",
                                       Bezier(compositor, motion.reflow_easing));
-      shift_.Duration(Ms(motion.reflow_ms));
     }
     shift_.SetVector3Parameter(L"change", delta);
     shift_.SetVector3Parameter(L"destination", to);
+    shift_.Duration(
+        Ms(context_.motion.Duration(kTokens.essentials_grid.reflow_ms)));
     tile.visual.StartAnimation(L"Translation", shift_);
   }
 
