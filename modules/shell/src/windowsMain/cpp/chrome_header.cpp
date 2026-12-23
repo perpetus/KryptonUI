@@ -651,6 +651,7 @@ void ChromeHeader::EnsureQuickBar() {
   address_content_.Children().RemoveAt(1);
   Grid::SetColumn(address_, 0);
   Grid::SetColumnSpan(address_, 3);
+  quick_drag_.emplace(address_);
   address_content_.Children().RemoveAt(0);
   address_content_.Children().InsertAt(0, address_);
   quick_leading_ = StackPanel();

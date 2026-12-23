@@ -26,6 +26,7 @@ PARTS = (
     "multi_page.h",
     "boost.h",
     "agent.h",
+    "inbox.h",
     "host.h",
     "ui.h",
 )

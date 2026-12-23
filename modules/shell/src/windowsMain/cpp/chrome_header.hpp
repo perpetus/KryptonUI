@@ -7,6 +7,7 @@
 #include "address_progress.hpp"
 #include "extension_reorder.hpp"
 #include "krypton/ui/presentation/chrome_layout.hpp"
+#include "quick_window_drag.hpp"
 #include "sprite_icon.hpp"
 #include "view_context.hpp"
 
@@ -137,6 +138,7 @@ class ChromeHeader {
       close_, toggle_, app_menu_, security_button_, chat_;
   bool chat_visible_ = false;
   bool quick_bar_ = false;
+  std::optional<QuickWindowDrag> quick_drag_;
   controls::Button promote_quick_{nullptr}, quick_profile_{nullptr};
   controls::StackPanel quick_leading_{nullptr};
   controls::TextBlock quick_profile_name_{nullptr},
