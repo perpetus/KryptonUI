@@ -762,6 +762,12 @@ MockBrowser::MockBrowser(MockOptions options, MockHostCallbacks callbacks)
         mock.callbacks_.page_changed();
     });
   };
+  table_.set_interface_theme = [](void* self,
+                                  const KrInterfaceTheme* theme) noexcept {
+    KrResult result = KR_ERR_PLATFORM;
+    AtBoundary([&] { result = Self(self).StoreInterfaceTheme(theme); });
+    return result;
+  };
   table_.set_appearance_prefs = [](void* self,
                                    const KrAppearancePrefs* prefs) noexcept {
     AtBoundary([&] {
@@ -944,6 +950,7 @@ MockBrowser::MockTab& MockBrowser::AddTab(KrSpaceId space,
 void MockBrowser::Attach(const KrShellUI& ui) {
   ui_ = ui;
   attached_ = true;
+  PushInterfaceTheme();
   PushAll();
   SeedMultiPage();
 }

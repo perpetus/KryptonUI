@@ -355,3 +355,14 @@ _Static_assert(offsetof(KrShellUI, set_tab_page_color) >
 _Static_assert(offsetof(KrShellUI, toggle_sidebar) >
                    offsetof(KrShellUI, set_tab_page_color),
                "sidebar toggle slot appended");
+_Static_assert(offsetof(KrInterfaceTheme, struct_size) == 0,
+               "sized interface theme");
+_Static_assert(KR_LOOK_SYSTEM == 0 && KR_LOOK_PLASMA == 4 &&
+                   KR_LOOK_CUSTOM == 5,
+               "interface looks have stable C values");
+_Static_assert(offsetof(KrBrowser, set_interface_theme) >
+                   offsetof(KrBrowser, run_inbox_command),
+               "interface theme appends to the browser table");
+_Static_assert(offsetof(KrShellUI, set_interface_theme) >
+                   offsetof(KrShellUI, request_feed_folder),
+               "interface theme appends to the UI table");

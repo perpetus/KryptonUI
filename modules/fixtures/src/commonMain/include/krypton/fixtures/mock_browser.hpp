@@ -335,6 +335,8 @@ class MockBrowser {
   void ResetWorkspaceTheme(KrSpaceId space);
   void PushLayout() const;
   void PushAppearance() const;
+  KrResult StoreInterfaceTheme(const KrInterfaceTheme* theme);
+  void PushInterfaceTheme() const;
   [[nodiscard]] bool TryOpenSettings(std::string_view url);
   void AppearanceChanged();
 
@@ -486,6 +488,8 @@ class MockBrowser {
   std::array<KrShortcutChord, 2> shortcuts_{
       {{'T', KR_SHORTCUT_CTRL}, {'W', KR_SHORTCUT_CTRL}}};
   bool shortcuts_suspended_ = false;
+  std::uint32_t interface_look_ = KR_LOOK_SYSTEM;
+  std::string interface_themes_;
   KrBrowser table_{};
   KrShellUI ui_{};
   bool attached_ = false;
