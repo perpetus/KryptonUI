@@ -204,6 +204,7 @@ enum class LayoutOption {
   kPinTop,
   kPinSidebar,
   kWorkspaceSwipe,
+  kNewTabsAtTop,
   kMiddleClickSleep,
   kQuickWindowForExternalLinks,
   kQuickWindowGlobalShortcut,
@@ -221,6 +222,8 @@ enum class BrowserSetting : std::uint32_t {
   kAskDownloadLocation,
   kReleaseNotes,
   kArchiveInactiveTabs,
+  kInboxPreviews,  // This interface doesn't offer inbox previews.
+  kLegacyInterface,
   kCount
 };
 enum class SettingsAction : std::uint32_t {
@@ -248,6 +251,7 @@ enum class SettingsAction : std::uint32_t {
   kLicense,
   kBrowserSettings,
   kLocalModels,
+  kRestart,
   kCount
 };
 enum class SettingsControl : std::uint32_t {
@@ -260,6 +264,8 @@ enum class SettingsControl : std::uint32_t {
   kSearch,
   kReleaseNotes,
   kArchiveInactiveTabs,
+  kInboxPreviews,
+  kLegacyInterface,
   kCount
 };
 constexpr SettingsControl ControlFor(BrowserSetting setting) noexcept {
@@ -272,6 +278,10 @@ constexpr SettingsControl ControlFor(BrowserSetting setting) noexcept {
       return SettingsControl::kReleaseNotes;
     case BrowserSetting::kArchiveInactiveTabs:
       return SettingsControl::kArchiveInactiveTabs;
+    case BrowserSetting::kInboxPreviews:
+      return SettingsControl::kInboxPreviews;
+    case BrowserSetting::kLegacyInterface:
+      return SettingsControl::kLegacyInterface;
     default:
       return SettingsControl::kCount;
   }
@@ -291,6 +301,7 @@ struct BrowserSettingsSnapshot {
       platform;
   bool show_release_notes = true;
   std::uint32_t archive_inactive_tabs = 0;
+  bool legacy_interface = false;
 
   [[nodiscard]] std::uint32_t ValueOf(BrowserSetting setting) const noexcept {
     switch (setting) {
@@ -302,6 +313,8 @@ struct BrowserSettingsSnapshot {
         return show_release_notes;
       case BrowserSetting::kArchiveInactiveTabs:
         return archive_inactive_tabs;
+      case BrowserSetting::kLegacyInterface:
+        return legacy_interface;
       default:
         return 0;
     }

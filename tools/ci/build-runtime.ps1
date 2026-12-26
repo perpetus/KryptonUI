@@ -53,7 +53,7 @@ try {
   Invoke-CMake 'install.log' @('--install', $buildDirectory, '--config', 'Release',
     '--component', 'Runtime', '--prefix', $ArtifactDirectory)
 
-  $files = @('krypton_ui.dll', 'Microsoft.WindowsAppRuntime.Bootstrap.dll')
+  $files = @('ui_legacy.dll', 'Microsoft.WindowsAppRuntime.Bootstrap.dll')
   $fonts = Get-Content -Raw -LiteralPath (Join-Path $root 'design/interface-fonts.json') |
     ConvertFrom-Json
   $fontPins = @{}

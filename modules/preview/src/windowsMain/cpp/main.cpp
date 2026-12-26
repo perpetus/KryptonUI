@@ -161,7 +161,7 @@ std::optional<Options> ParseOptions() {
   const auto release =
       std::unique_ptr<wchar_t*, decltype(&LocalFree)>(arguments, LocalFree);
   Options options;
-  options.module = ExecutablePath().parent_path() / L"krypton_ui.dll";
+  options.module = ExecutablePath().parent_path() / L"ui_legacy.dll";
   for (int index = 1; index < count; ++index) {
     const std::wstring_view argument(arguments[index]);
     auto value = [&]() -> std::optional<std::wstring_view> {
@@ -471,10 +471,10 @@ HMODULE LoadModule(const std::filesystem::path& source) {
                          L"KryptonUI-preview" /
                          std::to_wstring(GetCurrentProcessId());
   std::filesystem::create_directories(directory);
-  const auto shadow = directory / L"krypton_ui.dll";
+  const auto shadow = directory / L"ui_legacy.dll";
   if (!CopyFileW(source.c_str(), shadow.c_str(), FALSE))
     throw std::runtime_error(
-        "Cannot copy krypton_ui.dll. Build the module first.");
+        "Cannot copy ui_legacy.dll. Build the module first.");
   const auto bootstrap =
       source.parent_path() / L"Microsoft.WindowsAppRuntime.Bootstrap.dll";
   if (!CopyFileW(bootstrap.c_str(), (directory / bootstrap.filename()).c_str(),

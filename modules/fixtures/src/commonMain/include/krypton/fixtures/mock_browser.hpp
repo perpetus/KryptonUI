@@ -452,9 +452,11 @@ class MockBrowser {
                 settings_startup_ = 0, settings_archive_inactive_tabs_ = 0;
   std::uint64_t settings_revision_ = 0, settings_managed_ = 0;
   std::uint64_t settings_controls_ =
-      (UINT64_C(1) << (KR_SETTINGS_ARCHIVE_INACTIVE_TABS + 1)) - 1;
+      ((UINT64_C(1) << (KR_SETTINGS_ARCHIVE_INACTIVE_TABS + 1)) - 1) |
+      (UINT64_C(1) << KR_SETTINGS_LEGACY_INTERFACE);
   std::uint64_t settings_actions_ = (UINT64_C(1) << 23) - 1;
-  bool settings_ask_download_ = false, settings_show_release_notes_ = true;
+  bool settings_ask_download_ = false, settings_show_release_notes_ = true,
+       settings_legacy_interface_ = true;
   bool translation_installed_ = false, voice_installed_ = true;
   bool translation_notice_ = false, voice_notice_ = false;
   bool voice_selected_ = false;

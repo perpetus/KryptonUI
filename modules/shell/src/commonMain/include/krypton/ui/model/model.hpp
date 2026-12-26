@@ -69,6 +69,9 @@ struct TabPreviewData {
                          const TabPreviewData&) = default;
 };
 
+// The Space every catalog has. It can be moved but not removed.
+inline constexpr std::uint64_t kDefaultSpace = 1;
+
 struct Space {
   SpaceId id;
   std::string name;
@@ -211,6 +214,8 @@ enum class LayoutFlag : std::uint32_t {
   kFramelessMode = 1u << 24,
   kMinimalMargins = 1u << 25,
   kSeamlessToolbar = 1u << 26,
+  // Unset opens new tabs at the top of a vertical list.
+  kNewTabsAtEnd = 1u << 27,
 };
 template <>
 inline constexpr bool kIsFlagEnum<LayoutFlag> = true;

@@ -43,7 +43,7 @@ function(kr_release_max_options target)
       "$<$<CONFIG:Release>:/INCREMENTAL:NO;/OPT:REF;/OPT:ICF;/opt:lldlto=3;/opt:lldltocgo=3;-mllvm:-hot-cold-split=true;-mllvm:-enable-ext-tsp-block-placement=true>")
     if(KR_RELEASE_MAX_SYMBOLS)
       target_link_options(${target} PRIVATE
-        "$<$<CONFIG:Release>:/DEBUG:FULL;/PDBALTPATH:krypton_ui.pdb>")
+        "$<$<CONFIG:Release>:/DEBUG:FULL;/PDBALTPATH:ui_legacy.pdb>")
     endif()
   endif()
 endfunction()

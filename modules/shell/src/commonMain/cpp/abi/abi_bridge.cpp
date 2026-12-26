@@ -90,6 +90,9 @@ static_assert(std::to_underlying(LayoutFlag::kMinimalMargins) ==
               KR_LAYOUT_MINIMAL_MARGINS);
 static_assert(std::to_underlying(LayoutFlag::kSeamlessToolbar) ==
               KR_LAYOUT_SEAMLESS_TOOLBAR);
+static_assert(std::to_underlying(LayoutFlag::kNewTabsAtEnd) ==
+              KR_LAYOUT_NEW_TABS_AT_END);
+static_assert(kDefaultSpace == KR_DEFAULT_SPACE);
 static_assert(std::to_underlying(AppearanceFlag::kHideAddressGlow) ==
               KR_APPEARANCE_HIDE_ADDRESS_GLOW);
 static_assert(std::to_underlying(SettingsSection::kLinks) == KR_SETTINGS_LINKS);

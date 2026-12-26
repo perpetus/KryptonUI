@@ -34,7 +34,9 @@ enum class SettingsEntryKind {
   kPermissions,
   kWorkspaceSwipe,
   kContainers,
-  kArchiveInactiveTabs
+  kArchiveInactiveTabs,
+  kLegacyInterface,
+  kInterfaceRestart
 };
 struct SettingsEntry {
   SettingsSection section;

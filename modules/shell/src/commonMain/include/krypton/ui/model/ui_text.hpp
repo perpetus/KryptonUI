@@ -673,6 +673,9 @@ enum class UiText : std::size_t {
 #define KR_LIBRARY_TEXT(id, key, text) id,
 #include "krypton/ui/model/text/library.inc"
 #undef KR_LIBRARY_TEXT
+#define KR_TABS_TEXT(id, key, text) id,
+#include "krypton/ui/model/text/tabs.inc"
+#undef KR_TABS_TEXT
   kCount,
 };
 
@@ -1472,6 +1475,9 @@ inline constexpr std::array<UiTextDefault,
 #define KR_LIBRARY_TEXT(id, key, text) UiTextDefault{key, text},
 #include "krypton/ui/model/text/library.inc"
 #undef KR_LIBRARY_TEXT
+#define KR_TABS_TEXT(id, key, text) UiTextDefault{key, text},
+#include "krypton/ui/model/text/tabs.inc"
+#undef KR_TABS_TEXT
     }};
 static_assert(kUiTextDefaults.size() ==
               static_cast<std::size_t>(UiText::kCount));

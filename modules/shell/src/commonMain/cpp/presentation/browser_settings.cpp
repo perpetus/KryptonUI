@@ -138,6 +138,11 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kAppearanceAnimationSpeed,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kAppearance, UiText::kLegacyInterface,
+       UiText::kLegacyInterfaceHelp, SettingsEntryKind::kLegacyInterface},
+      {SettingsSection::kAppearance, UiText::kLegacyInterfaceRestart,
+       UiText::kLegacyInterfaceRestartHelp,
+       SettingsEntryKind::kInterfaceRestart, SettingsAction::kRestart},
       {SettingsSection::kAppearance, UiText::kAppearanceOpacity,
        UiText::kAppearanceOpacityDescription, SettingsEntryKind::kAppearance},
       {SettingsSection::kAppearance, UiText::kSettingsHoverImages,
@@ -160,6 +165,8 @@ std::span<const SettingsEntry> SettingsEntries() noexcept {
        UiText::kSettingsMenuHelp, SettingsEntryKind::kAppearance},
       {SettingsSection::kGeneral, UiText::kSettingsNewTabBehavior,
        UiText::kSettingsAppearanceHelp, SettingsEntryKind::kAppearance},
+      {SettingsSection::kGeneral, UiText::kNewTabsAtTop,
+       UiText::kNewTabsAtTopHelp, SettingsEntryKind::kLayout},
       {SettingsSection::kGeneral, UiText::kArchiveInactiveTabs,
        UiText::kArchiveInactiveTabsHelp,
        SettingsEntryKind::kArchiveInactiveTabs},
@@ -295,6 +302,9 @@ void Presenter::PresentSettings(const Store& store,
         visible = settings.layout_editable;
         if (entry.label == UiText::kMiddleClickPinned)
           visible &= browser.sleep_available;
+        if (entry.label == UiText::kNewTabsAtTop)
+          visible &= LayoutOptionAvailable(store.layout_prefs(),
+                                           LayoutOption::kNewTabsAtTop);
         if (entry.label == UiText::kSettingsSidebarWidth)
           visible &=
               TabLayoutOf(store.layout_prefs().flags) == TabLayout::kVertical;
@@ -317,6 +327,12 @@ void Presenter::PresentSettings(const Store& store,
         break;
       case SettingsEntryKind::kArchiveInactiveTabs:
         visible = browser.Supports(SettingsControl::kArchiveInactiveTabs);
+        break;
+      case SettingsEntryKind::kLegacyInterface:
+        visible = browser.Supports(SettingsControl::kLegacyInterface);
+        break;
+      case SettingsEntryKind::kInterfaceRestart:
+        visible = browser.Supports(entry.action);
         break;
     }
     if (visible)

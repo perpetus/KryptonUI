@@ -179,6 +179,7 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
   for (const auto& row :
        {font_row_, row_height_row_, reduce_motion_row_, animation_speed_row_})
     groups_[kFont].Children().Append(row);
+  BuildInterfaceSwitch();
   groups_[kIcons].Children().Append(
       Row(UiText::kSettingsTwoToneIcons, two_tone_icons_,
           UiText::kSettingsTwoToneIconsDescription));
@@ -250,6 +251,17 @@ AppearanceSettings::AppearanceSettings(ViewContext& context,
           context_.delegate.OnAppearanceEdited(
               {AppearanceOption::kNewTabBehavior,
                static_cast<std::uint32_t>(new_tab_.SelectedIndex())});
+      });
+  new_tabs_at_top_.OnContent(winrt::box_value(L""));
+  new_tabs_at_top_.OffContent(winrt::box_value(L""));
+  new_tabs_at_top_row_ =
+      Row(UiText::kNewTabsAtTop, new_tabs_at_top_, UiText::kNewTabsAtTopHelp);
+  behavior_rows_.Children().Append(new_tabs_at_top_row_);
+  new_tabs_at_top_changed_ =
+      new_tabs_at_top_.Toggled(winrt::auto_revoke, [this](auto&&, auto&&) {
+        if (!reconciling_)
+          context_.delegate.OnSettingsLayoutEdited(
+              {LayoutOption::kNewTabsAtTop, new_tabs_at_top_.IsOn()});
       });
   style_.Dropdown(archive_tabs_);
   archive_closed_ = archive_tabs_.DropDownClosed(
@@ -635,7 +647,6 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   show(sections_[kCorners], advanced);
   const bool show_fonts =
       vm.appearance_visible && appearance && vm.interface_font.has_value();
-  show(sections_[kFont], advanced || show_fonts);
   show(font_row_, advanced || show_fonts);
   show(font_picker_, show_fonts);
   show(row_height_row_, advanced);
@@ -656,6 +667,8 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
                                      WindowMaterialKind::kAcrylic);
   show(sections_[kTabPreviews], appearance);
   const bool text_changed = !text_ready_ || refresh_text;
+  const bool switchable = RenderInterfaceSwitch(vm.browser, text, text_changed);
+  show(sections_[kFont], advanced || show_fonts || switchable);
   if (text_changed) {
     font_default_label_ = NativeText(UiText::kMaterialDefault, text);
     font_bundled_label_ = NativeText(UiText::kSettingsBundledFonts, text);
@@ -738,6 +751,7 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   if (new_tab_.SelectedIndex() != new_tab)
     new_tab_.SelectedIndex(new_tab);
   Accessible(new_tab_, NativeText(UiText::kSettingsNewTabBehavior, text));
+  Accessible(new_tabs_at_top_, NativeText(UiText::kNewTabsAtTop, text));
   constexpr std::array archive_labels{
       UiText::kArchiveNever, UiText::kArchiveAfter12Hours,
       UiText::kArchiveAfter24Hours, UiText::kArchiveAfter7Days,
@@ -872,6 +886,14 @@ void AppearanceSettings::Render(const ShellViewModel::SettingsVm& vm,
   }
   sidebar_width_row_.Visibility(vertical ? xaml::Visibility::Visible
                                          : xaml::Visibility::Collapsed);
+  const bool can_place_tabs =
+      vm.state.layout_editable &&
+      LayoutOptionAvailable(vm.layout, LayoutOption::kNewTabsAtTop);
+  new_tabs_at_top_row_.Visibility(can_place_tabs ? xaml::Visibility::Visible
+                                                 : xaml::Visibility::Collapsed);
+  new_tabs_at_top_.IsEnabled(can_place_tabs);
+  new_tabs_at_top_.IsOn(
+      LayoutOptionValue(vm.layout, LayoutOption::kNewTabsAtTop));
   const bool can_sleep =
       vm.state.layout_editable && vm.browser->sleep_available;
   middle_click_row_.Visibility(can_sleep ? xaml::Visibility::Visible

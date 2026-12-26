@@ -7,7 +7,7 @@
 # The module is framework-dependent: at runtime it bootstraps the installed
 # Windows App Runtime 2.7 (see windowsMain/cpp/winui_runtime.cpp). So only
 # headers and metadata are needed here; the bootstrap DLL is the one binary
-# we ship next to krypton_ui.dll.
+# we ship next to ui_legacy.dll.
 
 include_guard(GLOBAL)
 

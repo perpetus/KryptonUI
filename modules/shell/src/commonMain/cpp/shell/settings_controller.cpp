@@ -222,7 +222,8 @@ void Shell::OnSettingsLayoutEdited(LayoutEdit edit) {
       edit.option == LayoutOption::kGlanceCrossSite;
   const auto section = links             ? SettingsSection::kLinks
                        : workspace_swipe ? SettingsSection::kWorkspaces
-                       : edit.option == LayoutOption::kMiddleClickSleep
+                       : edit.option == LayoutOption::kNewTabsAtTop ||
+                               edit.option == LayoutOption::kMiddleClickSleep
                            ? SettingsSection::kGeneral
                            : SettingsSection::kAppearance;
   if (!store_.ui().settings.open || store_.ui().settings.section != section ||

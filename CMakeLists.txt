@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(KryptonUI
-  VERSION 0.1.1.8
+  VERSION 0.1.1.9
   DESCRIPTION "Krypton browser UI: one common logic layer, one native UI per platform"
   LANGUAGES C CXX)
 
@@ -25,7 +25,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_C_STANDARD 11)
 
 # Everything runnable lands in one folder per configuration, so the preview
-# finds krypton_ui.dll and its bootstrap DLL next to itself.
+# finds ui_legacy.dll and its bootstrap DLL next to itself.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")

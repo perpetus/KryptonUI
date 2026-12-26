@@ -61,6 +61,11 @@ class AppearanceSettings {
                      const xaml::UIElement& control,
                      UiText description = UiText::kCount);
   void BuildLayouts(bool horizontal, controls::Grid group);
+  // The legacy interface switch, in settings_interface_switch.cpp.
+  void BuildInterfaceSwitch();
+  bool RenderInterfaceSwitch(const BrowserSettingsState* browser,
+                             UiTextView text,
+                             bool text_changed);
   void RequestFonts();
   void SetFontChoices(std::vector<FontChoice> choices);
   void ReconcileFontSelection();
@@ -92,6 +97,12 @@ class AppearanceSettings {
   std::array<controls::ComboBoxItem, 5> archive_choices_{};
   controls::ComboBox::SelectionChanged_revoker archive_changed_;
   controls::ComboBox font_picker_;
+  controls::ToggleSwitch legacy_interface_;
+  controls::ToggleSwitch::Toggled_revoker legacy_interface_changed_;
+  controls::Button interface_restart_;
+  controls::Button::Click_revoker interface_restarted_;
+  controls::Grid legacy_interface_row_{nullptr},
+      interface_restart_row_{nullptr};
   controls::Grid opacity_row_{nullptr}, font_row_{nullptr},
       row_height_row_{nullptr}, reduce_motion_row_{nullptr},
       animation_speed_row_{nullptr};
@@ -113,6 +124,9 @@ class AppearanceSettings {
                                                              nullptr};
   controls::Primitives::Selector::SelectionChanged_revoker
       page_margins_changed_;
+  controls::ToggleSwitch new_tabs_at_top_;
+  controls::ToggleSwitch::Toggled_revoker new_tabs_at_top_changed_;
+  controls::Grid new_tabs_at_top_row_{nullptr};
   controls::Grid middle_click_row_{nullptr};
   controls::Primitives::Selector::SelectionChanged_revoker
       middle_click_changed_;

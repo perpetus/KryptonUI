@@ -71,7 +71,7 @@ pwsh tools/dev.ps1 build -Config Release
 pwsh tools/dev.ps1 preview --dark --tabs 200
 ```
 
-The production target is `kr_shell`, which builds `krypton_ui.dll`. The preview
+The production target is `kr_shell`, which builds `ui_legacy.dll`. The preview
 runs the interface against a simulated browser.
 
 ## Related repositories

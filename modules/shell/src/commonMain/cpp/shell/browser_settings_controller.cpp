@@ -109,9 +109,10 @@ Result<void> Shell::CompleteSettingsOperation(std::uint64_t request,
 void Shell::OnBrowserSettingEdited(BrowserSetting setting,
                                    std::uint32_t value) {
   constexpr std::array sections{
-      SettingsSection::kGeneral, SettingsSection::kDownloads,
-      SettingsSection::kAbout, SettingsSection::kGeneral};
-  constexpr std::array maxima{2u, 1u, 1u, 4u};
+      SettingsSection::kGeneral,    SettingsSection::kDownloads,
+      SettingsSection::kAbout,      SettingsSection::kGeneral,
+      SettingsSection::kAppearance, SettingsSection::kAppearance};
+  constexpr std::array maxima{2u, 1u, 1u, 4u, 1u, 1u};
   static_assert(sections.size() == std::to_underlying(BrowserSetting::kCount));
   const auto index = std::to_underlying(setting);
   const auto& settings = store_.ui().settings;

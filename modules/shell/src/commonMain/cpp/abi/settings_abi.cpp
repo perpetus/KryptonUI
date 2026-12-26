@@ -92,7 +92,12 @@ void FillSettingsUi(KrShellUI& ui) {
           KR_HAS_FIELD(value, KrSettingsSnapshot, show_release_notes);
       const bool has_archive =
           KR_HAS_FIELD(value, KrSettingsSnapshot, archive_inactive_tabs);
-      auto supported = ~std::uint64_t{0};
+      const bool has_legacy =
+          KR_HAS_FIELD(value, KrSettingsSnapshot, legacy_interface);
+      auto supported =
+          ~(std::uint64_t{0} | SettingsBit(SettingsControl::kInboxPreviews));
+      if (!has_legacy)
+        supported &= ~SettingsBit(SettingsControl::kLegacyInterface);
       if (!has_release_notes)
         supported &= ~SettingsBit(SettingsControl::kReleaseNotes);
       if (!has_archive || value->archive_inactive_tabs > 4)
@@ -107,7 +112,8 @@ void FillSettingsUi(KrShellUI& ui) {
            Copy(platform), !has_release_notes || value->show_release_notes,
            has_archive && value->archive_inactive_tabs <= 4
                ? value->archive_inactive_tabs
-               : 0});
+               : 0,
+           has_legacy && value->legacy_interface});
     });
   };
   ui.set_local_models = [](void* self,
@@ -178,6 +184,12 @@ static_assert(std::to_underlying(SettingsAction::kBrowserSettings) ==
               KR_SETTINGS_ACTION_BROWSER_SETTINGS);
 static_assert(std::to_underlying(SettingsAction::kLocalModels) ==
               KR_SETTINGS_ACTION_LOCAL_MODELS);
+static_assert(std::to_underlying(SettingsAction::kRestart) ==
+              KR_SETTINGS_ACTION_RESTART);
+static_assert(std::to_underlying(SettingsControl::kLegacyInterface) ==
+              KR_SETTINGS_LEGACY_INTERFACE);
+static_assert(std::to_underlying(BrowserSetting::kLegacyInterface) ==
+              KR_SETTING_LEGACY_INTERFACE);
 static_assert(std::to_underlying(SettingsControl::kSearch) ==
               KR_SETTINGS_SEARCH_ENGINE);
 static_assert(std::to_underlying(SettingsControl::kReleaseNotes) ==

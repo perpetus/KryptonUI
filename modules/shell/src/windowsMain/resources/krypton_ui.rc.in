@@ -20,9 +20,9 @@ BEGIN
             VALUE "CompanyName", "Krypton"
             VALUE "FileDescription", "Krypton browser UI"
             VALUE "FileVersion", "@PROJECT_VERSION@"
-            VALUE "InternalName", "krypton_ui"
+            VALUE "InternalName", "ui_legacy"
             VALUE "LegalCopyright", "Copyright (c) Krypton contributors."
-            VALUE "OriginalFilename", "krypton_ui.dll"
+            VALUE "OriginalFilename", "ui_legacy.dll"
             VALUE "ProductName", "KryptonUI"
             VALUE "ProductVersion", "@PROJECT_VERSION@"
         END

@@ -1,4 +1,4 @@
-# The UI module: krypton_ui.dll (Windows), later a framework on macOS.
+# The legacy UI module: ui_legacy.dll (Windows), later a framework on macOS.
 
 # Design tokens: design/tokens.json -> krypton/ui/design/tokens.generated.hpp
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -231,7 +231,7 @@ endif()
 
 kr_module(shell
   KIND SHARED
-  OUTPUT_NAME krypton_ui
+  OUTPUT_NAME ui_legacy
   DEPENDS kr_abi)
 if(KR_RELEASE_MAX)
   kr_release_max_options(kr_shell_common)

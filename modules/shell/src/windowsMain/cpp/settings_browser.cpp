@@ -727,7 +727,10 @@ void BrowserSettingsPanel::Render(const ShellViewModel::SettingsVm& vm,
   for (const auto& entry : vm.entries) {
     if (entry.section != vm.state.section ||
         entry.kind == SettingsEntryKind::kAppearance ||
-        entry.kind == SettingsEntryKind::kLayout)
+        entry.kind == SettingsEntryKind::kLayout ||
+        entry.kind == SettingsEntryKind::kArchiveInactiveTabs ||
+        entry.kind == SettingsEntryKind::kLegacyInterface ||
+        entry.kind == SettingsEntryKind::kInterfaceRestart)
       continue;
     auto found = rows_.find(entry.label);
     auto& r = found == rows_.end() ? Build(entry) : *found->second;
@@ -1028,7 +1031,7 @@ void BrowserSettingsPanel::Workspaces(const ShellViewModel::SettingsVm& vm) {
     row.edit.Visibility(vm.can_edit_workspaces ? xaml::Visibility::Visible
                                                : xaml::Visibility::Collapsed);
     row.remove.Visibility(vm.can_edit_workspaces &&
-                                  space.id != vm.workspaces.front().id
+                                  space.id.value != kDefaultSpace
                               ? xaml::Visibility::Visible
                               : xaml::Visibility::Collapsed);
     std::uint32_t old = 0;

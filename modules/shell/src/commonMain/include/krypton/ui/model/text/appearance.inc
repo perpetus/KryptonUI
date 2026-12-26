@@ -35,3 +35,11 @@ KR_APPEARANCE_TEXT(kAppearanceQuick, "settings_motion_quick", "Quick")
 KR_APPEARANCE_TEXT(kAppearanceOpacity, "settings_chrome_opacity", "Opacity")
 KR_APPEARANCE_TEXT(kAppearanceOpacityDescription, "settings_chrome_opacity_help",
                    "Changes how much you can see through the window material.")
+KR_APPEARANCE_TEXT(kLegacyInterface, "settings_legacy_interface",
+                   "Use the legacy interface")
+KR_APPEARANCE_TEXT(kLegacyInterfaceHelp, "settings_legacy_interface_help",
+                   "Shows the previous sidebar, tabs, menus and Settings after a restart.")
+KR_APPEARANCE_TEXT(kLegacyInterfaceRestart, "settings_legacy_interface_restart",
+                   "Restart to switch interfaces")
+KR_APPEARANCE_TEXT(kLegacyInterfaceRestartHelp, "settings_legacy_interface_restart_help",
+                   "Your tabs reopen. Private windows close.")

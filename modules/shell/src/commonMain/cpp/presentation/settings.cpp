@@ -207,6 +207,9 @@ LayoutPrefs EditLayout(LayoutPrefs prefs, LayoutEdit edit) noexcept {
       prefs.flags.Set(LayoutFlag::kMinimalMargins,
                       edit.page_margins == PageMargins::kMinimal);
       break;
+    case LayoutOption::kNewTabsAtTop:
+      prefs.flags.Set(LayoutFlag::kNewTabsAtEnd, !edit.enabled);
+      break;
     case LayoutOption::kMiddleClickSleep:
       prefs.flags.Set(LayoutFlag::kMiddleClickSleep, edit.enabled);
       break;
@@ -254,6 +257,8 @@ bool LayoutOptionValue(const LayoutPrefs& prefs, LayoutOption option) noexcept {
       return prefs.flags.Has(LayoutFlag::kNarrowSidebarRail);
     case LayoutOption::kPageMargins:
       break;
+    case LayoutOption::kNewTabsAtTop:
+      return !prefs.flags.Has(LayoutFlag::kNewTabsAtEnd);
     case LayoutOption::kMiddleClickSleep:
       return prefs.flags.Has(LayoutFlag::kMiddleClickSleep);
     case LayoutOption::kQuickWindowForExternalLinks:
@@ -286,7 +291,8 @@ bool LayoutOptionAvailable(const LayoutPrefs& prefs,
            (!vertical || toolbar != ToolbarLayout::kSingle) &&
            CompactTarget(prefs.flags, toolbar) != CompactMode::kHideToolbar &&
            CompactTarget(prefs.flags, toolbar) != CompactMode::kHideBoth;
-  if (option == LayoutOption::kSidebarRight)
+  if (option == LayoutOption::kSidebarRight ||
+      option == LayoutOption::kNewTabsAtTop)
     return vertical;
   if (option == LayoutOption::kNarrowSidebarRail)
     return vertical && toolbar == ToolbarLayout::kCollapsed;
