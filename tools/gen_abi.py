@@ -27,6 +27,7 @@ PARTS = (
     "boost.h",
     "agent.h",
     "inbox.h",
+    "linux.h",
     "host.h",
     "ui.h",
 )
