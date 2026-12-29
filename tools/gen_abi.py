@@ -28,6 +28,9 @@ PARTS = (
     "agent.h",
     "inbox.h",
     "linux.h",
+    "problems.h",
+    "dialogs.h",
+    "find.h",
     "host.h",
     "ui.h",
 )

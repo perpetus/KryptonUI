@@ -366,3 +366,76 @@ _Static_assert(offsetof(KrBrowser, set_interface_theme) >
 _Static_assert(offsetof(KrShellUI, set_interface_theme) >
                    offsetof(KrShellUI, request_feed_folder),
                "interface theme appends to the UI table");
+_Static_assert(offsetof(KrProblemReport, struct_size) == 0,
+               "sized problem report");
+_Static_assert(offsetof(KrBrowser, report_problem) >
+                   offsetof(KrBrowser, linux_keyboard_changed),
+               "problem reports append to the browser table");
+_Static_assert(offsetof(KrBrowser, request_tabs) >
+                   offsetof(KrBrowser, report_problem),
+               "tab requests append to the browser table");
+_Static_assert(offsetof(KrShellUI, set_tabs) >
+                   offsetof(KrShellUI, linux_keyboard_taken),
+               "whole tab lists append to the UI table");
+_Static_assert(offsetof(KrDialog, struct_size) == 0 &&
+                   offsetof(KrDialogField, struct_size) == 0 &&
+                   offsetof(KrDialogStyle, struct_size) == 0,
+               "sized dialogs");
+_Static_assert(KR_DIALOG_WINDOW == 2 && KR_DIALOG_FIELD_SEPARATOR == 5 &&
+                   KR_DIALOG_UNAVAILABLE == 11,
+               "dialogs have stable C values");
+_Static_assert(offsetof(KrBrowser, dialog_action) >
+                       offsetof(KrBrowser, request_tabs) &&
+                   offsetof(KrBrowser, set_dialog_style) >
+                       offsetof(KrBrowser, dialog_action),
+               "dialogs append to the browser table");
+_Static_assert(offsetof(KrShellUI, show_dialog) >
+                       offsetof(KrShellUI, set_tabs) &&
+                   offsetof(KrShellUI, dismiss_dialog) >
+                       offsetof(KrShellUI, show_dialog),
+               "dialogs append to the UI table");
+_Static_assert(offsetof(KrFindBar, struct_size) == 0 &&
+                   offsetof(KrFindAction, struct_size) == 0,
+               "sized find bar");
+_Static_assert(KR_FIND_NO_SELECTION == 3 && KR_FIND_UNAVAILABLE == 7 &&
+                   KR_FIND_SCROLL_END == 3,
+               "the find bar has stable C values");
+_Static_assert(offsetof(KrBrowser, find_action) >
+                   offsetof(KrBrowser, set_dialog_style),
+               "find actions append to the browser table");
+_Static_assert(offsetof(KrShellUI, show_find_bar) >
+                       offsetof(KrShellUI, dismiss_dialog) &&
+                   offsetof(KrShellUI, hide_find_bar) >
+                       offsetof(KrShellUI, show_find_bar),
+               "the find bar appends to the UI table");
+_Static_assert(offsetof(KrShellUI, focus_address_at) >
+                   offsetof(KrShellUI, hide_find_bar),
+               "the anchored address field appends to the UI table");
+_Static_assert(offsetof(KrBrowser, dismiss_extension_popup) >
+                       offsetof(KrBrowser, find_action) &&
+                   offsetof(KrBrowser, drag_tab_over_page) >
+                       offsetof(KrBrowser, dismiss_extension_popup),
+               "extension popups and tab drags append to the browser table");
+_Static_assert(offsetof(KrTabPageDrag, struct_size) == 0 &&
+                   KR_TAB_PAGE_DRAG_CANCEL == 2,
+               "sized tab drags");
+_Static_assert(KR_SPLIT_CUSTOM == 10 && KR_SPLIT_PLACE == 8 &&
+                   KR_SPLIT_SIDE_CENTER == 4 && KR_MULTI_PAGE_PLACEMENT == 64,
+               "page placement has stable C values");
+_Static_assert(offsetof(KrSplitGroup, topology) >
+                       offsetof(KrSplitGroup, weight_size) &&
+                   offsetof(KrSplitEdit, side) > offsetof(KrSplitEdit, weight),
+               "page placement appends to the split records");
+
+_Static_assert(offsetof(KrLibraryItem, file_path) >
+                       offsetof(KrLibraryItem, folder_name) &&
+                   offsetof(KrLibraryItem, opener) >
+                       offsetof(KrLibraryItem, file_path) &&
+                   KR_LIBRARY_COPY_FILE == 13 && KR_LIBRARY_ITEM_PLAYS == 8,
+               "media files append to library items");
+_Static_assert(offsetof(KrLibraryMediaView, struct_size) == 0 &&
+                   offsetof(KrBrowser, set_library_media_view) >
+                       offsetof(KrBrowser, drag_tab_over_page) &&
+                   offsetof(KrShellUI, set_library_media_preview) >
+                       offsetof(KrShellUI, focus_address_at),
+               "the media view appends to both tables");
