@@ -439,3 +439,30 @@ _Static_assert(offsetof(KrLibraryMediaView, struct_size) == 0 &&
                    offsetof(KrShellUI, set_library_media_preview) >
                        offsetof(KrShellUI, focus_address_at),
                "the media view appends to both tables");
+_Static_assert(offsetof(KrAddressEdit, keyword_name) >
+                       offsetof(KrAddressEdit, selection_end) &&
+                   offsetof(KrAddressEdit, keyword_icon) >
+                       offsetof(KrAddressEdit, keyword_name) &&
+                   KR_ADDRESS_KEYWORD == 1u << 4 &&
+                   KR_ADDRESS_KEY_BACKSPACE == 8,
+               "keywords append to the address records");
+_Static_assert(offsetof(KrSettingsSnapshot, krypton_services) >
+                       offsetof(KrSettingsSnapshot, legacy_interface) &&
+                   offsetof(KrSettingsSnapshot, bangs) >
+                       offsetof(KrSettingsSnapshot, krypton_services) &&
+                   KR_SETTINGS_SYNC == 14 && KR_SETTINGS_BANGS == 12 &&
+                   KR_SETTING_BANGS == 7 && KR_ONBOARDING_STEP_SYNC == 8,
+               "the service settings append");
+_Static_assert(offsetof(KrSyncState, struct_size) == 0 &&
+                   offsetof(KrSyncAction, struct_size) == 0 &&
+                   offsetof(KrSyncDevice, struct_size) == 0 &&
+                   KR_SYNC_STOPPED == 3 && KR_SYNC_FAILED == 8 &&
+                   KR_SYNC_OPEN_FOLDER == 11,
+               "sized sync records with stable C values");
+_Static_assert(offsetof(KrBrowser, observe_sync) >
+                       offsetof(KrBrowser, set_next_tab_container) &&
+                   offsetof(KrBrowser, sync_action) >
+                       offsetof(KrBrowser, observe_sync) &&
+                   offsetof(KrShellUI, set_sync_state) >
+                       offsetof(KrShellUI, set_library_media_preview),
+               "sync appends to both tables");

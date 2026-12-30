@@ -31,6 +31,7 @@ PARTS = (
     "problems.h",
     "dialogs.h",
     "find.h",
+    "sync.h",
     "host.h",
     "ui.h",
 )
